@@ -12,3 +12,7 @@
 /right-*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
+
+/signer-*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

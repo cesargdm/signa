@@ -42,7 +42,8 @@ A sign is data: a handshape, where the palm and fingers face, a place on the bod
 ## Sources
 
 - LSM signs were transcribed from *Manos con voz. Diccionario de Lengua de Señas Mexicana* (Libre Acceso / CONAPRED, 2011). The dictionary is not included here and this repository's license does not cover it.
-- Hand model: [`@webxr-input-profiles/assets`](https://github.com/immersive-web/webxr-input-profiles) (MIT).
+- `src/render/signer.glb` uses the [MakeHuman base mesh and young male morph targets](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data) for the head and neck ([CC0 1.0](https://www.makehumancommunity.org/about/license.html)). The hair, eyes, brows, coloring, shirt and sleeves were made for this project.
+- `src/render/right.glb` adapts `dist/profiles/generic-hand/right.glb` from [WebXR Input Profiles assets 1.0.20](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20) (MIT, copyright 2019 Amazon). Subdivision, wrist shaping, skin weights and vertex colors preserve the original skeleton. The hand file embeds the MIT notice.
 - Rendering: [three.js](https://threejs.org) (MIT).
 
 ## License
