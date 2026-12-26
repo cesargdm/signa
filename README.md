@@ -8,7 +8,7 @@ Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or Americ
 
 ## What it covers
 
-- LSM: the alphabet, numbers 1–10 and nine words (mamá, papá, mujer, hombre, cama, casa, libro, escuela, agua). Everything else is fingerspelled.
+- LSM: the alphabet, numbers 1–10 and about 240 words (food, animals, house, family, calendar, colours, body, pronouns and common verbs). Everything else is fingerspelled.
 - ASL: the alphabet, written from general knowledge and not checked against a source.
 - Speech: in browsers with the Web Speech API (Chrome, Edge, Safari). The browser may send the audio to its own servers. Signing is slower than speech, so phrases queue.
 - Not yet: facial expression, sign language grammar (text is signed word by word).
@@ -22,7 +22,7 @@ bun install
 bun run dev
 ```
 
-URL parameters: `text`, `lang=asl`, `view=quarter|side|own`, `close` (zoom on the signing hand), `sheet` (every sign side by side, for review).
+URL parameters: `text`, `lang=asl`, `view=quarter|side|own`, `close` (zoom on the signing hand), `sheet` (every sign side by side, for review; add `only=food`, `animals`, `house`, `family`, `school` or `other` for one group).
 
 ```sh
 bun test
