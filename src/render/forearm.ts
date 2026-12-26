@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, QuadraticBezierCurve3, Vector3, type Material, type Quaternion } from "three";
 import { SHOULDER } from "../core/body";
 
+const WRIST_RINGS = 12;
 const FOREARM_RINGS = 32;
 const RINGS = FOREARM_RINGS + 16;
 const SIDES = 32;
@@ -29,15 +30,16 @@ export function createForearm(material: Material) {
     mesh,
     /** `along` continues the hand. */
     update(wrist: Vector3, along: Vector3, elbow: Vector3, orientation: Quaternion, showUpperArm: boolean) {
-      const start = wrist.clone().addScaledVector(along, 0.001);
-      const curve = new QuadraticBezierCurve3(
+      const shaft = elbow.clone().sub(wrist).normalize();
+      const start = wrist.clone().addScaledVector(along, -0.004);
+      const wristBend = new QuadraticBezierCurve3(
         start,
-        start.clone().addScaledVector(along, 0.06),
-        elbow,
+        wrist.clone().addScaledVector(along, 0.014),
+        wrist.clone().addScaledVector(shaft, 0.04),
       );
       const upper = SHOULDER.clone().sub(elbow).normalize();
       const bend = new QuadraticBezierCurve3(
-        curve.getPoint(0.9),
+        elbow.clone().addScaledVector(shaft, -0.04),
         elbow,
         elbow.clone().addScaledVector(upper, 0.04),
       );
@@ -54,13 +56,16 @@ export function createForearm(material: Material) {
         let b = 0.0183 + 0.014 * t + 0.006 * bulge;
         let centre: Vector3;
         let next: Vector3;
-        if (section < 0) {
-          centre = curve.getPoint(0.9 * t);
-          next = curve.getTangent(0.9 * t);
+        if (r < WRIST_RINGS) {
+          centre = wristBend.getPoint(r / WRIST_RINGS);
+          next = wristBend.getTangent(r / WRIST_RINGS);
+        } else if (section < 0) {
+          centre = wristBend.v2.clone().lerp(bend.v0, (r - WRIST_RINGS) / (FOREARM_RINGS - WRIST_RINGS));
+          next = shaft;
         } else if (!showUpperArm) {
           // The signer’s view hides the sleeves, so round off the exposed elbows.
           const angle = (section / (RINGS - FOREARM_RINGS - 1)) * Math.PI / 2;
-          next = curve.getTangent(0.9);
+          next = shaft;
           centre = bend.v0.clone().lerp(elbow, Math.sin(angle));
           a = b = 0.036 * Math.cos(angle);
         } else if (section <= 8) {
@@ -82,6 +87,11 @@ export function createForearm(material: Material) {
           deep.applyAxisAngle(axis, angle);
         }
         tangent = next;
+        if (r === 0) {
+          // Bury the end cap inside the hand, even at a sharp wrist angle.
+          a *= 0.85;
+          b *= 0.85;
+        }
         for (let s = 0; s < SIDES; s++) {
           const phi = (s / SIDES) * Math.PI * 2;
           p.copy(centre).addScaledVector(wide, Math.cos(phi) * a).addScaledVector(deep, Math.sin(phi) * b);
