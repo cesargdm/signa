@@ -1,6 +1,8 @@
 // Alphabet and numbers as described in "Manos con voz. Diccionario de Lengua de Señas Mexicana"
 // (Libre Acceso / CONAPRED, 2011), pp. 15-19 and 172-173. Not yet reviewed by Deaf signers.
+import { normalize } from "../core/translate";
 import type { SignLanguage } from "../core/types";
+import { groups } from "./words";
 import { both, drawn, moving, on, still, trace, word } from "./build";
 import { bend, claw, fist, nails, shape, shapes, straight, thumb } from "./shapes";
 
@@ -110,6 +112,9 @@ Object.assign(lsm.words, {
   ),
   agua: moving(water, { shape: hooked }, { shape: shapes.one }, { shape: hooked }, { shape: shapes.one }),
 });
+
+// A sign already defined above wins over a later one with the same spelling.
+for (const sign of Object.values(groups).flat()) lsm.words[normalize(sign.gloss)] ??= sign;
 
 const NUMBER_WORDS = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
 NUMBER_WORDS.forEach((word, index) => (lsm.words[word] = lsm.words[String(index + 1)]!));

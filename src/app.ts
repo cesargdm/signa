@@ -2,6 +2,7 @@ import { signStates, timeline, duration, type Step } from "./core/timeline";
 import { translate } from "./core/translate";
 import { canListen, listen } from "./speech";
 import { languages, type LanguageId } from "./languages";
+import { groups } from "./languages/words";
 import { sampleFigure } from "./render/figure";
 import { createSignerScene, VIEWS, type View } from "./render/scene";
 
@@ -103,7 +104,7 @@ function renderKeys() {
   const numbers = Object.keys(words).filter((w) => /^\d+$/.test(w));
   const spelled = new Set(Object.values(words).filter((s) => !/^\d+$/.test(s.gloss)).map((s) => s.gloss));
   const groups = [
-    ["Palabras", [...spelled]],
+    ["Palabras", [...spelled].sort((a, b) => a.localeCompare(b, "es"))],
     ["Números", numbers],
     ["Letras", Object.keys(letters).sort((a, b) => a.localeCompare(b, "es"))],
   ] as const;
@@ -131,7 +132,9 @@ function renderKeys() {
 /** ?sheet renders every sign's first and last frame side by side, for review. */
 function renderSheet() {
   const { letters, words } = language();
-  const signs = new Set([...Object.values(letters), ...Object.values(words)]);
+  // ?sheet&only=food reviews one group of words.
+  const only = groups[params.get("only") as keyof typeof groups];
+  const signs = new Set(only ?? [...Object.values(letters), ...Object.values(words)]);
   const sheet = document.createElement("div");
   sheet.id = "sheet";
   document.body.replaceChildren(sheet, canvas);
