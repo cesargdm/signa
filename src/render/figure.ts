@@ -52,6 +52,7 @@ export function createUpperArm(skin: MeshStandardMaterial, shirt: MeshStandardMa
 
   return {
     group,
+    clothes: [sleeve, shoulder],
     update(elbow: Vector3) {
       const bone = elbow.clone().sub(SHOULDER);
       const length = bone.length();

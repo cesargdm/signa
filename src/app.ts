@@ -1,7 +1,7 @@
 import { signStates, sample, timeline, duration, type Step } from "./core/timeline";
 import { translate } from "./core/translate";
 import { languages, type LanguageId } from "./languages";
-import { createSignerScene } from "./render/scene";
+import { createSignerScene, VIEWS, type View } from "./render/scene";
 
 const $ = <E extends Element>(selector: string) => document.querySelector<E>(selector)!;
 const canvas = $<HTMLCanvasElement>("#stage");
@@ -11,6 +11,7 @@ const input = $<HTMLInputElement>("#text");
 const speed = $<HTMLInputElement>("#speed");
 const keys = $<HTMLElement>("#keys");
 const closeUp = $<HTMLInputElement>("#close");
+const view = $<HTMLSelectElement>("#view");
 
 const params = new URLSearchParams(location.search);
 for (const { id, name } of Object.values(languages)) select.add(new Option(name, id));
@@ -20,6 +21,13 @@ const language = () => languages[select.value as LanguageId];
 closeUp.checked = params.has("close");
 
 const scene = await createSignerScene(canvas);
+
+const asked = params.get("view");
+if (asked && asked in VIEWS) view.value = asked;
+const look = () => scene.look(view.value as View);
+view.onchange = look;
+canvas.ondblclick = look;
+look();
 
 let steps: Step[] = [];
 let time = 0;
