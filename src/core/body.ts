@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import { bend, shape, thumb } from "../languages/shapes";
 import type { HandPose, Place } from "./types";
 
@@ -30,10 +30,13 @@ export function solveElbow(wrist: Vector3, along: Vector3): Vector3 {
   const distance = Math.min(reach.length(), UPPER_ARM + FOREARM_LENGTH - 1e-4);
   const axis = reach.normalize();
   const near = (UPPER_ARM ** 2 - FOREARM_LENGTH ** 2 + distance ** 2) / (2 * distance);
-  // Let the elbow rise outward when the fingers turn down, keeping the wrist clear.
+  // A wrist roll should not swing the elbow. Lift it only as the fingers point down.
   const across = Math.max(0, wrist.x - SHOULDER.x);
-  const pole = new Vector3(-0.27 - across, -0.4 * (1 - Math.max(0, along.y)), 0.08);
-  pole.addScaledVector(along, FOREARM_LENGTH);
+  const lift = MathUtils.smoothstep(along.y, 0, 0.7);
+  const forward = MathUtils.smoothstep(-along.z, 0, 0.7);
+  const pole = new Vector3(-0.27 + 0.18 * along.x * (1 - lift), -0.65 + lift, 0.08 + 0.2 * along.z);
+  pole.lerp(new Vector3(-0.26, -0.3, 0), forward);
+  pole.x -= across;
   pole.addScaledVector(axis, -pole.dot(axis)).normalize();
   return SHOULDER.clone()
     .addScaledVector(axis, near)

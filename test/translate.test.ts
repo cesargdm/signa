@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { Raycaster, SkinnedMesh, Vector3 } from "three";
+import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { FOREARM_LENGTH, SHOULDER, UPPER_ARM } from "../src/core/body";
+import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { duration, signStates, timeline } from "../src/core/timeline";
-import { poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
+import { FOREARM, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { translate } from "../src/core/translate";
+import { createForearm } from "../src/render/forearm";
 import { sampleFigure } from "../src/render/figure";
 import { languages } from "../src/languages";
 
@@ -88,4 +89,31 @@ test("PAPÁ to CAMA clears the face without shifting the contact poses", async (
   expect(tip.z - surface.point.z).toBeGreaterThan(0.01);
   expect(at(0).position).toEqual(steps.at(-2)!.state.hand.position);
   expect(at(1).position).toEqual(last.state.hand.position);
+});
+
+test("the wrist roll in LSM 10 keeps the elbow steady and the forearm straight", () => {
+  const steps = timeline(bind, translate("10", languages.lsm));
+  const arm = createForearm(new MeshBasicMaterial());
+  const vertices = arm.mesh.geometry.getAttribute("position");
+  const point = new Vector3();
+  let first: Vector3 | undefined;
+  let radius = 0;
+  const start = duration(steps.slice(0, 1));
+  for (let i = 0; i <= 12; i++) {
+    const time = start + steps[1]!.travel * i / 12;
+    const { position, rotation } = sampleFigure(steps, time)!.state.hand;
+    const along = FOREARM.clone().applyQuaternion(rotation);
+    const elbow = solveElbow(position, along);
+    first ??= elbow;
+    expect(elbow.distanceTo(first)).toBeLessThan(0.01);
+
+    arm.update(position, along, elbow, rotation, false);
+    const axis = elbow.clone().sub(position).normalize();
+    for (let j = 0; j < vertices.count; j++) {
+      point.fromBufferAttribute(vertices, j).sub(position);
+      const distance = point.dot(axis);
+      if (distance > 0.06 && distance < 0.17) radius = Math.max(radius, point.cross(axis).length());
+    }
+  }
+  expect(radius).toBeLessThan(0.042);
 });
