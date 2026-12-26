@@ -37,7 +37,7 @@ const spelled = (text: string) =>
   translate(text, languages.lsm).map((t) => (t.kind === "sign" ? t.sign.gloss : t.kind === "pause" ? " " : "?"));
 
 test("text keeps ñ, drops accents, prefers word signs", () => {
-  expect(spelled("Niño, José 10 dos")).toEqual([..."NIÑO JOSE 10 2"].flatMap((c, i, all) => (c === "1" ? ["10"] : c === "0" && all[i - 1] === "1" ? [] : [c])));
+  expect(spelled("Ñandú, José 10 dos")).toEqual([..."ÑANDU JOSE 10 2"].flatMap((c, i, all) => (c === "1" ? ["10"] : c === "0" && all[i - 1] === "1" ? [] : [c])));
   expect(spelled("n\u0303u")).toEqual(["Ñ", "U"]);
   expect(spelled("a1β")).toEqual(["A", "1", "?"]);
 });

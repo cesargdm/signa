@@ -212,7 +212,7 @@ export const family: Sign[] = [
   adios,
   favor,
   bebe,
-  // NIÑO (`boy`) is left out: test/translate.test.ts uses "niño" as its fingerspelling example.
+  boy,
   feminine("NIÑA", boy),
   son,
   feminine("HIJA", son),
