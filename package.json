@@ -1,0 +1,20 @@
+{
+  "name": "lsm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun ./index.html",
+    "build": "bun build ./index.html --outdir=dist",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@webxr-input-profiles/assets": "^1.0.20",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#eef1f5" />
+    <title>Señas · texto a lengua de señas en 3D</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main>
+      <canvas id="stage" role="img" aria-label="Persona 3D haciendo la seña"></canvas>
+      <p id="now" aria-live="polite"></p>
+      <form id="say">
+        <select id="language" aria-label="Lengua de señas"></select>
+        <input id="text" aria-label="Texto" placeholder="Escribe una palabra o número" autocomplete="off" />
+        <button>Señar</button>
+        <label><input id="close" type="checkbox" /> Acercar mano</label>
+        <label>Velocidad <input id="speed" type="range" min="0.25" max="1.5" step="0.25" value="1" /></label>
+      </form>
+      <nav id="keys" aria-label="Señas disponibles"></nav>
+    </main>
+    <script type="module" src="./src/app.ts"></script>
+  </body>
+</html>
