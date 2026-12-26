@@ -1,10 +1,12 @@
 {
-  "name": "lsm",
+  "name": "text-to-sign",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun ./index.html",
-    "build": "bun build ./index.html --outdir=dist",
+    "build": "rm -rf dist && bun build ./index.html --outdir=dist --minify && cp -R public/. dist/ && tail -n +1 node_modules/three/LICENSE node_modules/@webxr-input-profiles/assets/LICENSE.md > dist/third-party-licenses.txt",
+    "deploy": "bun run build && bunx wrangler@4 deploy",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

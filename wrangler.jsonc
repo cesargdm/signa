@@ -1,0 +1,7 @@
+{
+  "name": "text-to-sign",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "texttosign.cesargdm.com", "custom_domain": true }],
+  "workers_dev": false
+}

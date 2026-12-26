@@ -74,7 +74,7 @@ else {
     say(input.value);
   };
   renderKeys();
-  say(params.get("text") ?? "a");
+  say(params.get("text") ?? "hola");
 
   let last = performance.now();
   requestAnimationFrame(function frame(at) {

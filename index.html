@@ -4,11 +4,31 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#eef1f5" />
-    <title>Señas · texto a lengua de señas en 3D</title>
+    <title>Texto a señas · lengua de señas en 3D</title>
+    <meta name="description" content="Escribe un texto y una persona 3D lo seña en Lengua de Señas Mexicana o ASL." />
+    <link rel="canonical" href="https://texttosign.cesargdm.com/" />
+    <link rel="icon" href="https://texttosign.cesargdm.com/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="https://texttosign.cesargdm.com/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="https://texttosign.cesargdm.com/apple-touch-icon.png" />
+    <link rel="manifest" href="https://texttosign.cesargdm.com/site.webmanifest" crossorigin="anonymous" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://texttosign.cesargdm.com/" />
+    <meta property="og:title" content="Texto a señas" />
+    <meta property="og:description" content="Escribe un texto y una persona 3D lo seña en Lengua de Señas Mexicana o ASL." />
+    <meta property="og:image" content="https://texttosign.cesargdm.com/og.png" />
+    <meta property="og:locale" content="es_MX" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {"@context":"https://schema.org","@type":"WebApplication","name":"Texto a señas","url":"https://texttosign.cesargdm.com/","description":"Escribe un texto y una persona 3D lo seña en Lengua de Señas Mexicana o ASL.","inLanguage":"es-MX","applicationCategory":"EducationalApplication","image":"https://texttosign.cesargdm.com/icon-512.png","license":"https://polyformproject.org/licenses/noncommercial/1.0.0"}
+    </script>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <main>
+      <header>
+        <h1>Texto a señas</h1>
+        <p>Experimental: ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.</p>
+      </header>
       <canvas id="stage" role="img" aria-label="Persona 3D haciendo la seña"></canvas>
       <p id="now" aria-live="polite"></p>
       <form id="say">
@@ -20,6 +40,11 @@
       </form>
       <nav id="keys" aria-label="Señas disponibles"></nav>
     </main>
+    <footer>
+      <a href="https://github.com/cesargdm/text-to-sign">Código en GitHub</a>
+      <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">Solo uso no comercial</a>
+      <a href="https://texttosign.cesargdm.com/third-party-licenses.txt">Licencias de terceros</a>
+    </footer>
     <script type="module" src="./src/app.ts"></script>
   </body>
 </html>
