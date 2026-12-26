@@ -1,6 +1,7 @@
-import { signStates, sample, timeline, duration, type Step } from "./core/timeline";
+import { signStates, timeline, duration, type Step } from "./core/timeline";
 import { translate } from "./core/translate";
 import { languages, type LanguageId } from "./languages";
+import { sampleFigure } from "./render/figure";
 import { createSignerScene, VIEWS, type View } from "./render/scene";
 
 const $ = <E extends Element>(selector: string) => document.querySelector<E>(selector)!;
@@ -88,7 +89,7 @@ else {
   requestAnimationFrame(function frame(at) {
     time += Math.max(0, at - last) * Number(speed.value);
     last = at;
-    const current = sample(steps, Math.min(time, duration(steps)));
+    const current = sampleFigure(steps, Math.min(time, duration(steps)));
     if (current) {
       scene.render(current.state, closeUp.checked);
       if (now.textContent !== current.label) now.textContent = current.label;

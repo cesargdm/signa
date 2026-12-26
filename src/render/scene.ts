@@ -14,12 +14,12 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import handUrl from "@webxr-input-profiles/assets/dist/profiles/generic-hand/right.glb" with { type: "file" };
-import { solveElbow } from "../core/body";
+import handUrl from "./right.glb" with { type: "file" };
+import { SHOULDER, solveElbow } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
 import type { HandState, SignerState } from "../core/timeline";
 import type { JointName } from "../core/types";
-import { createFigure, createUpperArm } from "./figure";
+import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
 
@@ -49,34 +49,31 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
   controls.enableZoom = false;
   controls.enablePan = false;
   controls.update();
-  scene.add(new HemisphereLight(0xffffff, 0x8a7a70, 1.6));
-  const sun = new DirectionalLight(0xffffff, 1.8);
-  sun.position.set(0.5, 0.8, 1);
+  scene.add(new HemisphereLight(0xffffff, 0xb1a3a6, 1.35));
+  const sun = new DirectionalLight(0xfff4eb, 2.1);
+  sun.position.set(-0.65, 0.85, 1);
   scene.add(sun);
-  const fill = new DirectionalLight(0xffffff, 0.7);
-  fill.position.set(-0.8, -0.2, 0.6);
-  scene.add(fill);
+  const fill = new DirectionalLight(0xe7efff, 0.64);
+  fill.position.set(0.8, 0.1, 0.6);
+  const rim = new DirectionalLight(0xfff4e8, 1.75);
+  rim.position.set(0.5, 0.7, -1);
+  scene.add(fill, rim);
 
-  const gltf = await new GLTFLoader().loadAsync(handUrl);
-  const skin = new MeshStandardMaterial({ color: 0xc98f70, roughness: 0.65 });
-  gltf.scene.traverse((node) => {
-    if (node instanceof Mesh) {
-      node.material = skin;
-      node.frustumCulled = false;
-    }
-  });
+  const loader = new GLTFLoader();
+  const [gltf, figure] = await Promise.all([loader.loadAsync(handUrl), createFigure(loader)]);
+  const skin = new MeshStandardMaterial({ color: 0xc88866, roughness: 0.65 });
 
   const bind = {} as Skeleton;
   gltf.scene.traverse((node) => {
+    if (node instanceof Mesh) node.frustumCulled = false;
     if (node.type !== "Bone") return;
     bind[node.name as JointName] = { position: node.position.clone(), quaternion: node.quaternion.clone() };
   });
 
-  const shirt = new MeshStandardMaterial({ color: 0x2f3d52, roughness: 0.9 });
+  const down = new Vector3(0, -1, 0);
   const trail = createTrail();
   const signer = new Group();
-  const figure = createFigure(skin, shirt);
-  signer.add(figure);
+  signer.add(figure.scene);
   scene.add(signer, trail.line);
 
   // Both arms are built as right arms; mirroring the group makes the left one.
@@ -85,16 +82,16 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
     const hand = new Group();
     hand.add(mesh);
     const forearm = createForearm(skin);
-    const upper = createUpperArm(skin, shirt);
+    const upper = figure.sleeve.clone();
     const side = new Group();
-    side.add(hand, forearm.mesh, upper.group);
+    side.add(hand, forearm.mesh, upper);
     if (mirrored) side.scale.x = -1;
     signer.add(side);
     const bones = (Object.keys(bind) as JointName[]).map((name) => [name, mesh.getObjectByName(name)!] as const);
 
     return {
       hand,
-      clothes: upper.clothes,
+      sleeve: upper,
       update(state: HandState) {
         for (const [name, bone] of bones) {
           bone.position.copy(state.joints[name].position);
@@ -105,8 +102,8 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
         hand.position.copy(state.position).sub(bind.wrist.position.clone().applyQuaternion(state.rotation));
         const along = FOREARM.clone().applyQuaternion(state.rotation);
         const elbow = solveElbow(state.position, along);
-        forearm.update(state.position, along, elbow, state.rotation);
-        upper.update(elbow);
+        forearm.update(state.position, along, elbow, state.rotation, upper.visible);
+        upper.quaternion.setFromUnitVectors(down, elbow.clone().sub(SHOULDER).normalize());
       },
     };
   }
@@ -119,9 +116,9 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
     look(view: View) {
       // From inside the signer the body would be in the way, and the light comes from behind them.
       const own = view === "own";
-      figure.visible = !own;
-      for (const part of [...dominant.clothes, ...other.clothes]) part.visible = !own;
+      figure.scene.visible = dominant.sleeve.visible = other.sleeve.visible = !own;
       sun.position.z = own ? -1 : 1;
+      rim.position.z = -sun.position.z;
       const length = camera.position.distanceTo(controls.target);
       camera.position.set(...VIEWS[view]).setLength(length).add(controls.target);
     },

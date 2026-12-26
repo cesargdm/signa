@@ -1,18 +1,36 @@
 import { expect, test } from "bun:test";
-import { Quaternion, Vector3 } from "three";
+import { Raycaster, SkinnedMesh, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, SHOULDER, UPPER_ARM } from "../src/core/body";
-import { signStates } from "../src/core/timeline";
+import { duration, signStates, timeline } from "../src/core/timeline";
 import { poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { translate } from "../src/core/translate";
+import { sampleFigure } from "../src/render/figure";
 import { languages } from "../src/languages";
 
-const glb = await Bun.file("node_modules/@webxr-input-profiles/assets/dist/profiles/generic-hand/right.glb").arrayBuffer();
-const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true))));
+async function model(path: string) {
+  const data = await Bun.file(path).arrayBuffer();
+  return (await new GLTFLoader().parseAsync(data, "")).scene;
+}
+
+async function handAsset(path: string) {
+  const mesh = (await model(path)).getObjectByProperty("isSkinnedMesh", true);
+  if (!(mesh instanceof SkinnedMesh)) throw new Error(`No hand mesh in ${path}`);
+  return mesh.skeleton;
+}
+
+const hand = await handAsset("src/render/right.glb");
 const bind = Object.fromEntries(
-  json.nodes
-    .filter((n: any) => n.translation)
-    .map((n: any) => [n.name, { position: new Vector3(...n.translation), quaternion: new Quaternion(...n.rotation) }]),
+  hand.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
 ) as Skeleton;
+
+test("the detailed hand retains the WebXR joint order, axes and inverse bind matrices", async () => {
+  const original = await handAsset("node_modules/@webxr-input-profiles/assets/dist/profiles/generic-hand/right.glb");
+  const joints = (rig: typeof hand) => rig.bones.map(({ name, matrix }) => [name, matrix.elements]);
+  expect(hand.bones).toHaveLength(25);
+  expect(joints(hand)).toEqual(joints(original));
+  expect(hand.boneInverses).toEqual(original.boneInverses);
+});
 
 const spelled = (text: string) =>
   translate(text, languages.lsm).map((t) => (t.kind === "sign" ? t.sign.gloss : t.kind === "pause" ? " " : "?"));
@@ -55,4 +73,19 @@ test("the thumb reaches its target in every handshape", () => {
     }
   }
   expect(misses).toEqual([]);
+});
+
+test("PAPÁ to CAMA clears the face without shifting the contact poses", async () => {
+  const steps = timeline(bind, translate("papá cama", languages.lsm));
+  const last = steps.at(-1)!;
+  const start = duration(steps.slice(0, -1));
+  const at = (t: number) => sampleFigure(steps, start + t * last.travel)!.state.hand;
+  const { joints, position, rotation } = at(0.5);
+  const tip = joints["index-finger-tip"].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
+  const face = (await model("src/render/signer.glb")).getObjectByName("Face")!;
+  const ray = new Raycaster(new Vector3(tip.x, tip.y, 1), new Vector3(0, 0, -1));
+  const surface = ray.intersectObject(face)[0]!;
+  expect(tip.z - surface.point.z).toBeGreaterThan(0.01);
+  expect(at(0).position).toEqual(steps.at(-2)!.state.hand.position);
+  expect(at(1).position).toEqual(last.state.hand.position);
 });
