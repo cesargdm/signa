@@ -28,7 +28,7 @@ export function createForearm(material: Material) {
   return {
     mesh,
     /** `along` continues the hand. */
-    update(wrist: Vector3, along: Vector3, elbow: Vector3, orientation: Quaternion) {
+    update(wrist: Vector3, along: Vector3, elbow: Vector3, orientation: Quaternion, showUpperArm: boolean) {
       const start = wrist.clone().addScaledVector(along, 0.001);
       const curve = new QuadraticBezierCurve3(
         start,
@@ -57,6 +57,12 @@ export function createForearm(material: Material) {
         if (section < 0) {
           centre = curve.getPoint(0.9 * t);
           next = curve.getTangent(0.9 * t);
+        } else if (!showUpperArm) {
+          // The signer’s view hides the sleeves, so round off the exposed elbows.
+          const angle = (section / (RINGS - FOREARM_RINGS - 1)) * Math.PI / 2;
+          next = curve.getTangent(0.9);
+          centre = bend.v0.clone().lerp(elbow, Math.sin(angle));
+          a = b = 0.036 * Math.cos(angle);
         } else if (section <= 8) {
           centre = bend.getPoint(section / 8);
           next = bend.getTangent(section / 8);

@@ -25,6 +25,15 @@ import { createTrail } from "./trail";
 
 const BODY = new Vector3(0, 0.08, 0);
 
+/** Where the camera looks from. "own" is what signers see of their own hands. */
+export const VIEWS = {
+  front: [0, 0.01, 1],
+  quarter: [-0.7, 0.15, 0.7],
+  side: [-1, 0.05, 0],
+  own: [0, 0.55, -1],
+} satisfies Record<string, [number, number, number]>;
+export type View = keyof typeof VIEWS;
+
 export async function createSignerScene(canvas: HTMLCanvasElement) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.outputColorSpace = SRGBColorSpace;
@@ -34,14 +43,12 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
   const scene = new Scene();
   const camera = new PerspectiveCamera(26, 1, 0.01, 10);
   camera.position.set(0, 0.1, 1.75);
-  // Drag to look around a handshape, double click to come back.
+  // Drag to look around a handshape.
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(BODY);
   controls.enableZoom = false;
   controls.enablePan = false;
   controls.update();
-  controls.saveState();
-  canvas.addEventListener("dblclick", () => controls.reset());
   scene.add(new HemisphereLight(0xffffff, 0xb1a3a6, 1.35));
   const sun = new DirectionalLight(0xfff4eb, 2.1);
   sun.position.set(-0.65, 0.85, 1);
@@ -84,6 +91,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
 
     return {
       hand,
+      sleeve: upper,
       update(state: HandState) {
         for (const [name, bone] of bones) {
           bone.position.copy(state.joints[name].position);
@@ -94,7 +102,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
         hand.position.copy(state.position).sub(bind.wrist.position.clone().applyQuaternion(state.rotation));
         const along = FOREARM.clone().applyQuaternion(state.rotation);
         const elbow = solveElbow(state.position, along);
-        forearm.update(state.position, along, elbow, state.rotation);
+        forearm.update(state.position, along, elbow, state.rotation, upper.visible);
         upper.quaternion.setFromUnitVectors(down, elbow.clone().sub(SHOULDER).normalize());
       },
     };
@@ -105,6 +113,15 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
 
   return {
     bind,
+    look(view: View) {
+      // From inside the signer the body would be in the way, and the light comes from behind them.
+      const own = view === "own";
+      figure.scene.visible = dominant.sleeve.visible = other.sleeve.visible = !own;
+      sun.position.z = own ? -1 : 1;
+      rim.position.z = -sun.position.z;
+      const length = camera.position.distanceTo(controls.target);
+      camera.position.set(...VIEWS[view]).setLength(length).add(controls.target);
+    },
     render(state: SignerState, closeUp = false) {
       dominant.update(state.hand);
       other.update(state.other);

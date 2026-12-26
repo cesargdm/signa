@@ -21,7 +21,7 @@ bun install
 bun run dev
 ```
 
-URL parameters: `text`, `lang=asl`, `close` (zoom on the signing hand), `sheet` (every sign side by side, for review).
+URL parameters: `text`, `lang=asl`, `view=quarter|side|own`, `close` (zoom on the signing hand), `sheet` (every sign side by side, for review).
 
 ```sh
 bun test
