@@ -35,10 +35,11 @@ export const VIEWS = {
 export type View = keyof typeof VIEWS;
 
 export async function createSignerScene(canvas: HTMLCanvasElement) {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.setPixelRatio(devicePixelRatio);
-  renderer.setClearColor(0xeef1f5);
+  // The page draws the background, so it follows light and dark mode.
+  renderer.setClearColor(0, 0);
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(26, 1, 0.01, 10);

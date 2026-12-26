@@ -14,7 +14,7 @@ export type SignerState = {
   view: number;
   trail?: JointName;
 };
-export type Step = { state: SignerState; travel: number; hold: number; label: string };
+export type Step = { state: SignerState; travel: number; hold: number; label: string; word: number };
 
 const HAND_CENTER = "middle-finger-phalanx-proximal";
 
@@ -51,8 +51,10 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
   let previous = "";
   let shift = 0;
   let gap = 0;
+  let word = 0;
 
   for (const token of tokens) {
+    if (token.kind === "pause") word++;
     if (token.kind !== "sign") {
       gap += 400;
       previous = "";
@@ -72,6 +74,7 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
         travel: i === 0 ? 320 : (frame.ms ?? 220),
         hold: i === all.length - 1 ? 550 : i === 0 ? 200 : 0,
         label: token.sign.gloss,
+        word,
       });
     });
   }
@@ -81,17 +84,17 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Pose at a point in time, in ms from the start. */
-export function sample(steps: Step[], time: number): { state: SignerState; label: string } | undefined {
+export function sample(steps: Step[], time: number): { state: SignerState; label: string; word: number } | undefined {
   let previous = steps[0];
   for (const step of steps) {
     if (time < step.travel + step.hold) {
       const t = step.travel ? ease(Math.min(1, time / step.travel)) : 1;
-      return { state: blend(previous!.state, step.state, t), label: step.label };
+      return { state: blend(previous!.state, step.state, t), label: step.label, word: step.word };
     }
     time -= step.travel + step.hold;
     previous = step;
   }
-  return previous && { state: previous.state, label: previous.label };
+  return previous && { state: previous.state, label: previous.label, word: previous.word };
 }
 
 export const duration = (steps: Step[]) => steps.reduce((sum, s) => sum + s.travel + s.hold, 0);

@@ -1,8 +1,8 @@
-# text-to-sign
+# En Señas (text-to-sign)
 
-Type text and a 3D signer signs it, in Mexican Sign Language (LSM) or American Sign Language (ASL).
+Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or American Sign Language (ASL).
 
-**Demo:** https://texttosign.cesargdm.com
+**Demo:** https://ensenas.cesargdm.com
 
 > Experimental. No sign has been reviewed by Deaf signers. It is not a substitute for a human interpreter.
 
@@ -10,7 +10,8 @@ Type text and a 3D signer signs it, in Mexican Sign Language (LSM) or American S
 
 - LSM: the alphabet, numbers 1–10 and nine words (mamá, papá, mujer, hombre, cama, casa, libro, escuela, agua). Everything else is fingerspelled.
 - ASL: the alphabet, written from general knowledge and not checked against a source.
-- Not yet: facial expression, sign language grammar (text is signed word by word), speech input.
+- Speech: in browsers with the Web Speech API (Chrome, Edge, Safari). The browser may send the audio to its own servers. Signing is slower than speech, so phrases queue.
+- Not yet: facial expression, sign language grammar (text is signed word by word).
 
 ## Run it
 

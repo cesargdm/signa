@@ -1,5 +1,6 @@
 import { signStates, timeline, duration, type Step } from "./core/timeline";
 import { translate } from "./core/translate";
+import { canListen, listen } from "./speech";
 import { languages, type LanguageId } from "./languages";
 import { sampleFigure } from "./render/figure";
 import { createSignerScene, VIEWS, type View } from "./render/scene";
@@ -7,17 +8,22 @@ import { createSignerScene, VIEWS, type View } from "./render/scene";
 const $ = <E extends Element>(selector: string) => document.querySelector<E>(selector)!;
 const canvas = $<HTMLCanvasElement>("#stage");
 const now = $<HTMLElement>("#now");
-const select = $<HTMLSelectElement>("#language");
+const form = $<HTMLFormElement>("#say");
+const list = $<HTMLOListElement>("#words");
+const dictionary = $<HTMLElement>("#dictionary");
 const input = $<HTMLInputElement>("#text");
 const speed = $<HTMLInputElement>("#speed");
 const keys = $<HTMLElement>("#keys");
 const closeUp = $<HTMLInputElement>("#close");
 const view = $<HTMLSelectElement>("#view");
+const mic = $<HTMLButtonElement>("#mic");
+const heard = $<HTMLElement>("#heard");
 
 const params = new URLSearchParams(location.search);
-for (const { id, name } of Object.values(languages)) select.add(new Option(name, id));
-select.value = params.get("lang") === "asl" ? "asl" : "lsm";
-const language = () => languages[select.value as LanguageId];
+const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="language"]')];
+const chosen = () => radios.find((radio) => radio.checked)!.value as LanguageId;
+for (const radio of radios) radio.checked = radio.value === (params.get("lang") === "asl" ? "asl" : "lsm");
+const language = () => languages[chosen()];
 
 closeUp.checked = params.has("close");
 
@@ -33,22 +39,91 @@ look();
 let steps: Step[] = [];
 let time = 0;
 
+/** The words as typed or heard, matching the timeline's word numbers. */
+const split = (text: string) => text.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function showWords(words: string[]) {
+  list.append(...words.map((word) => Object.assign(document.createElement("li"), { textContent: word })));
+}
+
 function say(text: string) {
   steps = timeline(scene.bind, translate(text, language()));
   time = 0;
+  list.replaceChildren();
+  showWords(split(text));
 }
+
+/** Signing is slower than speech, so new phrases wait their turn. */
+function queue(text: string) {
+  const next = timeline(scene.bind, translate(text, language()));
+  if (!next.length) return;
+  if (time >= duration(steps)) {
+    steps = steps.slice(-1).map((step) => ({ ...step, word: -1 }));
+    time = duration(steps);
+    list.replaceChildren();
+  }
+  const offset = list.children.length;
+  steps.push(...next.map((step) => ({ ...step, word: step.word + offset })));
+  showWords(split(text));
+}
+
+let stopListening: (() => void) | undefined;
+
+function setListening(stop?: () => void) {
+  stopListening = stop;
+  mic.setAttribute("aria-label", stop ? "Detener" : "Hablar");
+  $<HTMLElement>("#listening").hidden = !stop;
+  mic.setAttribute("aria-pressed", String(Boolean(stop)));
+}
+
+mic.onclick = () => {
+  if (stopListening) return stopListening();
+  heard.textContent = "";
+  setListening(
+    listen(chosen() === "asl" ? "en-US" : "es-MX", {
+      heard(text, final) {
+        heard.textContent = final ? "" : text;
+        if (final) queue(text);
+      },
+      stopped(error) {
+        setListening();
+        heard.textContent = !error
+          ? ""
+          : error === "not-allowed"
+            ? "Permite el micrófono para hablar."
+            : "No se pudo usar el micrófono.";
+      },
+    }),
+  );
+};
+mic.hidden = $<HTMLElement>("#privacy").hidden = !canListen();
 
 function renderKeys() {
   const { letters, words } = language();
   const numbers = Object.keys(words).filter((w) => /^\d+$/.test(w));
   const spelled = new Set(Object.values(words).filter((s) => !/^\d+$/.test(s.gloss)).map((s) => s.gloss));
+  const groups = [
+    ["Palabras", [...spelled]],
+    ["Números", numbers],
+    ["Letras", Object.keys(letters).sort((a, b) => a.localeCompare(b, "es"))],
+  ] as const;
   keys.replaceChildren(
-    ...[...Object.keys(letters).sort((a, b) => a.localeCompare(b, "es")), ...numbers, ...spelled].map((key) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = key.toUpperCase();
-      button.onclick = () => say(key);
-      return button;
+    ...groups.flatMap(([title, names]) => {
+      if (!names.length) return [];
+      const group = document.createElement("div");
+      group.append(
+        ...names.map((key) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = key.toUpperCase();
+          button.onclick = () => {
+            say(key);
+            if (dictionary.matches(":popover-open")) dictionary.hidePopover();
+          };
+          return button;
+        }),
+      );
+      return [Object.assign(document.createElement("h3"), { textContent: title }), group];
     }),
   );
 }
@@ -74,11 +149,15 @@ function renderSheet() {
 
 if (params.has("sheet")) renderSheet();
 else {
-  select.onchange = () => {
-    renderKeys();
-    say(input.value || "a");
-  };
-  $<HTMLFormElement>("#say").onsubmit = (event) => {
+  for (const radio of radios) {
+    radio.onchange = () => {
+      stopListening?.();
+      renderKeys();
+      say(input.value || "a");
+    };
+  }
+  speed.oninput = () => ($<HTMLOutputElement>("#rate").value = `${speed.value}×`);
+  form.onsubmit = (event) => {
     event.preventDefault();
     say(input.value);
   };
@@ -93,6 +172,12 @@ else {
     if (current) {
       scene.render(current.state, closeUp.checked);
       if (now.textContent !== current.label) now.textContent = current.label;
+      const active = list.children[current.word];
+      if (active && !active.hasAttribute("aria-current")) {
+        list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+        active.setAttribute("aria-current", "true");
+        list.scrollTo({ left: (active as HTMLElement).offsetLeft - list.offsetLeft - list.clientWidth / 2, behavior: "smooth" });
+      }
     }
     requestAnimationFrame(frame);
   });
