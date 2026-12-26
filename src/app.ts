@@ -129,7 +129,7 @@ function renderKeys() {
   );
 }
 
-/** ?sheet renders every sign's first and last frame side by side, for review. */
+/** ?sheet renders every sign's first frame side by side, for review. */
 function renderSheet() {
   const { letters, words } = language();
   // ?sheet&only=food reviews one group of words.
@@ -142,7 +142,7 @@ function renderSheet() {
   for (const sign of signs) {
     const states = signStates(scene.bind, sign);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(states[0]!, sign.gloss.length <= 2);
+    scene.render(states[0]!, /^(.|\d+)$/u.test(sign.gloss));
     const figure = document.createElement("figure");
     figure.innerHTML = `<img src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption>${sign.gloss}${states.length > 1 ? " ↝" : ""}</figcaption>`;
     sheet.append(figure);
