@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { Euler, Vector3 } from "three";
+import { Euler, SkinnedMesh, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import type { Skeleton } from "../src/core/rig";
+import { signStates, type HandState } from "../src/core/timeline";
+import type { JointName } from "../src/core/types";
+import { languages } from "../src/languages";
 import { analyzeHand, type Point3 } from "../src/reader/features";
 import { describeSequence, matchSequence } from "../src/reader/sequence";
 import poses from "../src/reader/poses.json";
@@ -8,11 +13,13 @@ import {
   analyzeAndRecognize,
   createMotionTracker,
   createSmoothSpeller,
+  DISJOINT_NUMBERS,
   getTemplateLandmarks,
   recognize,
   spelling,
   supportedSymbols,
 } from "../src/reader/recognize";
+import { createTranscriptSpeech, createUnifiedReader, scopeSymbols } from "../src/reader/unified";
 
 test("two-hand recognition handles a mirrored, tilted, faster performance but rejects ambiguity", () => {
   const left = getTemplateLandmarks("asl", "letters", "A")!;
@@ -329,5 +336,155 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     pushFrame(undefined, 500);
     for (let i = 0; i < 5; i++) pushFrame(lowSideI, 600 + i * 100);
     expect(repeated).toBe("II");
+  });
+});
+
+describe("unified real-time sign-to-speech pipeline", () => {
+  const MEDIAPIPE_JOINTS: JointName[] = [
+    "wrist",
+    "thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip",
+    "index-finger-phalanx-proximal", "index-finger-phalanx-intermediate", "index-finger-phalanx-distal", "index-finger-tip",
+    "middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal", "middle-finger-tip",
+    "ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal", "ring-finger-tip",
+    "pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal", "pinky-finger-tip",
+  ];
+
+  const projectHand = ({ joints: pose, position, rotation }: HandState): Point3[] =>
+    MEDIAPIPE_JOINTS.map((name) => {
+      const p = pose[name].position.clone().sub(pose.wrist.position).applyQuaternion(rotation).add(position);
+      return { x: p.x, y: -p.y, z: -p.z };
+    });
+
+  test("unified static recognition merges letters and disjoint numbers with 100% accuracy and zero letter regressions", () => {
+    const perturb = (pts: Point3[], rollDeg: number, yawDeg: number, mirrorX: boolean): Point3[] => {
+      const rot = new Euler(0, (yawDeg * Math.PI) / 180, (rollDeg * Math.PI) / 180);
+      const w = pts[0]!;
+      return pts.map((p) => {
+        const v = new Vector3(p.x - w.x, p.y - w.y, p.z - w.z).applyEuler(rot);
+        return { x: w.x + (mirrorX ? -v.x : v.x), y: w.y + v.y, z: w.z + v.z };
+      });
+    };
+
+    for (const lang of ["lsm", "asl"] as const) {
+      const motionOnly = lang === "lsm" ? new Set(["J", "K", "Ñ", "Z"]) : new Set(["J", "Z"]);
+      const unified = supportedSymbols(lang, "unified");
+      for (const n of DISJOINT_NUMBERS[lang]) expect(unified).toContain(n);
+      for (const s of unified.filter((sym) => !motionOnly.has(sym))) {
+        const pts = getTemplateLandmarks(lang, "unified", s)!;
+        expect(analyzeAndRecognize(pts, false, lang, "unified").label).toBe(s);
+        expect(analyzeAndRecognize(pts, true, lang, "unified").label).toBe(s);
+        expect(analyzeAndRecognize(perturb(pts, 12, -10, true), false, lang, "unified").label).toBe(s);
+      }
+      expect(scopeSymbols(lang, "all").words.length).toBeGreaterThanOrEqual(50);
+    }
+  });
+
+  test("createUnifiedReader handles letters, disjoint numbers, and real-time motion words without cross-channel collisions", async () => {
+    const data = await Bun.file("src/render/right.glb").arrayBuffer();
+    const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+    const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+    const bind = Object.fromEntries(
+      mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
+    ) as Skeleton;
+
+    // 1. Holding a letter + disjoint number then lowering hand emits ONLY letters + space (no spurious trailing word).
+    const lsmReader = createUnifiedReader(bind, "lsm", "all");
+    const cPts = getTemplateLandmarks("lsm", "unified", "C")!;
+    const fivePts = getTemplateLandmarks("lsm", "unified", "5")!;
+    const commits: { text: string; kind: string }[] = [];
+    for (let t = 0; t <= 420; t += 70) {
+      const step = lsmReader.step(cPts, [], false, t);
+      if (step.commit) commits.push(step.commit);
+    }
+    for (let t = 490; t <= 910; t += 70) {
+      const step = lsmReader.step(fivePts, [], false, t);
+      if (step.commit) commits.push(step.commit);
+    }
+    // Lower hand for 1.5s (> 480ms sequence flush and > 1200ms space pause).
+    for (let t = 980; t <= 2500; t += 100) {
+      const step = lsmReader.step([], [], false, t);
+      if (step.commit) commits.push(step.commit);
+    }
+    expect(commits).toEqual([
+      { text: "C", kind: "letter" },
+      { text: "5", kind: "letter" },
+      { text: " ", kind: "space" },
+    ]);
+
+    // 2. Real-time 1-hand motion word (ASL YES) commits mid-gesture and suppresses static letters during cooldown.
+    const aslReader = createUnifiedReader(bind, "asl", "all");
+    const yesFrames = signStates(bind, languages.asl.words.yes!).map((s) => projectHand(s.hand));
+    const wordCommits: { text: string; kind: string }[] = [];
+    yesFrames.forEach((pts, i) => {
+      const step = aslReader.step(pts, [], false, i * 110);
+      if (step.commit) wordCommits.push(step.commit);
+    });
+    // Hold final pose briefly during the 650ms cooldown — must not emit a stray letter.
+    const lastYes = yesFrames[yesFrames.length - 1]!;
+    const endT = yesFrames.length * 110;
+    for (let dt = 70; dt <= 420; dt += 70) {
+      const step = aslReader.step(lastYes, [], false, endT + dt);
+      if (step.commit) wordCommits.push(step.commit);
+    }
+    expect(wordCommits).toEqual([{ text: "YES", kind: "word" }]);
+
+    // 3. Two-handed frames suppress the single-hand static speller completely.
+    const twoHandReader = createUnifiedReader(bind, "asl", "all");
+    const aPts = getTemplateLandmarks("asl", "letters", "A")!;
+    const bPts = getTemplateLandmarks("asl", "letters", "B")!.map((p) => ({ ...p, x: p.x + 0.35 }));
+    const twoHandCommits: { text: string; kind: string }[] = [];
+    for (let t = 0; t <= 700; t += 70) {
+      const step = twoHandReader.step(aPts, bPts, false, t);
+      expect(step.twoHanded).toBe(true);
+      if (step.commit) twoHandCommits.push(step.commit);
+    }
+    expect(twoHandCommits.filter((c) => c.kind === "letter")).toEqual([]);
+  });
+
+  test("createTranscriptSpeech speaks words immediately, buffers spelled words until pause/flush, and spaces mixed transitions", () => {
+    const speech = createTranscriptSpeech();
+    let text = "";
+    const spoken: string[] = [];
+
+    const push = (event: { text: string; kind: "word" | "letter" | "space" }, autoSpeak: boolean) => {
+      const out = speech.apply(text, event, autoSpeak);
+      text = out.nextText;
+      if (out.speak) spoken.push(out.speak);
+    };
+
+    // Whole word speaks immediately
+    push({ text: "HOLA", kind: "word" }, true);
+    expect(text).toBe("HOLA");
+    expect(spoken).toEqual(["hola"]);
+
+    // Fingerspelling after a word inserts a separating space and speaks on pause
+    push({ text: "A", kind: "letter" }, true);
+    push({ text: "N", kind: "letter" }, true);
+    push({ text: "A", kind: "letter" }, true);
+    expect(text).toBe("HOLA ANA");
+    expect(spoken).toEqual(["hola"]);
+
+    push({ text: " ", kind: "space" }, true);
+    expect(text).toBe("HOLA ANA ");
+    expect(spoken).toEqual(["hola", "ana"]);
+
+    // Spelled prefix immediately followed by a word speaks both together cleanly
+    push({ text: "S", kind: "letter" }, true);
+    push({ text: "I", kind: "letter" }, true);
+    push({ text: "GRACIAS", kind: "word" }, true);
+    expect(text).toBe("HOLA ANA SI GRACIAS");
+    expect(spoken).toEqual(["hola", "ana", "si gracias"]);
+
+    // Auto-speech OFF still formats transcript identically without speaking or leaking stale buffer later
+    push({ text: "O", kind: "letter" }, false);
+    push({ text: "K", kind: "letter" }, false);
+    expect(text).toBe("HOLA ANA SI GRACIAS OK");
+    push({ text: " ", kind: "space" }, false);
+    expect(spoken).toEqual(["hola", "ana", "si gracias"]);
+    expect(speech.flush(true)).toBeUndefined();
+
+    // Flush speaks remaining buffered letters when stopping live session with auto-speech ON
+    push({ text: "5", kind: "letter" }, true);
+    expect(speech.flush(true)).toBe("5");
   });
 });
