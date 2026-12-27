@@ -1,7 +1,16 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Euler, Vector3 } from "three";
+import { analyzeHand, type Point3 } from "../src/reader/features";
 import poses from "../src/reader/poses.json";
-import { recognize, spelling } from "../src/reader/recognize";
+import {
+  analyzeAndRecognize,
+  createMotionTracker,
+  createSmoothSpeller,
+  getTemplateLandmarks,
+  recognize,
+  spelling,
+  supportedSymbols,
+} from "../src/reader/recognize";
 
 test("a held letter writes once, ignores flicker, and repeats after a release", () => {
   const read = spelling();
@@ -71,4 +80,146 @@ test("recognizes C on either hand across small camera rotations, but rejects a q
       }
     }
   }
+});
+
+describe("biomechanical hand-finger analysis and extended recognition", () => {
+  test("analyzeHand maps finger posture, spread, crossing and orientation accurately", () => {
+    const bPts = getTemplateLandmarks("lsm", "letters", "B")!;
+    const b = analyzeHand(bPts)!;
+    expect(b.fingers.index.state).toBe("extended");
+    expect(b.fingers.middle.state).toBe("extended");
+    expect(b.fingers.ring.state).toBe("extended");
+    expect(b.fingers.pinky.state).toBe("extended");
+    expect(b.orientation.pointingDir).toBe("up");
+
+    const sPts = getTemplateLandmarks("asl", "letters", "S")!;
+    const s = analyzeHand(sPts)!;
+    expect(s.fingers.index.state).toBe("curled");
+    expect(s.fingers.middle.state).toBe("curled");
+    expect(s.fingers.ring.state).toBe("curled");
+    expect(s.fingers.pinky.state).toBe("curled");
+
+    const vPts = getTemplateLandmarks("asl", "letters", "V")!;
+    const uPts = getTemplateLandmarks("asl", "letters", "U")!;
+    const rPts = getTemplateLandmarks("asl", "letters", "R")!;
+    const v = analyzeHand(vPts)!;
+    const u = analyzeHand(uPts)!;
+    const r = analyzeHand(rPts)!;
+    expect(v.spreads.indexMiddle).toBeGreaterThan(u.spreads.indexMiddle);
+    expect(r.spreads.indexCrossMiddle).toBeLessThan(u.spreads.indexCrossMiddle);
+
+    const mPts = getTemplateLandmarks("lsm", "letters", "M")!;
+    expect(analyzeHand(mPts)!.orientation.pointingDir).toBe("down");
+  });
+
+  test("recognizes all static LSM and ASL letters and numbers even with inverted handedness and camera tilt", () => {
+    const perturb = (pts: Point3[], rollDeg: number, yawDeg: number, mirrorX: boolean): Point3[] => {
+      const rot = new Euler(0, (yawDeg * Math.PI) / 180, (rollDeg * Math.PI) / 180);
+      const w = pts[0]!;
+      return pts.map((p) => {
+        const v = new Vector3(p.x - w.x, p.y - w.y, p.z - w.z).applyEuler(rot);
+        return { x: w.x + (mirrorX ? -v.x : v.x), y: w.y + v.y, z: w.z + v.z };
+      });
+    };
+
+    for (const lang of ["lsm", "asl"] as const) {
+      const motionOnly = lang === "lsm" ? new Set(["J", "K", "Ñ", "Z"]) : new Set(["J", "Z"]);
+      for (const mode of ["letters", "numbers"] as const) {
+        const syms = supportedSymbols(lang, mode).filter((s) => mode === "numbers" || !motionOnly.has(s));
+        expect(syms.length).toBeGreaterThanOrEqual(9);
+        for (const s of syms) {
+          const pts = getTemplateLandmarks(lang, mode, s)!;
+          // Clean + swapped MediaPipe handedness + mirrored & tilted camera
+          expect(analyzeAndRecognize(pts, false, lang, mode).label).toBe(s);
+          expect(analyzeAndRecognize(pts, true, lang, mode).label).toBe(s);
+          expect(analyzeAndRecognize(perturb(pts, 12, -10, true), false, lang, mode).label).toBe(s);
+        }
+      }
+    }
+  });
+
+  test("detects dynamic motion letters Z, J, Ñ and LSM K without false triggers", () => {
+    const shift = (pts: Point3[], dx: number, dy: number): Point3[] =>
+      pts.map((p) => ({ x: p.x + dx, y: p.y + dy, z: p.z }));
+
+    // Z trajectory with extended index (1 / D-like shape)
+    const zBase = getTemplateLandmarks("asl", "letters", "Z")!;
+    const zTracker = createMotionTracker("asl");
+    const zPath: [number, number][] = [
+      [-0.08, -0.05], [-0.02, -0.05], [0.06, -0.05], [0.1, -0.05],
+      [0.04, 0.0], [-0.04, 0.05], [-0.08, 0.08],
+      [-0.02, 0.08], [0.05, 0.08], [0.1, 0.08],
+    ];
+    let zHit = "";
+    zPath.forEach(([dx, dy], i) => {
+      const pts = shift(zBase, dx, dy);
+      const res = zTracker.push(pts, analyzeHand(pts), i * 80);
+      if (res.letter) zHit = res.letter;
+    });
+    expect(zHit).toBe("Z");
+
+    // J trajectory with extended pinky (I shape sweeping down and curving)
+    const jBase = getTemplateLandmarks("lsm", "letters", "I")!;
+    const jTracker = createMotionTracker("lsm");
+    const jPath: [number, number][] = [
+      [0, -0.06], [0, -0.02], [0, 0.03], [0, 0.08], [-0.03, 0.11], [-0.07, 0.1], [-0.1, 0.06],
+    ];
+    let jHit = "";
+    jPath.forEach(([dx, dy], i) => {
+      const pts = shift(jBase, dx, dy);
+      const res = jTracker.push(pts, analyzeHand(pts), i * 80);
+      if (res.letter) jHit = res.letter;
+    });
+    expect(jHit).toBe("J");
+
+    // LSM Ñ trajectory (downward N oscillating horizontally)
+    const nBase = getTemplateLandmarks("lsm", "letters", "N")!;
+    const nTracker = createMotionTracker("lsm");
+    const nPath = [0, 0.05, 0.08, 0.02, -0.05, -0.08, -0.02, 0.06];
+    let nHit = "";
+    nPath.forEach((dx, i) => {
+      const pts = shift(nBase, dx, 0);
+      const res = nTracker.push(pts, analyzeHand(pts), i * 80);
+      if (res.letter) nHit = res.letter;
+    });
+    expect(nHit).toBe("Ñ");
+
+    // LSM K trajectory (K handshape flicking upward)
+    const kBase = getTemplateLandmarks("lsm", "letters", "K")!;
+    const kTracker = createMotionTracker("lsm");
+    const kPath = [0.06, 0.03, 0.0, -0.04, -0.08];
+    let kHit = "";
+    kPath.forEach((dy, i) => {
+      const pts = shift(kBase, 0, dy);
+      const res = kTracker.push(pts, analyzeHand(pts), i * 70);
+      if (res.letter) kHit = res.letter;
+    });
+    expect(kHit).toBe("K");
+
+    // Closed fist tracing a Z path must NOT trigger Z
+    const fistBase = getTemplateLandmarks("asl", "letters", "S")!;
+    const falseTracker = createMotionTracker("asl");
+    let falseHit = "";
+    zPath.forEach(([dx, dy], i) => {
+      const pts = shift(fistBase, dx, dy);
+      const res = falseTracker.push(pts, analyzeHand(pts), i * 80);
+      if (res.letter) falseHit = res.letter;
+    });
+    expect(falseHit).toBe("");
+  });
+
+  test("createSmoothSpeller tolerates single-frame flicker, commits motion letters immediately, and inserts space on pause", () => {
+    const speller = createSmoothSpeller(300);
+    expect(speller.step("A", true, 0).commit).toBe("");
+    expect(speller.step("A", true, 100).commit).toBe("");
+    // Single-frame dropout does not cancel the hold
+    expect(speller.step("", true, 200).commit).toBe("");
+    expect(speller.step("A", true, 320).commit).toBe("A");
+    // Motion letter commits immediately
+    expect(speller.step("", true, 400, "Z").commit).toBe("Z");
+    // Lowering the hand for >1200ms inserts a single space
+    expect(speller.step("", false, 1000).commit).toBe("");
+    expect(speller.step("", false, 1700).commit).toBe(" ");
+    expect(speller.step("", false, 3000).commit).toBe("");
+  });
 });
