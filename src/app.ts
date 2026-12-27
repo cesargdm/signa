@@ -32,7 +32,7 @@ const language = () => languages[chosen()];
 
 closeUp.checked = params.has("close");
 
-const scene = await createSignerScene(canvas);
+const scene = await createSignerScene(canvas, params.has("sheet"));
 
 if (params.get("face") === "female") face.value = "female";
 face.onchange = () => scene.setFace(face.value);

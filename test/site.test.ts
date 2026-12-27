@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { canUpgrade } from "../src/render/models";
 
 const html = await Bun.file("index.html").text();
 
@@ -11,4 +12,13 @@ test("every file the page and manifest point to on our domain exists", async () 
     if (file !== "third-party-licenses.txt" && !(await Bun.file(`public/${file}`).exists())) missing.push(file);
   }
   expect(missing).toEqual([]);
+});
+
+test("a fast preview cannot override data saving or a slow reported link", () => {
+  expect(canUpgrade({ saveData: true, downlink: 10 }, 20)).toBe(false);
+  expect(canUpgrade({ effectiveType: "3g", downlink: 5 }, 20)).toBe(false);
+  expect(canUpgrade({ downlink: 1 }, 20)).toBe(false);
+  expect(canUpgrade({ downlink: 8 }, 4000)).toBe(true);
+  expect(canUpgrade(undefined, 4000)).toBe(false);
+  expect(canUpgrade(undefined, 500)).toBe(true);
 });

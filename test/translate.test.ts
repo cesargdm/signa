@@ -31,6 +31,9 @@ test("the detailed hand retains the WebXR joint order, axes and inverse bind mat
   expect(hand.bones).toHaveLength(25);
   expect(joints(hand)).toEqual(joints(original));
   expect(hand.boneInverses).toEqual(original.boneInverses);
+  const preview = await handAsset("src/render/right-lite.glb");
+  expect(joints(preview)).toEqual(joints(hand));
+  expect(preview.boneInverses).toEqual(hand.boneInverses);
 });
 
 const spelled = (text: string) =>
