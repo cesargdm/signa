@@ -52,3 +52,33 @@ test("falls back to on-device recognition when the browser has no speech service
   expect(starts).toEqual([false, true]);
   expect(stopped).toEqual([undefined]);
 });
+
+test("asks for another tap when downloading the language pack needs one", async () => {
+  let installs = 0;
+  let starts = 0;
+  class Speech {
+    static available = async () => "downloadable";
+    static install = async () => {
+      if (++installs === 1) throw new DOMException("", "NotAllowedError");
+      return true;
+    };
+    processLocally = false;
+    onerror!: (event: { error: string }) => void;
+    onend!: () => void;
+    start() {
+      starts++;
+      if (!this.processLocally) queueMicrotask(() => (this.onerror({ error: "network" }), this.onend()));
+    }
+    abort() {}
+  }
+  Object.assign(globalThis, { SpeechRecognition: Speech });
+  const stopped: (string | undefined)[] = [];
+  const on = { heard: () => {}, stopped: (error?: string) => stopped.push(error) };
+
+  listen("es-MX", on);
+  await Bun.sleep(1);
+  expect([starts, stopped]).toEqual([1, ["tap"]]);
+  listen("es-MX", on);
+  await Bun.sleep(1);
+  expect([starts, installs]).toEqual([2, 2]);
+});

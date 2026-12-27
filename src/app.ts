@@ -90,7 +90,9 @@ mic.onclick = () => {
         setListening();
         heard.textContent = !error
           ? ""
-          : error === "not-allowed"
+          : error === "tap"
+            ? "Toca el micrófono otra vez para activar el dictado."
+            : error === "not-allowed"
             ? "Permite el micrófono para hablar."
             : error === "network"
               ? "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari."

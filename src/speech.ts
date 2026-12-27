@@ -24,6 +24,9 @@ const recognition = () => {
 
 export const canListen = () => Boolean(recognition());
 
+// A language pack can only be downloaded right after a tap, which a slow "network" failure outlives.
+let needsTap = false;
+
 /** Listens until stopped. Returns how to stop. */
 export function listen(
   lang: string,
@@ -46,6 +49,24 @@ export function listen(
     return status === "available" || Boolean(await Speech.install?.(options));
   };
 
+  const switchToDevice = () => {
+    switching = true;
+    void onDevice()
+      .then(
+        (ready) => (ready ? undefined : "network"),
+        (error: Error) => (error.name === "NotAllowedError" ? "tap" : "network"),
+      )
+      .then((error) => {
+        switching = false;
+        needsTap = error === "tap";
+        if (!wanted) return;
+        if (error) return on.stopped(error);
+        failed = undefined;
+        session.processLocally = true;
+        session.start();
+      });
+  };
+
   session.onresult = ({ resultIndex, results }) => {
     for (let i = resultIndex; i < results.length; i++) on.heard(results[i]![0]!.transcript.trim(), results[i]!.isFinal);
   };
@@ -55,21 +76,11 @@ export function listen(
   };
   session.onend = () => {
     if (wanted && !failed) session.start();
-    else if (wanted && failed === "network" && !session.processLocally) {
-      switching = true;
-      void onDevice()
-        .catch(() => false)
-        .then((ready) => {
-          switching = false;
-          if (!wanted) return;
-          if (!ready) return on.stopped(failed);
-          failed = undefined;
-          session.processLocally = true;
-          session.start();
-        });
-    } else on.stopped(failed);
+    else if (wanted && failed === "network" && !session.processLocally) switchToDevice();
+    else on.stopped(failed);
   };
-  session.start();
+  if (needsTap) switchToDevice();
+  else session.start();
 
   return () => {
     wanted = false;
