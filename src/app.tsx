@@ -344,6 +344,10 @@ export function App() {
         x = g.dx;
         y = g.dy;
       },
+      onPanResponderRelease: (_, g) => {
+        // A tap, not a drag: play the signs again from the start.
+        if (Math.hypot(g.dx, g.dy) < 8) Object.assign(player.current, { time: 0, dirty: true });
+      },
     });
   }, [scene]);
 
