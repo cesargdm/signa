@@ -344,8 +344,9 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               const scale = (p: Point3) => ({ x: p.x, y: p.y * aspect, z: p.z });
               const pts = hand ? hand.map(scale) : [];
               const otherPts = otherRaw ? otherRaw.map(scale) : [];
+              const worldPts = result.worldLandmarks?.[0];
 
-              const out = reader.step(pts, otherPts, reportedLeft, time);
+              const out = reader.step(pts, otherPts, reportedLeft, time, worldPts);
               const inferenceMs = performance.now() - t0;
 
               syncCanvasSize(video.videoWidth, video.videoHeight);

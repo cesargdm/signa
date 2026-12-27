@@ -13,7 +13,7 @@ const supported = {
 };
 
 export function wordSigns(language: LanguageId) {
-  return supported[language].map(key => languages[language].words[key]!);
+  return supported[language].map((key) => languages[language].words[key]!);
 }
 
 type Point = { x: number; y: number; z: number };
@@ -24,7 +24,7 @@ const joints: JointName[] = [
 ];
 
 function project({ joints: pose, position, rotation }: HandState) {
-  return joints.map(name => {
+  return joints.map((name) => {
     const p = pose[name].position.clone().sub(pose.wrist.position).applyQuaternion(rotation).add(position);
     return { x: p.x, y: -p.y, z: -p.z };
   });
@@ -34,7 +34,7 @@ function features(points: Point[], left = false) {
   const wrist = points[0]!, palm = points[1]!;
   const scale = Math.hypot(palm.x - wrist.x, palm.y - wrist.y, palm.z - wrist.z);
   const x = (left ? -1 : 1) / scale;
-  const values = points.slice(1).flatMap(p => [
+  const values = points.slice(1).flatMap((p) => [
     (p.x - wrist.x) * x, (p.y - wrist.y) / scale, (p.z - wrist.z) * 0.3 / scale,
   ]);
   return { wrist: { ...wrist, x: left ? -wrist.x : wrist.x }, scale, values };
@@ -43,9 +43,11 @@ function features(points: Point[], left = false) {
 type Frame = ReturnType<typeof features>;
 
 function path(frames: Frame[], index: number) {
-  const points = frames.map(f => index === -1
-    ? [f.wrist.x / frames[0]!.scale, f.wrist.y / frames[0]!.scale]
-    : [f.values[index]!, f.values[index + 1]!]);
+  const points = frames.map((f) =>
+    index === -1
+      ? [f.wrist.x / frames[0]!.scale, f.wrist.y / frames[0]!.scale]
+      : [f.values[index]!, f.values[index + 1]!],
+  );
   return points.slice(1).flatMap(([x, y], i) => [x! - points[i]![0]!, y! - points[i]![1]!]);
 }
 
@@ -69,16 +71,15 @@ function score(input: Frame[], model: ReturnType<typeof template>) {
   const power = energy(movement);
   if (power < model.power * (model.index === -1 ? 0.18 : 0.02) || power > model.power * 6) return Infinity;
   let best = Infinity;
-  for (const angle of [-0.5, -0.25, 0, 0.25, 0.5]) {
+  for (const angle of [-0.56, -0.36, -0.18, 0, 0.18, 0.36, 0.56]) {
     const c = Math.cos(angle), s = Math.sin(angle);
     let dot = 0;
     for (let i = 0; i < movement.length; i += 2) {
       dot += (movement[i]! * c - movement[i + 1]! * s) * model.deltas[i]!;
       dot += (movement[i]! * s + movement[i + 1]! * c) * model.deltas[i + 1]!;
     }
-    // The same path at a smaller amplitude should still match.
     const correlation = dot / Math.sqrt(power * model.power);
-    if (correlation < 0.88) continue;
+    if (correlation < 0.86) continue;
     let pose = 0, worst = 0;
     for (let j = 0; j < input[0]!.values.length; j += 3) {
       let x = 0, y = 0, z = 0;
@@ -98,17 +99,23 @@ function score(input: Frame[], model: ReturnType<typeof template>) {
 }
 
 function motionReader(bind: Skeleton, language: LanguageId) {
-  const models = wordSigns(language).map(sign => {
-    const poses = signStates(bind, sign).map(state => project(state.hand));
-    // One complete cycle is enough when the signer repeats a long path.
+  const models = wordSigns(language).map((sign) => {
+    const poses = signStates(bind, sign).map((state) => project(state.hand));
     const period = (poses.length - 1) / 2;
-    if (Number.isInteger(period) && period >= 4 && poses.slice(period).every((pose, i) =>
-      pose.every(({ x, y, z }, j) => {
-        const p = poses[i]![j]!;
-        return Math.hypot(x - p.x, y - p.y, z - p.z) < 1e-5;
-      }))) poses.length = period + 1;
-    const direct = template(poses.map(p => features(p)));
-    const mirrored = template(poses.map(p => features(p, true)));
+    if (
+      Number.isInteger(period) &&
+      period >= 4 &&
+      poses.slice(period).every((pose, i) =>
+        pose.every(({ x, y, z }, j) => {
+          const p = poses[i]![j]!;
+          return Math.hypot(x - p.x, y - p.y, z - p.z) < 1e-5;
+        }),
+      )
+    ) {
+      poses.length = period + 1;
+    }
+    const direct = template(poses.map((p) => features(p)));
+    const mirrored = template(poses.map((p) => features(p, true)));
     return { word: sign.gloss, direct, mirrored };
   });
   const history: { frame: Frame; time: number }[] = [];
@@ -122,7 +129,7 @@ function motionReader(bind: Skeleton, language: LanguageId) {
     if (points.length !== 21 || time === lastSeen) return "";
     lastSeen = time;
     if (written) return "";
-    const frame = features(landmarks.map(i => points[i]!));
+    const frame = features(landmarks.map((i) => points[i]!));
     if (!frame.values.every(Number.isFinite)) return "";
     history.push({ frame, time });
     while (time - history[0]!.time > 3200) history.shift();
@@ -136,7 +143,7 @@ function motionReader(bind: Skeleton, language: LanguageId) {
         if (duration < Math.max(210, (frames.length - 1) * 70) || duration > (frames.length - 1) * 480) continue;
         let cursor = start;
         const sample = frames.map((_, i) => {
-          const at = history[start]!.time + duration * i / (frames.length - 1);
+          const at = history[start]!.time + (duration * i) / (frames.length - 1);
           while (cursor + 1 < history.length && history[cursor]!.time + history[cursor + 1]!.time < 2 * at) cursor++;
           return history[cursor]!.frame;
         });
@@ -148,48 +155,230 @@ function motionReader(bind: Skeleton, language: LanguageId) {
         word = label;
       } else next = Math.min(next, error);
     }
-    // Short prefixes can look like a complete sign. Full circles provide stronger evidence.
-    const limit = word === "PLEASE" || word === "SORRY" ? 0.31 : 0.08;
+    const limit = word === "PLEASE" || word === "SORRY" ? 0.31 : 0.085;
     if (best < limit && best < next * 0.8) written = word;
     return written;
   };
 }
 
 export function supportedWords(language: LanguageId) {
-  return [...new Set([...wordSigns(language).map(sign => sign.gloss), ...Object.keys(recordings[language])])]
+  return [...new Set([...wordSigns(language).map((sign) => sign.gloss), ...Object.keys(recordings[language])])]
     .sort((a, b) => a.localeCompare(b, languages[language].locale));
+}
+
+function palmSpan(hand: Point[]): number {
+  const a = hand[0]!, b = hand[9]!;
+  return Math.max(1e-4, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+}
+
+function handStepMotion(prev: Point[], cur: Point[], scale: number): number {
+  const wristMove = Math.hypot(cur[0]!.x - prev[0]!.x, cur[0]!.y - prev[0]!.y) / scale;
+  let tipSum = 0;
+  for (const id of [4, 8, 12, 16, 20]) {
+    tipSum += Math.hypot(cur[id]!.x - prev[id]!.x, cur[id]!.y - prev[id]!.y) / scale;
+  }
+  return Math.max(wristMove, tipSum / 5);
+}
+
+function frameStepMotion(prev: Point[][], cur: Point[][]): number {
+  if (prev.length !== cur.length || cur.length === 0) return 0.5;
+  // Normalize both hands by the larger visible palm so a foreshortened second hand cannot amplify jitter.
+  let scale = palmSpan(cur[0]!);
+  for (let i = 1; i < cur.length; i++) scale = Math.max(scale, palmSpan(cur[i]!));
+  let maxMove = 0;
+  for (let i = 0; i < cur.length; i++) {
+    maxMove = Math.max(maxMove, handStepMotion(prev[i]!, cur[i]!, scale));
+  }
+  return maxMove;
+}
+
+// Match a current hand to a tracked slot using velocity-predicted wrist position + handshape similarity
+// so two hands crossing directly over the same pixel never swap identities.
+function handTrackCost(prev: Point[], prevVel: { x: number; y: number }, cur: Point[]): number {
+  const scale = palmSpan(cur);
+  const predX = prev[0]!.x + prevVel.x * 0.65;
+  const predY = prev[0]!.y + prevVel.y * 0.65;
+  const wristCost = Math.hypot(cur[0]!.x - predX, cur[0]!.y - predY) / scale;
+  let shapeCost = 0;
+  for (const id of [4, 8, 12, 16, 20]) {
+    const px = (prev[id]!.x - prev[0]!.x) / scale;
+    const py = (prev[id]!.y - prev[0]!.y) / scale;
+    const cx = (cur[id]!.x - cur[0]!.x) / scale;
+    const cy = (cur[id]!.y - cur[0]!.y) / scale;
+    shapeCost += Math.hypot(cx - px, cy - py);
+  }
+  return wristCost + 0.35 * (shapeCost / 5);
 }
 
 export function wordReader(bind: Skeleton, language: LanguageId) {
   const motion = motionReader(bind, language);
-  const decode = (data: string) => Float32Array.from(atob(data), c => (c.charCodeAt(0) - 128) / 32);
-  const models = new Map(Object.entries(recordings[language]).map(([label, { packed }]) =>
-    [label, packed.map(decode)] as const));
+  const decode = (data: string) => Float32Array.from(atob(data), (c) => (c.charCodeAt(0) - 128) / 32);
+  const models = new Map(
+    Object.entries(recordings[language]).map(([label, { packed }]) => [label, packed.map(decode)] as const),
+  );
   for (const { label, packed } of variants[language]) models.get(label)!.push(decode(packed));
+
   let frames: Observation[] = [];
   let written = false;
   let last = -Infinity;
+  // Continuous 2-hand identity tracking with velocity prediction prevents slot swaps during crossings.
+  let prevSlot0: Point[] | undefined;
+  let prevSlot1: Point[] | undefined;
+  let vel0 = { x: 0, y: 0 };
+  let vel1 = { x: 0, y: 0 };
+  let prevHands: Point[][] | undefined;
+  let activeMove = 0;
+  let activeFrames = 0;
+  let activeStart = Infinity;
+  let activeEnd = -Infinity;
+  let activeEndIdx = 0;
+  let stillSince = Infinity;
+  let waitingForMotion = false;
+
+  const resetSegment = () => {
+    frames = [];
+    written = false;
+    prevSlot0 = undefined;
+    prevSlot1 = undefined;
+    vel0 = { x: 0, y: 0 };
+    vel1 = { x: 0, y: 0 };
+    activeMove = 0;
+    activeFrames = 0;
+    activeStart = Infinity;
+    activeEnd = -Infinity;
+    activeEndIdx = 0;
+    stillSince = Infinity;
+  };
+
   return (points: Point[], time: number, other: Point[] = []) => {
     let word = "";
     if (time < last || time - last > 480) {
-      if (!written && time > last) word = matchSequence(frames, models);
+      if (!written && time > last && frames.length >= 5) {
+        const segment =
+          stillSince < Infinity && frames.length - activeEndIdx > 3
+            ? frames.slice(0, Math.min(frames.length, activeEndIdx + 2))
+            : frames;
+        word = matchSequence(segment, models);
+      }
       motion([], time);
-      frames = [];
-      written = false;
+      resetSegment();
+      prevHands = undefined;
+      waitingForMotion = false;
     }
     if (!Number.isFinite(time) || time === last || !validHand(points)) return word;
-    const direct = motion(points, time);
+    const direct = written ? "" : motion(points, time);
     last = time;
-    if (written) return word;
+
+    let hands: Point[][];
+    if (validHand(other)) {
+      if (prevSlot0 && prevSlot1) {
+        const keep = handTrackCost(prevSlot0, vel0, points) + handTrackCost(prevSlot1, vel1, other);
+        const swap = handTrackCost(prevSlot0, vel0, other) + handTrackCost(prevSlot1, vel1, points);
+        hands = keep <= swap ? [points, other] : [other, points];
+      } else if (prevSlot0) {
+        // Keep an already-tracked single hand in slot 0 when a second hand enters mid-sign.
+        const keep = handTrackCost(prevSlot0, vel0, points);
+        const swap = handTrackCost(prevSlot0, vel0, other);
+        hands = keep <= swap ? [points, other] : [other, points];
+      } else {
+        hands = points[0]!.x <= other[0]!.x ? [points, other] : [other, points];
+      }
+      if (prevSlot0) {
+        vel0 = { x: hands[0]![0]!.x - prevSlot0[0]!.x, y: hands[0]![0]!.y - prevSlot0[0]!.y };
+      }
+      if (prevSlot1) {
+        vel1 = { x: hands[1]![0]!.x - prevSlot1[0]!.x, y: hands[1]![0]!.y - prevSlot1[0]!.y };
+      }
+      prevSlot0 = hands[0]!;
+      prevSlot1 = hands[1]!;
+    } else {
+      hands = [points];
+      if (prevSlot0 && prevSlot1) {
+        const d0 = handTrackCost(prevSlot0, vel0, points);
+        const d1 = handTrackCost(prevSlot1, vel1, points);
+        if (d0 <= d1) {
+          vel0 = { x: points[0]!.x - prevSlot0[0]!.x, y: points[0]!.y - prevSlot0[0]!.y };
+          prevSlot0 = points;
+          vel1 = { x: vel1.x * 0.5, y: vel1.y * 0.5 };
+        } else {
+          vel1 = { x: points[0]!.x - prevSlot1[0]!.x, y: points[0]!.y - prevSlot1[0]!.y };
+          prevSlot1 = points;
+          vel0 = { x: vel0.x * 0.5, y: vel0.y * 0.5 };
+        }
+      } else {
+        if (prevSlot0) vel0 = { x: points[0]!.x - prevSlot0[0]!.x, y: points[0]!.y - prevSlot0[0]!.y };
+        prevSlot0 = points;
+      }
+    }
+
+    const stepMove = prevHands ? frameStepMotion(prevHands, hands) : 0;
+    const prevSnapshot = prevHands;
+    prevHands = hands;
+
     if (direct) {
       written = true;
+      stillSince = Infinity;
       return direct;
     }
-    const hands = [points];
-    if (validHand(other)) hands.push(other);
-    hands.sort((a, b) => a[0]!.x - b[0]!.x);
+
+    // After a motionReader hit, holding still for 360ms resets the segment so a second word can follow in-frame.
+    if (written) {
+      if (stepMove > 0.065) {
+        stillSince = Infinity;
+      } else {
+        if (!Number.isFinite(stillSince)) stillSince = time;
+        if (time - stillSince >= 360) {
+          resetSegment();
+          waitingForMotion = true;
+          motion([], time + 500);
+        }
+      }
+      return word;
+    }
+
+    // After a pause-segmented word, ignore stationary frames until the user begins moving into the next sign.
+    if (waitingForMotion) {
+      if (stepMove < 0.055 && (!prevSnapshot || prevSnapshot.length === hands.length)) return word;
+      waitingForMotion = false;
+      activeMove = stepMove;
+      activeFrames = 1;
+      activeStart = time;
+      activeEnd = time;
+      activeEndIdx = 0;
+      stillSince = Infinity;
+    }
+
     frames.push({ time, hands });
-    while (time - frames[0]!.time > 4000) frames.shift();
+    while (frames.length > 0 && time - frames[0]!.time > 4000) {
+      frames.shift();
+      activeEndIdx = Math.max(0, activeEndIdx - 1);
+    }
+
+    // 2-frame window displacement suppresses isolated single-frame jitter during holds while preserving fast pause detection.
+    const anchor = frames.length >= 3 ? frames[frames.length - 3]! : undefined;
+    const windowMove = anchor ? frameStepMotion(anchor.hands, hands) : stepMove;
+    const isStill = Boolean(anchor) && windowMove <= 0.072;
+
+    if (!isStill) {
+      activeMove += stepMove;
+      activeFrames++;
+      if (!Number.isFinite(activeStart)) activeStart = time;
+      activeEnd = time;
+      activeEndIdx = frames.length - 1;
+      stillSince = Infinity;
+    } else if (activeFrames >= 3 && activeMove >= 0.3 && activeEnd - activeStart >= 180 && frames.length >= 6) {
+      if (!Number.isFinite(stillSince)) stillSince = time;
+      if (time - stillSince >= 340) {
+        const segment = frames.slice(0, Math.min(frames.length, activeEndIdx + 2));
+        if (segment.length >= 5 && segment.at(-1)!.time - segment[0]!.time >= 220) {
+          word = matchSequence(segment, models);
+        }
+        resetSegment();
+        waitingForMotion = true;
+        motion([], time + 500);
+      }
+    }
+
     return word;
   };
 }
