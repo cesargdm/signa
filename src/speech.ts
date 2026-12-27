@@ -1,3 +1,5 @@
+import { settler } from "./settle";
+
 /** The Web Speech API, which TypeScript's DOM types leave out. */
 type Recognition = {
   lang: string;
@@ -46,7 +48,9 @@ export function listen(
     log?(line: string): void;
   },
   deafMs = DEAF_MS,
+  quietMs?: number,
 ): () => void {
+  const words = settler((text) => on.heard(text, true), quietMs);
   const Speech = recognition()!;
   const session = new Speech();
   session.lang = lang;
@@ -122,7 +126,14 @@ export function listen(
   session.onresult = ({ resultIndex, results }) => {
     written = true;
     clearTimeout(deaf);
-    for (let i = resultIndex; i < results.length; i++) on.heard(results[i]![0]!.transcript.trim(), results[i]!.isFinal);
+    if (!wanted) return;
+    words.keep(results.length);
+    for (let i = resultIndex; i < results.length; i++) {
+      const text = results[i]![0]!.transcript.trim();
+      on.log?.(`${results[i]!.isFinal ? "final" : "interim"} ${i} ${text}`);
+      on.heard(text, false);
+      words.result(i, text, results[i]!.isFinal);
+    }
   };
   session.onerror = ({ error }) => {
     on.log?.(`error ${error}`);
@@ -130,6 +141,7 @@ export function listen(
     if (error !== "no-speech" && error !== "aborted") failed = error;
   };
   session.onend = () => {
+    words.end();
     clearTimeout(deaf);
     deaf = undefined;
     on.log?.("end");
@@ -146,6 +158,8 @@ export function listen(
   return () => {
     wanted = false;
     clearTimeout(deaf);
+    // Aborting drops anything not yet final.
+    words.end();
     // Between sessions there is nothing to abort, so no "end" would follow.
     if (switching) on.stopped();
     else session.abort();

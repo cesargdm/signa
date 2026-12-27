@@ -108,3 +108,56 @@ test("gives up on a recognizer that hears speech and writes nothing, or ends as 
   await Bun.sleep(10);
   expect(stopped).toEqual(["deaf", "aborted"]);
 });
+
+test("signs what was said when the browser never marks it final, as Safari does", async () => {
+  let session!: { onresult(e: unknown): void; onend(): void };
+  Object.assign(globalThis, {
+    SpeechRecognition: class {
+      constructor() {
+        session = this as never;
+      }
+      start() {}
+      abort() {}
+    },
+  });
+  const hear = (transcript: string, isFinal = false) =>
+    session.onresult({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal })] });
+  const signed: string[] = [];
+  const stop = listen("es-MX", { heard: (text, final) => final && signed.push(text), stopped: () => {} }, 8000, 10);
+
+  hear("hola");
+  await Bun.sleep(30);
+  hear("Hola, gato");
+  await Bun.sleep(30);
+  hear("Hola, gato", true);
+  expect(signed).toEqual(["hola", "gato"]);
+
+  // Revisions of words already signed, including a first word and a joined pair, sign only what is new.
+  hear("por que");
+  await Bun.sleep(30);
+  hear("porque vino");
+  await Bun.sleep(30);
+  hear("Porqué vino", true);
+  hear("ola gato");
+  await Bun.sleep(30);
+  hear("hola gato agua", true);
+  expect(signed.splice(2)).toEqual(["por que", "vino", "ola gato", "agua"]);
+
+  // A shorter word must not hide the one after it.
+  hear("hola elefante");
+  await Bun.sleep(30);
+  hear("hola gato agua", true);
+  expect(signed.splice(2)).toEqual(["hola elefante", "agua"]);
+
+  // A withdrawn result is not signed.
+  const two = ["perro", "gato"].map((transcript) => Object.assign([{ transcript }], { isFinal: false }));
+  session.onresult({ resultIndex: 0, results: two });
+  hear("perro azul");
+  await Bun.sleep(30);
+  expect(signed.splice(2)).toEqual(["perro azul"]);
+
+  // Still unsettled when dictation stops.
+  hear("agua");
+  stop();
+  expect(signed).toEqual(["hola", "gato", "agua"]);
+});
