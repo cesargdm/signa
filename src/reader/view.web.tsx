@@ -561,40 +561,58 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             {
               type: "button",
               id: "reader-auto",
-              className: `reader-pill${autoSpeak ? " reader-pill-accent" : ""}`,
-              "aria-pressed": String(autoSpeak),
+              role: "switch",
+              className: "reader-toggle reader-toggle-accent",
+              "aria-checked": String(autoSpeak),
               disabled: !canSpeak,
               onClick: () => {
                 if (autoSpeak) cancelVoice();
                 setAutoSpeak((prev) => !prev);
               },
             },
-            t("Voz automática"),
+            createElement("span", null, t("Voz automática")),
+            createElement(
+              "span",
+              { className: "reader-switch-track", "aria-hidden": "true" },
+              createElement("span", { className: "reader-switch-thumb" }),
+            ),
           ),
           isLiveCamera &&
             createElement(
               "button",
               {
                 type: "button",
-                className: "reader-pill",
-                "aria-pressed": String(mirror),
+                role: "switch",
+                className: "reader-toggle",
+                "aria-checked": String(mirror),
                 onClick: () => setMirror((m) => !m),
               },
-              t("Espejo"),
+              createElement("span", null, t("Espejo")),
+              createElement(
+                "span",
+                { className: "reader-switch-track", "aria-hidden": "true" },
+                createElement("span", { className: "reader-switch-thumb" }),
+              ),
             ),
           createElement(
             "button",
             {
               type: "button",
               id: "debug-toggle",
-              className: "reader-pill",
-              "aria-pressed": String(debugOpen),
+              role: "switch",
+              className: "reader-toggle",
+              "aria-checked": String(debugOpen),
               onClick: () => {
                 sessionNoticeRef.current = "";
                 setDebugOpen((d) => !d);
               },
             },
-            t("Depurador"),
+            createElement("span", null, t("Depurador")),
+            createElement(
+              "span",
+              { className: "reader-switch-track", "aria-hidden": "true" },
+              createElement("span", { className: "reader-switch-thumb" }),
+            ),
           ),
         ),
       ),
