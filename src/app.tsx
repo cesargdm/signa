@@ -57,9 +57,9 @@ const STATUS: Record<Status, string> = {
 const PROBLEMS: Record<string, string> = {
   tap: "Toca el micrófono otra vez para activar el dictado.",
   "not-allowed": "Permite el micrófono para hablar.",
-  network: "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari.",
+  network: web ? "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari." : "No se pudo dictar. Revisa tu conexión.",
   deaf: "Este navegador te oye pero no escribe nada. Prueba en Chrome o Safari.",
-  aborted: "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari.",
+  aborted: web ? "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari." : "El dictado se cierra solo. Cierra otras apps que usen el micrófono.",
 };
 
 /** The words as typed or heard, matching the timeline's word numbers. */
