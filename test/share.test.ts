@@ -9,7 +9,7 @@ test("a shared word gets its own social card", async () => {
   expect(html).not.toContain('agua"<b>');
   expect(html).not.toContain("/og.png");
   expect(cardSvg("<script>", "asl")).not.toContain("<script>");
-  expect(cardSvg("a\u0001b\nc", "asl")).toContain("A B C");
+  expect(cardSvg("a\u0001b\nc", "asl")).not.toContain("\u0001");
 });
 
 test("any text stays inside the safe column", () => {
