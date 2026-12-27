@@ -3,6 +3,7 @@
 import { normalize } from "../core/translate";
 import type { SignLanguage } from "../core/types";
 import { groups } from "./words";
+import { cdmxAliases } from "./words/cdmx";
 import { both, drawn, moving, on, still, trace, word } from "./build";
 import { bend, claw, fist, nails, shape, shapes, straight, thumb } from "./shapes";
 
@@ -115,6 +116,9 @@ Object.assign(lsm.words, {
 
 // A sign already defined above wins over a later one with the same spelling.
 for (const sign of Object.values(groups).flat()) lsm.words[normalize(sign.gloss)] ??= sign;
+for (const [alias, target] of Object.entries(cdmxAliases)) {
+  if (lsm.words[target]) lsm.words[alias] ??= lsm.words[target]!;
+}
 
 const NUMBER_WORDS = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
 NUMBER_WORDS.forEach((word, index) => (lsm.words[word] = lsm.words[String(index + 1)]!));
