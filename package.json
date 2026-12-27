@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "bun ./index.html",
-    "build": "rm -rf dist && bun build ./index.html --outdir=dist --minify && cp -R public/. dist/ && tail -n +1 node_modules/three/LICENSE node_modules/@webxr-input-profiles/assets/LICENSE.md > dist/third-party-licenses.txt",
+    "build": "rm -rf dist && bun build ./index.html --outdir=dist --minify && cp -R public/. dist/ && tail -n +1 node_modules/@mediapipe/tasks-vision/LICENSE node_modules/@mediapipe/tasks-vision/NOTICE node_modules/three/LICENSE node_modules/@webxr-input-profiles/assets/LICENSE.md > dist/third-party-licenses.txt",
     "deploy": "bun run build && bunx wrangler@4 deploy",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
     "@webxr-input-profiles/assets": "^1.0.20",
     "three": "^0.188.0"
   },
