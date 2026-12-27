@@ -37,3 +37,32 @@ test("wrangler.jsonc points assets to ./dist and configures custom production do
   expect(domains).toContain("ensenas.cesargdm.com");
   expect(domains).toContain("texttosign.cesargdm.com");
 });
+
+test("optimized 3D models stay within size budgets, require no WebAssembly decoder, and keep matching mesh names", async () => {
+  const { Mesh } = await import("three");
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const budgets: [string, number][] = [
+    ["src/render/signer.glb", 660_000],
+    ["src/render/signer-lite.glb", 400_000],
+    ["src/render/right.glb", 220_000],
+    ["src/render/right-lite.glb", 120_000],
+  ];
+  for (const [path, maxBytes] of budgets) {
+    const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+    expect(bytes.byteLength).toBeLessThan(maxBytes);
+    const jsonLen = new DataView(bytes.buffer).getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(bytes.slice(20, 20 + jsonLen)));
+    expect(json.extensionsRequired ?? []).not.toContain("EXT_meshopt_compression");
+  }
+  const loader = new GLTFLoader();
+  const meshNames = async (path: string) => {
+    const scene = (await loader.parseAsync(await Bun.file(path).arrayBuffer(), "")).scene;
+    const names: string[] = [];
+    scene.traverse((n) => {
+      if (n instanceof Mesh) names.push(n.name);
+    });
+    return names.sort();
+  };
+  expect(await meshNames("src/render/signer-lite.glb")).toEqual(await meshNames("src/render/signer.glb"));
+  expect(await meshNames("src/render/right-lite.glb")).toEqual(await meshNames("src/render/right.glb"));
+});

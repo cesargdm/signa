@@ -136,6 +136,9 @@ describe("render/forearm: createForearm mesh generation", () => {
     for (const showUpperArm of [true, false]) {
       const seam = arm.update(wrist, along, elbow, orientation, showUpperArm);
       expect(seam.length()).toBeCloseTo(1, 5);
+      // Repeated identical update hits the cache and returns the same seam quaternion.
+      const repeated = arm.update(wrist, along, elbow, orientation, showUpperArm);
+      expect(repeated.angleTo(seam)).toBeLessThan(1e-7);
       const pos = arm.mesh.geometry.getAttribute("position");
       const norm = arm.mesh.geometry.getAttribute("normal");
       expect(pos.count).toBe(48 * 32);

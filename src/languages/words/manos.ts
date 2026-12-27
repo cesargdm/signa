@@ -721,4 +721,5 @@ export const manosSpecs: SignSpec[] = [
   {"g":"ZAPATO","c":"p.226","s":"a","l":"palmBack","p":"up","f":"in","y":"base","m":"up","os":"b"},
 ];
 
-export const manos: Sign[] = manosSpecs.map(decodeSign);
+let cached: Sign[] | undefined;
+export const getManos = (): Sign[] => (cached ??= manosSpecs.map(decodeSign));

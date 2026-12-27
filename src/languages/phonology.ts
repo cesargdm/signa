@@ -1,6 +1,7 @@
 // Compact phonological sign decoder shared by cited LSM and ASL lexicons.
 import type { Aim, Direction, HandPose, JointName, Keyframe, Place, Sign } from "../core/types";
 import { aim } from "../core/rig";
+import { normalize } from "../core/translate";
 import { both, moving, on, word } from "./build";
 import { handshapes, type ShapeId } from "./handshapes";
 
@@ -473,4 +474,97 @@ export function decodeSign(spec: SignSpec): Sign {
     gloss: spec.g,
     frames: [...first.frames, { ...head, ms: 340 }, ...tail],
   };
+}
+
+const ASCII_UPPER = /^[A-Z0-9]+$/;
+const fastNorm = (text: string) => (ASCII_UPPER.test(text) ? text.toLowerCase() : normalize(text));
+
+/** Lazily indexes and decodes SignSpecs on first word lookup while remaining transparent to Object.keys/values/entries. */
+export function lazyWords(
+  eager: Record<string, Sign>,
+  specLists: readonly (readonly SignSpec[])[],
+  aliases: Record<string, string> = {},
+  overrides: Record<string, Sign> = {},
+): Record<string, Sign> {
+  const cache: Record<string, Sign> = { ...eager, ...overrides };
+  const specCache = new Map<string, Sign>();
+  let specs: Map<string, SignSpec> | undefined;
+  let activeAliases: Map<string, string> | undefined;
+  let allKeys: string[] | undefined;
+
+  const ensureIndex = () => {
+    if (specs) return;
+    specs = new Map();
+    for (const list of specLists) {
+      for (let i = 0; i < list.length; i++) {
+        const sp = list[i]!;
+        const key = fastNorm(sp.g);
+        if (!Object.hasOwn(eager, key) && !specs.has(key)) specs.set(key, sp);
+      }
+    }
+    activeAliases = new Map();
+    for (const [alias, target] of Object.entries(aliases)) {
+      if (Object.hasOwn(cache, alias) || specs.has(alias)) continue;
+      if (Object.hasOwn(eager, target) || specs.has(target)) activeAliases.set(alias, target);
+    }
+  };
+
+  const resolvePreOverride = (key: string): Sign | undefined => {
+    if (Object.hasOwn(eager, key)) return eager[key];
+    const cachedSpec = specCache.get(key);
+    if (cachedSpec) return cachedSpec;
+    ensureIndex();
+    const sp = specs!.get(key);
+    if (sp) {
+      const sign = decodeSign(sp);
+      specCache.set(key, sign);
+      return sign;
+    }
+    return undefined;
+  };
+
+  const resolve = (key: string): Sign | undefined => {
+    if (Object.hasOwn(cache, key)) return cache[key];
+    const direct = resolvePreOverride(key);
+    if (direct) {
+      cache[key] = direct;
+      return direct;
+    }
+    ensureIndex();
+    const target = activeAliases!.get(key);
+    if (target) {
+      const sign = resolvePreOverride(target);
+      if (sign) cache[key] = sign;
+      return sign;
+    }
+    return undefined;
+  };
+
+  return new Proxy(cache, {
+    get(_target, prop) {
+      return typeof prop === "string" ? resolve(prop) : undefined;
+    },
+    has(_target, prop) {
+      if (typeof prop !== "string") return false;
+      if (Object.hasOwn(cache, prop)) return true;
+      ensureIndex();
+      return specs!.has(prop) || activeAliases!.has(prop);
+    },
+    set(_target, prop, value) {
+      if (typeof prop === "string") {
+        cache[prop] = value;
+        allKeys = undefined;
+      }
+      return true;
+    },
+    ownKeys() {
+      ensureIndex();
+      return (allKeys ??= [...new Set([...Object.keys(cache), ...specs!.keys(), ...activeAliases!.keys()])]);
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      if (typeof prop !== "string") return undefined;
+      const value = resolve(prop);
+      return value ? { configurable: true, enumerable: true, writable: true, value } : undefined;
+    },
+  });
 }

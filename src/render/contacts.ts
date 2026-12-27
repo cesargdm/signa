@@ -29,44 +29,78 @@ const fits: Fit[] = [
   ["thumb", [-12, -51, -1], "index", [-6, -31, -14], { thumb: [0, -1, -13], index: [-2, -4, 9], middle: [3, 2, 0] }],
 ];
 
-function finger(name: FingerName): JointName[] {
+function finger(name: FingerName): readonly JointName[] {
   return [
     `${name}-finger-phalanx-proximal`, `${name}-finger-phalanx-intermediate`,
     `${name}-finger-phalanx-distal`, `${name}-finger-tip`,
   ];
 }
 
-const chains: Record<Digit, JointName[]> = {
+const chains: Record<Digit, readonly JointName[]> = {
   thumb: ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip"],
   index: finger("index"),
   middle: finger("middle"),
   ring: finger("ring"),
   pinky: finger("pinky"),
 };
+const CHAIN_LIST = Object.values(chains);
+
+const _euler = new Euler();
+const _rotQ = new Quaternion();
+const _turn = new Quaternion();
+const _relative = new Quaternion();
+const _invBase = new Quaternion();
+const _tucked = new Vector3(-0.016, -0.041, -0.002);
+const _delta = new Vector3();
+
+const fitCache = new WeakMap<Skeleton, Skeleton>();
 
 function rotate(pose: Skeleton, digit: Digit, angles: XYZ, weight = 1) {
-  const q = new Quaternion().setFromEuler(new Euler(...angles.map(a => MathUtils.degToRad(a) * weight)));
+  _euler.set(
+    MathUtils.degToRad(angles[0]) * weight,
+    MathUtils.degToRad(angles[1]) * weight,
+    MathUtils.degToRad(angles[2]) * weight,
+  );
+  _rotQ.setFromEuler(_euler);
   const chain = chains[digit];
   const pivot = pose[chain[0]!].position;
-  for (const key of chain) {
+  for (let i = 0; i < chain.length; i++) {
+    const key = chain[i]!;
     const joint = pose[key];
     pose[key] = {
-      position: joint.position.clone().sub(pivot).applyQuaternion(q).add(pivot),
-      quaternion: joint.quaternion.clone().premultiply(q),
+      position: joint.position.clone().sub(pivot).applyQuaternion(_rotQ).add(pivot),
+      quaternion: joint.quaternion.clone().premultiply(_rotQ),
     };
   }
 }
 
 function fitContacts(joints: Skeleton) {
-  const point = new Vector3();
-  function near(name: Digit, [x, y, z]: XYZ) {
-    point.set(x, y, z).multiplyScalar(0.001);
-    return point.distanceTo(joints[chains[name][3]!].position) < 0.008;
+  const cached = fitCache.get(joints);
+  if (cached) return cached;
+  let match: Fit | undefined;
+  for (let i = 0; i < fits.length; i++) {
+    const [a, pa, b, pb] = fits[i]!;
+    const ta = joints[chains[a][3]!].position;
+    const dx1 = ta.x - pa[0] * 0.001;
+    const dy1 = ta.y - pa[1] * 0.001;
+    const dz1 = ta.z - pa[2] * 0.001;
+    if (dx1 * dx1 + dy1 * dy1 + dz1 * dz1 >= 0.000064) continue;
+    const tb = joints[chains[b][3]!].position;
+    const dx2 = tb.x - pb[0] * 0.001;
+    const dy2 = tb.y - pb[1] * 0.001;
+    const dz2 = tb.z - pb[2] * 0.001;
+    if (dx2 * dx2 + dy2 * dy2 + dz2 * dz2 < 0.000064) {
+      match = fits[i]!;
+      break;
+    }
   }
-  const fit = fits.find(([a, pa, b, pb]) => near(a, pa) && near(b, pb));
-  if (!fit) return joints;
+  if (!match) {
+    fitCache.set(joints, joints);
+    return joints;
+  }
   const pose = { ...joints };
-  for (const [name, angles] of Object.entries(fit[4])) rotate(pose, name as Digit, angles);
+  for (const [name, angles] of Object.entries(match[4])) rotate(pose, name as Digit, angles);
+  fitCache.set(joints, pose);
   return pose;
 }
 
@@ -77,8 +111,8 @@ export function fitPose(state: SignerState, frame: Keyframe): SignerState {
     if (joints === hand.joints) return hand;
     const position = hand.position.clone();
     if (touch) {
-      const delta = hand.joints[touch].position.clone().sub(joints[touch].position);
-      position.add(delta.applyQuaternion(hand.rotation));
+      _delta.subVectors(hand.joints[touch].position, joints[touch].position);
+      position.add(_delta.applyQuaternion(hand.rotation));
     }
     return { ...hand, position, joints };
   }
@@ -90,20 +124,25 @@ export function fitPose(state: SignerState, frame: Keyframe): SignerState {
 export function flexFingers(pose: Skeleton, from: Skeleton, to: Skeleton, t: number) {
   const lift = Math.sin(Math.PI * t);
   const progress = t * t * (3 - 2 * t);
-  const turn = new Quaternion();
-  const relative = new Quaternion();
-  for (const chain of Object.values(chains)) {
+  for (let c = 0; c < CHAIN_LIST.length; c++) {
+    const chain = CHAIN_LIST[c]!;
+    const isThumb = chain === chains.thumb;
     for (let i = 1; i < chain.length; i++) {
       const base = chain[i - 1]!;
       const child = chain[i]!;
-      if (chain !== chains.thumb) {
-        relative.copy(to[base].quaternion).invert().multiply(to[child].quaternion);
-        pose[child].quaternion.copy(from[base].quaternion).invert().multiply(from[child].quaternion)
-          .slerp(relative, progress).premultiply(pose[base].quaternion);
+      if (!isThumb) {
+        _invBase.copy(to[base].quaternion).invert();
+        _relative.multiplyQuaternions(_invBase, to[child].quaternion);
+        pose[child].quaternion
+          .copy(from[base].quaternion)
+          .invert()
+          .multiply(from[child].quaternion)
+          .slerp(_relative, progress)
+          .premultiply(pose[base].quaternion);
       }
-      turn.copy(from[base].quaternion).invert().premultiply(pose[base].quaternion);
+      _turn.copy(from[base].quaternion).invert().premultiply(pose[base].quaternion);
       pose[child].position.subVectors(from[child].position, from[base].position)
-        .applyQuaternion(turn).add(pose[base].position);
+        .applyQuaternion(_turn).add(pose[base].position);
     }
   }
 
@@ -112,8 +151,7 @@ export function flexFingers(pose: Skeleton, from: Skeleton, to: Skeleton, t: num
   const sweep = lift * Math.min(1, start.distanceTo(end) / 0.012);
   if (!sweep) return;
   // A thumb tucked between fingers needs the index to open before it can swing out.
-  const tucked = new Vector3(-0.016, -0.041, -0.002);
-  if (Math.min(tucked.distanceTo(start), tucked.distanceTo(end)) < 0.005) {
+  if (Math.min(_tucked.distanceTo(start), _tucked.distanceTo(end)) < 0.005) {
     rotate(pose, "index", [6, -30, 13], sweep);
     rotate(pose, "thumb", [-10, -6, -5], sweep);
   } else {

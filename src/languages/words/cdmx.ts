@@ -753,4 +753,5 @@ export const cdmxAliases: Record<string, string> = {
   "vida": "vivir"
 };
 
-export const cdmx: Sign[] = cdmxSpecs.map(decodeSign);
+let cached: Sign[] | undefined;
+export const getCdmx = (): Sign[] => (cached ??= cdmxSpecs.map(decodeSign));

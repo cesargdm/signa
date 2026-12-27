@@ -24,22 +24,32 @@ export const REST: HandPose = {
   at: { place: "rest", touch: "wrist" },
 };
 
+const MAX_REACH = UPPER_ARM + FOREARM_LENGTH - 1e-4;
+const ARM_DIFF = UPPER_ARM ** 2 - FOREARM_LENGTH ** 2;
+const UPPER_ARM_SQ = UPPER_ARM ** 2;
+const FORWARD_POLE = new Vector3(-0.26, -0.3, 0);
+const _reach = new Vector3();
+const _pole = new Vector3();
+
 /** Two-bone IK for the right arm; `along` points from the wrist away from the hand. */
-export function solveElbow(wrist: Vector3, along: Vector3): Vector3 {
-  const reach = wrist.clone().sub(SHOULDER);
-  const distance = Math.min(reach.length(), UPPER_ARM + FOREARM_LENGTH - 1e-4);
-  const axis = reach.normalize();
-  const near = (UPPER_ARM ** 2 - FOREARM_LENGTH ** 2 + distance ** 2) / (2 * distance);
+export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3()): Vector3 {
+  _reach.subVectors(wrist, SHOULDER);
+  const rawLen = _reach.length();
+  const distance = rawLen < MAX_REACH ? rawLen : MAX_REACH;
+  if (rawLen > 0) _reach.multiplyScalar(1 / rawLen);
+  const near = (ARM_DIFF + distance * distance) / (2 * distance);
   // A wrist roll should not swing the elbow. Lift it only as the fingers point down.
-  const across = Math.max(0, wrist.x - SHOULDER.x);
+  const across = wrist.x > SHOULDER.x ? wrist.x - SHOULDER.x : 0;
   const lift = MathUtils.smoothstep(along.y, 0, 0.7);
   const forward = MathUtils.smoothstep(-along.z, 0, 0.7);
-  const pole = new Vector3(-0.27 + 0.18 * along.x * (1 - lift), -0.65 + lift, 0.08 + 0.2 * along.z);
-  pole.lerp(new Vector3(-0.26, -0.3, 0), forward);
-  pole.x -= across;
-  pole.z += 0.23 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
-  pole.addScaledVector(axis, -pole.dot(axis)).normalize();
-  return SHOULDER.clone()
-    .addScaledVector(axis, near)
-    .addScaledVector(pole, Math.sqrt(Math.max(0, UPPER_ARM ** 2 - near ** 2)));
+  _pole.set(-0.27 + 0.18 * along.x * (1 - lift), -0.65 + lift, 0.08 + 0.2 * along.z);
+  _pole.lerp(FORWARD_POLE, forward);
+  _pole.x -= across;
+  _pole.z += 0.23 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
+  _pole.addScaledVector(_reach, -_pole.dot(_reach)).normalize();
+  const perp = Math.sqrt(Math.max(0, UPPER_ARM_SQ - near * near));
+  return out
+    .copy(SHOULDER)
+    .addScaledVector(_reach, near)
+    .addScaledVector(_pole, perp);
 }

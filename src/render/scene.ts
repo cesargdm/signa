@@ -118,30 +118,44 @@ export async function createSignerScene(
     if (mirrored) side.scale.x = -1;
     signer.add(side);
     const bones = (Object.keys(bind) as JointName[]).map((name) => [name, mesh.getObjectByName(name)!] as const);
+    const wristOffset = new Vector3();
+    const along = new Vector3();
+    const elbow = new Vector3();
 
     return {
       hand,
       update(state: HandState) {
-        for (const [name, bone] of bones) {
-          bone.position.copy(state.joints[name].position);
-          bone.quaternion.copy(state.joints[name].quaternion);
+        for (let i = 0; i < bones.length; i++) {
+          const [name, bone] = bones[i]!;
+          const j = state.joints[name];
+          bone.position.copy(j.position);
+          bone.quaternion.copy(j.quaternion);
         }
         // Rotate about the wrist.
         hand.quaternion.copy(state.rotation);
-        hand.position.copy(state.position).sub(bind.wrist.position.clone().applyQuaternion(state.rotation));
-        const along = FOREARM.clone().applyQuaternion(state.rotation);
-        const elbow = solveElbow(state.position, along);
+        wristOffset.copy(bind.wrist.position).applyQuaternion(state.rotation);
+        hand.position.subVectors(state.position, wristOffset);
+        along.copy(FOREARM).applyQuaternion(state.rotation);
+        solveElbow(state.position, along, elbow);
         const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
         wrist.quaternion.premultiply(tilt);
-        const axis = elbow.sub(SHOULDER).normalize();
-        if (mirrored) axis.x *= -1;
-        sleeve.quaternion.setFromUnitVectors(rest, axis);
+        elbow.sub(SHOULDER).normalize();
+        if (mirrored) elbow.x *= -1;
+        sleeve.quaternion.setFromUnitVectors(rest, elbow);
       },
     };
   }
 
   // Shares of the canvas that controls cover at the top and bottom.
   let covered = { top: 0, bottom: 0 };
+  let lastW = 0;
+  let lastH = 0;
+  let layoutDirty = true;
+  const _target = new Vector3();
+  const _offset = new Vector3();
+  const _trailPoint = new Vector3();
+  const _orbitVec = new Vector3();
+  const _around = new Spherical();
   const dominant = createArm(false);
   const other = createArm(true);
   signer.traverse((node) => {
@@ -176,7 +190,9 @@ export async function createSignerScene(
     },
     /** Frames the signer in what the controls floating over the canvas leave free. */
     cover(top: number, bottom: number) {
+      if (covered.top === top && covered.bottom === bottom) return;
       covered = { top, bottom };
+      layoutDirty = true;
     },
     look(view: View) {
       // From inside the signer the body would be in the way, and the light comes from behind them.
@@ -189,12 +205,12 @@ export async function createSignerScene(
     },
     /** Drag to look around a handshape; a full height turns once around. */
     orbit(dx: number, dy: number) {
-      const around = new Spherical().setFromVector3(camera.position.clone().sub(centre));
+      _around.setFromVector3(_orbitVec.subVectors(camera.position, centre));
       const turn = (2 * Math.PI) / canvas.clientHeight;
-      around.theta -= dx * turn;
-      around.phi -= dy * turn;
-      around.makeSafe();
-      camera.position.setFromSpherical(around).add(centre);
+      _around.theta -= dx * turn;
+      _around.phi -= dy * turn;
+      _around.makeSafe();
+      camera.position.setFromSpherical(_around).add(centre);
     },
     render(state: SignerState, closeUp = false) {
       dominant.update(state.hand);
@@ -202,20 +218,25 @@ export async function createSignerScene(
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
       signer.updateMatrixWorld(true);
 
-      const target = closeUp ? state.focus.clone().applyQuaternion(signer.quaternion) : BODY;
-      const offset = camera.position.clone().sub(centre).setLength(closeUp ? 0.72 : 1.75);
+      const target = closeUp ? _target.copy(state.focus).applyQuaternion(signer.quaternion) : BODY;
+      _offset.subVectors(camera.position, centre).setLength(closeUp ? 0.72 : 1.75);
       centre.copy(target);
-      camera.position.copy(target).add(offset);
+      camera.position.addVectors(target, _offset);
       camera.lookAt(target);
 
       const { clientWidth: w, clientHeight: h } = canvas;
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      const free = Math.max(0.3, 1 - covered.top - covered.bottom);
-      camera.zoom = Math.min(free, camera.aspect / MIN_ASPECT);
-      camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
+      if (w !== lastW || h !== lastH || layoutDirty) {
+        lastW = w;
+        lastH = h;
+        layoutDirty = false;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        const free = Math.max(0.3, 1 - covered.top - covered.bottom);
+        camera.zoom = Math.min(free, camera.aspect / MIN_ASPECT);
+        camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
+      }
       if (state.trail) {
-        trail.add(state.hand.joints[state.trail].position.clone().applyMatrix4(dominant.hand.matrixWorld));
+        trail.add(_trailPoint.copy(state.hand.joints[state.trail].position).applyMatrix4(dominant.hand.matrixWorld));
       } else trail.clear();
       renderer.render(scene, camera);
       context?.present?.();

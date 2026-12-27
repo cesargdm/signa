@@ -1,11 +1,11 @@
 // ASL manual alphabet, numbers 0-10 (ASL University / Lifeprint, lifeprint.com/asl101/pages-signs/n/numbers.htm),
 // and word signs from ASL-LEX 2.0 (Sehyr, Caselli, Cohen-Goldberg & Emmorey, 2021, CC BY 4.0). Not yet reviewed by Deaf signers.
-import { normalize } from "../core/translate";
-import type { SignLanguage } from "../core/types";
-import { aslLexAliases, aslLexWords } from "./asl-words";
+import type { Sign, SignLanguage } from "../core/types";
+import { aslLexAliases, aslLexSpecs } from "./asl-words";
 import { drawn, moving, still, trace } from "./build";
 import { handshapes } from "./handshapes";
 import { lsm } from "./lsm";
+import { lazyWords } from "./phonology";
 import { bend, shape, shapes, straight, thumb } from "./shapes";
 
 const letter = (l: string) => lsm.letters[l]!;
@@ -70,10 +70,8 @@ export const asl: SignLanguage = {
   },
 };
 
-for (const sign of aslLexWords) asl.words[normalize(sign.gloss)] ??= sign;
-for (const [alias, target] of Object.entries(aslLexAliases)) {
-  if (asl.words[target]) asl.words[alias] ??= asl.words[target]!;
-}
-
 const ASL_NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-ASL_NUMBER_WORDS.forEach((word, index) => (asl.words[word] = asl.words[String(index)]!));
+const numberOverrides: Record<string, Sign> = {};
+ASL_NUMBER_WORDS.forEach((w, index) => (numberOverrides[w] = asl.words[String(index)]!));
+
+asl.words = lazyWords(asl.words, [aslLexSpecs], aslLexAliases, numberOverrides);
