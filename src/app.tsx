@@ -52,7 +52,7 @@ const saved: { lang?: string; face?: string; speed?: number } = (() => {
 })();
 
 const palettes = {
-  light: { bg: "#fff", surface: "#edf2f7", ink: "#0f172a", muted: "#475569", accent: "#1d4ed8", onAccent: "#fff", mic: "#0f766e" },
+  light: { bg: "#ffffff", surface: "#edf2f7", ink: "#0f172a", muted: "#475569", accent: "#1d4ed8", onAccent: "#fff", mic: "#0f766e" },
   dark: { bg: "#0b0f17", surface: "#172033", ink: "#f1f5f9", muted: "#a8b4c7", accent: "#f59e0b", onAccent: "#0b0f17", mic: "#34d399" },
 };
 
@@ -121,9 +121,9 @@ export function App() {
   const strip = useRef<ScrollViewInstance>(null);
   const offsets = useRef<number[]>([]);
 
-  const speak = (phrase: string) => {
+  const speak = (phrase: string, asked = false) => {
     // Not while dictating, or the app would hear itself.
-    if (!live.current.aloud || stop.current) return;
+    if (!(asked || live.current.aloud) || stop.current) return;
     void Voice.stop();
     Voice.speak(phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" });
   };
@@ -417,6 +417,9 @@ export function App() {
     );
   }
 
+  // See-through, so text stays readable where the figure passes behind it.
+  const veil = { backgroundColor: `${c.bg}cc`, borderRadius: 999, overflow: "hidden", paddingHorizontal: 12 } as const;
+
   const link = (title: string, url: string) => (
     <Text accessibilityRole="link" onPress={() => void Linking.openURL(url)} style={small}>
       {title}
@@ -440,7 +443,7 @@ export function App() {
       style={[column, { gap: 8, paddingTop: 8 }]}
     >
       <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <Text accessibilityRole="header" style={{ color: c.ink, fontSize: 20, fontWeight: "800" }}>
+        <Text accessibilityRole="header" style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}>
           En Señas
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -483,10 +486,13 @@ export function App() {
       }}
       style={[column, { gap: 6, paddingBottom: 8 }]}
     >
-      <View pointerEvents="none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
-        <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 38 }}>
-          {now}
-        </Text>
+      <View pointerEvents="box-none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
+        <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
+          <Text accessibilityLiveRegion="polite" style={[{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 40, flexShrink: 1 }, !!now && veil]}>
+            {now}
+          </Text>
+          {!status && sharing.trim() ? chip(t("Pronunciar"), false, () => speak(sharing, true), "speaker", "speaker") : null}
+        </View>
         {status && (
           <Text style={{ color: c.bg, backgroundColor: c.mic, borderRadius: 999, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: "700" }}>
             {t(STATUS[status])}
