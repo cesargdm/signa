@@ -1,7 +1,14 @@
 import { Vector3, type Object3D } from "three";
-import { FOREARM } from "../core/rig";
+import { FOREARM, type Skeleton } from "../core/rig";
 import { solveElbow } from "../core/body";
-import { sample, type HandState, type SignerState, type Step } from "../core/timeline";
+import { sample, timeline, type HandState, type SignerState, type Step } from "../core/timeline";
+import type { Token } from "../core/translate";
+import { fitPose, flexFingers } from "./contacts";
+
+export function figureTimeline(bind: Skeleton, tokens: Token[]) {
+  const frames = tokens.flatMap(token => token.kind === "sign" ? token.sign.frames : []);
+  return timeline(bind, tokens).map((step, i) => ({ ...step, state: fitPose(step.state, frames[i]!) }));
+}
 
 export function createFigure(scene: Object3D) {
   const male = scene.getObjectByName("Face")!;
@@ -24,15 +31,20 @@ export function sampleFigure(steps: Step[], time: number) {
   let previous: Step | undefined;
   for (const step of steps) {
     if (time < step.travel + step.hold) {
-      if (
-        previous && time > 0 && time < step.travel &&
-        Math.max(previous.state.focus.y, step.state.focus.y) > 0.19
-      ) {
+      if (previous && time > 0 && time < step.travel) {
         const lift = Math.sin(Math.PI * time / step.travel);
         for (const side of ["hand", "other"] as const) {
+          flexFingers(current.state[side].joints, previous.state[side].joints, step.state[side].joints, time / step.travel);
+          if (Math.max(previous.state.focus.y, step.state.focus.y) <= 0.19) continue;
           const travel = previous.state[side].position.distanceTo(step.state[side].position);
           const arc = previous.label !== step.label && side === "hand" ? 0.062 : Math.min(0.02, travel * 0.13);
-          current.state[side].position.z += arc * lift;
+          const before = previous.state[side].joints;
+          const after = step.state[side].joints;
+          const curl = Math.max(
+            before["thumb-tip"].position.distanceTo(after["thumb-tip"].position),
+            before["index-finger-tip"].position.distanceTo(after["index-finger-tip"].position),
+          );
+          current.state[side].position.z += Math.max(arc, Math.min(0.045, curl * 0.6)) * lift;
         }
       }
       break;
@@ -52,7 +64,7 @@ function clearance({ x, y, z }: Vector3, radius: number) {
   return Math.max(
     0,
     surface(0.073, 0.34, 0.098, 0.108, 0.093),
-    surface(0.065, 0.265, 0.052, 0.104, 0.08),
+    surface(0.066, 0.265, 0.052, 0.106, 0.08),
     surface(0.022, 0.274, 0.026, 0.117, 0.032),
     surface(0.043, 0.218, 0.018, 0.101, 0.045),
     surface(0.049, 0.18, 0.065, 0.054, 0.055),

@@ -64,7 +64,7 @@ export async function createSignerScene(
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
-  sun.shadow.normalBias = 0.0014;
+  sun.shadow.normalBias = 0.0018;
   sun.shadow.intensity = 0.52;
   sun.shadow.radius = 3;
   scene.add(sun);
@@ -90,7 +90,7 @@ export async function createSignerScene(
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const figure = createFigure(body.scene);
-  const skin = new MeshStandardMaterial({ color: 0xc88866, roughness: 0.65 });
+  const skin = new MeshStandardMaterial({ color: 0xc88866, emissive: 0x341b12, roughness: 0.6 });
 
   const bind = {} as Skeleton;
   gltf.scene.traverse((node) => {
@@ -109,6 +109,7 @@ export async function createSignerScene(
     const mesh = clone(gltf.scene);
     const hand = new Group();
     hand.add(mesh);
+    const wrist = mesh.getObjectByName("wrist")!;
     const forearm = createForearm(skin);
     const sleeve = body.scene.getObjectByName(mirrored ? "LeftSleeve" : "RightSleeve")!;
     const rest = new Vector3(mirrored ? 0.568 : -0.568, -0.823, 0).normalize();
@@ -130,7 +131,8 @@ export async function createSignerScene(
         hand.position.copy(state.position).sub(bind.wrist.position.clone().applyQuaternion(state.rotation));
         const along = FOREARM.clone().applyQuaternion(state.rotation);
         const elbow = solveElbow(state.position, along);
-        forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
+        const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
+        wrist.quaternion.premultiply(tilt);
         const axis = elbow.sub(SHOULDER).normalize();
         if (mirrored) axis.x *= -1;
         sleeve.quaternion.setFromUnitVectors(rest, axis);

@@ -6,7 +6,7 @@ import { duration, signStates, timeline } from "../src/core/timeline";
 import { FOREARM, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { translate } from "../src/core/translate";
 import { createForearm } from "../src/render/forearm";
-import { sampleFigure } from "../src/render/figure";
+import { figureTimeline, sampleFigure } from "../src/render/figure";
 import { languages } from "../src/languages";
 
 async function model(path: string) {
@@ -142,4 +142,54 @@ test("TORO keeps its mirrored hands together through the turn", () => {
     expect(hand.position).toEqual(other.position);
     time += step.travel + step.hold;
   }
+});
+
+test("both hand meshes meet the arm through the sharp wrist bend in LSM Q", async () => {
+  const steps = figureTimeline(bind, translate("q", languages.lsm));
+  const { joints, position, rotation } = sampleFigure(steps, 0)!.state.hand;
+  const arm = createForearm(new MeshBasicMaterial());
+  const along = FOREARM.clone().applyQuaternion(rotation);
+  const tilt = arm.update(position, along, solveElbow(position, along), rotation, true);
+  const vertices = arm.mesh.geometry.getAttribute("position");
+  const rim = Array.from({ length: 32 }, (_, i) => new Vector3().fromBufferAttribute(vertices, i));
+  for (const path of ["src/render/right.glb", "src/render/right-lite.glb"]) {
+    const scene = await model(path);
+    const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+    for (const bone of mesh.skeleton.bones) {
+      const joint = joints[bone.name as keyof Skeleton];
+      bone.position.copy(joint.position);
+      bone.quaternion.copy(joint.quaternion);
+      if (bone.name === "wrist") bone.quaternion.premultiply(tilt);
+    }
+    scene.updateMatrixWorld(true);
+    const skin = mesh.geometry.getAttribute("position");
+    const unmatched = new Set(rim);
+    for (let i = 0; i < skin.count; i++) {
+      if (Math.abs(skin.getY(i) - bind.wrist.position.y) > 1e-6) continue;
+      const p = mesh.applyBoneTransform(i, new Vector3().fromBufferAttribute(skin, i));
+      p.sub(bind.wrist.position).applyQuaternion(rotation).add(position);
+      for (const v of unmatched) if (v.distanceTo(p) < 1e-6) unmatched.delete(v);
+    }
+    expect(unmatched.size).toBe(0);
+  }
+});
+
+test("R crosses the index and middle fingers with room for both pads", () => {
+  const steps = figureTimeline(bind, translate("r", languages.lsm));
+  const { joints } = sampleFigure(steps, 0)!.state.hand;
+  const a = joints["index-finger-phalanx-intermediate"].position;
+  const b = joints["middle-finger-phalanx-intermediate"].position;
+  expect(joints["index-finger-tip"].position.z).toBeGreaterThan(joints["middle-finger-tip"].position.z);
+  expect(a.x - b.x).toBeGreaterThan(0.019);
+});
+
+test("the middle finger unfolds away from the palm during ESTUFA without shrinking", () => {
+  const steps = figureTimeline(bind, translate("estufa", languages.lsm));
+  const time = duration(steps.slice(0, 3)) + steps[3]!.travel * 3 / 8;
+  const { joints } = sampleFigure(steps, time)!.state.hand;
+  const tip = joints["middle-finger-tip"].position;
+  const distal = joints["middle-finger-phalanx-distal"].position;
+  expect(tip.x).toBeLessThan(0);
+  const length = bind["middle-finger-tip"].position.distanceTo(bind["middle-finger-phalanx-distal"].position);
+  expect(tip.distanceTo(distal)).toBeCloseTo(length, 6);
 });
