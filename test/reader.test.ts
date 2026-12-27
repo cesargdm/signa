@@ -611,15 +611,23 @@ describe("unified real-time sign-to-speech pipeline", () => {
       }
     }
 
-    // 5. In unified "all" mode, holding a hand on the forehead does not falsely commit a static letter.
+    // 5. In unified "all" mode, holding a hand on the forehead suppresses static letters AND resets any prior hold.
     const unified = createUnifiedReader(bind, "asl", "all");
+    const inSpace = placeHandAt(flat, { x: PLACES.space.x, y: -PLACES.space.y });
     const onForehead = placeHandAt(flat, { x: PLACES.forehead.x, y: -PLACES.forehead.y });
+    // Hold B in neutral space for 200ms (< 350ms), then move to forehead for 300ms, then return to space at t=550ms.
+    expect(unified.step(inSpace, [], false, 0, fig).commit).toBeUndefined();
+    expect(unified.step(inSpace, [], false, 200, fig).commit).toBeUndefined();
     const headCommits: string[] = [];
-    for (let t = 0; t <= 600; t += 75) {
+    for (let t = 250; t <= 500; t += 75) {
       const step = unified.step(onForehead, [], false, t, fig);
       expect(step.bodyCue).toBe("forehead");
       if (step.commit) headCommits.push(step.commit.text);
     }
     expect(headCommits).toEqual([]);
+    // Returning to B in space must start a fresh 350ms hold (not commit immediately from pre-head hold time).
+    expect(unified.step(inSpace, [], false, 550, fig).commit).toBeUndefined();
+    expect(unified.step(inSpace, [], false, 700, fig).commit).toBeUndefined();
+    expect(unified.step(inSpace, [], false, 950, fig).commit).toEqual({ text: "B", kind: "letter" });
   });
 });

@@ -275,37 +275,59 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           wasmLoaderPath: "/mediapipe/vision_wasm_internal.js",
           wasmBinaryPath: "/mediapipe/vision_wasm_internal.wasm",
         };
-        const [model, poseModel] = await Promise.all([
-          HandLandmarker.createFromOptions(wasmFiles, {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-            },
-            runningMode: "VIDEO",
-            numHands: 2,
-            minHandDetectionConfidence: 0.45,
-            minHandPresenceConfidence: 0.45,
-            minTrackingConfidence: 0.45,
-          }),
-          PoseLandmarker.createFromOptions(wasmFiles, {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-            },
-            runningMode: "VIDEO",
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.45,
-            minPosePresenceConfidence: 0.45,
-            minTrackingConfidence: 0.45,
-          }).catch(() => undefined),
-        ]);
-        if (id !== sessionRef.current) {
-          model.close();
-          poseModel?.close();
+        const handPromise = HandLandmarker.createFromOptions(wasmFiles, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          },
+          runningMode: "VIDEO",
+          numHands: 2,
+          minHandDetectionConfidence: 0.45,
+          minHandPresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
+        }).then((hand) => {
+          if (id !== sessionRef.current) {
+            hand.close();
+            return undefined;
+          }
+          detectorRef.current = hand;
+          return hand;
+        });
+
+        const posePromise = PoseLandmarker.createFromOptions(wasmFiles, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          },
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.45,
+          minPosePresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
+        })
+          .then((pose) => {
+            if (id !== sessionRef.current) {
+              pose.close();
+              return undefined;
+            }
+            poseDetectorRef.current = pose;
+            return pose;
+          })
+          .catch(() => undefined);
+
+        const [handModel, poseModel] = await Promise.all([handPromise, posePromise]);
+        if (!handModel || id !== sessionRef.current) {
+          if (handModel && detectorRef.current === handModel) {
+            handModel.close();
+            detectorRef.current = undefined;
+          }
+          if (poseModel && poseDetectorRef.current === poseModel) {
+            poseModel.close();
+            poseDetectorRef.current = undefined;
+          }
           return;
         }
-        detectorRef.current = model;
-        poseDetectorRef.current = poseModel;
+        const model = handModel;
         bodyRef.current = undefined;
 
         const video = videoRef.current;

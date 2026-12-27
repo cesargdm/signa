@@ -244,10 +244,26 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
       }
 
       // In unified mode, hands anchored directly on the head/face are head-cued word signs, not fingerspelling.
-      if (time < suppressStaticUntil || (scope === "all" && bodySpace?.onHead)) {
+      if (scope === "all" && bodySpace?.onHead) {
+        speller.reset();
+        motion.reset();
         return {
-          displayLabel: lastWord || (bodySpace?.onHead ? "" : rec.label),
-          confidence: lastWord ? 95 : bodySpace?.onHead ? 0 : rec.confidence,
+          displayLabel: lastWord,
+          confidence: lastWord ? 95 : 0,
+          progress: 0,
+          recognition: rec,
+          trail: [],
+          twoHanded: false,
+          hasHand: true,
+          wordDetected: lastWord,
+          bodyCue,
+        };
+      }
+
+      if (time < suppressStaticUntil) {
+        return {
+          displayLabel: lastWord || rec.label,
+          confidence: lastWord ? 95 : rec.confidence,
           progress: 0,
           recognition: rec,
           trail: mot.trail,
