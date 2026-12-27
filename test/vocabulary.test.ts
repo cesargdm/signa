@@ -10,8 +10,8 @@ import { languages } from "../src/languages";
 import { getAslLexAliases, getAslLexSpecs } from "../src/languages/asl-words";
 import { getCdmxAliases, getCdmxSpecs } from "../src/languages/words/cdmx";
 import { getManosSpecs } from "../src/languages/words/manos";
-import { fitPose } from "../src/render/contacts";
-import { clearBody } from "../src/render/figure";
+import { fitPose } from "../src/core/contacts";
+import { clearBody } from "../src/core/biomechanics";
 
 async function loadBind(): Promise<Skeleton> {
   const data = await Bun.file("src/render/right.glb").arrayBuffer();
@@ -143,7 +143,7 @@ describe("per-sign biomechanical, geometry and translation invariants", () => {
       }
 
       // Pose-space corrective fit + body clearance never produces NaN or extreme z shift
-      const cleared = clearBody(fitPose(state, frame));
+      const cleared = clearBody(fitPose(state, frame.at?.touch, frame.other?.at?.touch));
       expect(Number.isFinite(cleared.hand.position.z)).toBe(true);
       expect(Number.isFinite(cleared.other.position.z)).toBe(true);
     }

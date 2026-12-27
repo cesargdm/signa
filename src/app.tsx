@@ -20,14 +20,13 @@ import {
 import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { duration, signStates, type Step } from "./core/timeline";
+import { duration } from "./core/timeline";
 import type { Sign } from "./core/types";
 import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
-import { fitPose } from "./render/contacts";
-import { clearBody, figureTimeline, sampleFigure } from "./render/figure";
+import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import { setupReader } from "./reader/dialog";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
@@ -101,7 +100,7 @@ export function App() {
   const [failed, setFailed] = useState("");
 
   // The frame loop and the speech callbacks outlive renders, so they read the latest values here.
-  const player = useRef({ steps: [] as Step[], time: 0, total: 0, dirty: true });
+  const player = useRef({ steps: [] as MotionStep[], time: 0, total: 0, dirty: true });
   const live = useRef({ speed, closeUp, aloud, lang });
   live.current = { speed, closeUp, aloud, lang };
   const openReader = useRef<() => void>(undefined);
@@ -638,14 +637,14 @@ async function renderSheet(scene: Scene, lang: LanguageId) {
   const sheet = document.createElement("div");
   sheet.style.cssText = "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
   for (const sign of signs) {
-    const states = signStates(scene.bind, sign);
+    const steps = figureTimeline(scene.bind, [{ kind: "sign", sign, text: sign.gloss }]);
     // The renderer poses skinned meshes once per frame.
     await new Promise(requestAnimationFrame);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(clearBody(fitPose(states[0]!, sign.frames[0])), /^(.|\d+)$/u.test(sign.gloss));
+    scene.render(sampleFigure(steps, 0)!.state, /^(.|\d+)$/u.test(sign.gloss));
     const figure = document.createElement("figure");
     figure.style.cssText = "margin:0;position:relative";
-    figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${states.length > 1 ? " ↝" : ""}</figcaption>`;
+    figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${steps.length > 1 ? " ↝" : ""}</figcaption>`;
     sheet.append(figure);
   }
   document.head.querySelector("#expo-reset")?.remove();

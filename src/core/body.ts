@@ -31,13 +31,7 @@ const FORWARD_POLE = new Vector3(-0.26, -0.3, 0);
 const _reach = new Vector3();
 const _pole = new Vector3();
 
-/** Two-bone IK for the right arm; `along` points from the wrist away from the hand. */
-export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3()): Vector3 {
-  _reach.subVectors(wrist, SHOULDER);
-  const rawLen = _reach.length();
-  const distance = rawLen < MAX_REACH ? rawLen : MAX_REACH;
-  if (rawLen > 0) _reach.multiplyScalar(1 / rawLen);
-  const near = (ARM_DIFF + distance * distance) / (2 * distance);
+function setRestingPole(wrist: Vector3, along: Vector3) {
   // A wrist roll should not swing the elbow. For downward fingers (M, N, Ñ, Q),
   // keep the elbow relaxed below the shoulder so the wrist folds naturally instead of lifting the arm.
   const across = wrist.x > SHOULDER.x ? wrist.x - SHOULDER.x : 0;
@@ -53,7 +47,26 @@ export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3()):
   _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   // When reaching across the torso, bring the elbow in front of the rib cage.
   _pole.z += 1.05 * (1 - forward) * MathUtils.smoothstep(wrist.x, -0.015, 0.11) * (1 - MathUtils.smoothstep(wrist.y, 0.015, 0.1));
-  _pole.addScaledVector(_reach, -_pole.dot(_reach)).normalize();
+}
+
+/** Two-bone IK for the right arm; `along` points from the wrist away from the hand. */
+export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3(), guide?: Vector3): Vector3 {
+  _reach.subVectors(wrist, SHOULDER);
+  const rawLen = _reach.length();
+  const distance = MathUtils.clamp(rawLen, UPPER_ARM - FOREARM_LENGTH, MAX_REACH);
+  if (rawLen > 0) _reach.multiplyScalar(1 / rawLen);
+  else _reach.set(0, 0, 1);
+  const near = (ARM_DIFF + distance * distance) / (2 * distance);
+  // Project the interpolated elbow onto the circle that preserves both bone lengths.
+  if (guide) _pole.subVectors(guide, SHOULDER);
+  else setRestingPole(wrist, along);
+  _pole.addScaledVector(_reach, -_pole.dot(_reach));
+  if (_pole.lengthSq() < 1e-10) {
+    _pole.set(0, 0, 1);
+    if (Math.abs(_reach.z) > 0.9) _pole.set(-1, 0, 0);
+    _pole.addScaledVector(_reach, -_pole.dot(_reach));
+  }
+  _pole.normalize();
   const perp = Math.sqrt(Math.max(0, UPPER_ARM_SQ - near * near));
   return out
     .copy(SHOULDER)
