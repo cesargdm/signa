@@ -4,12 +4,13 @@ import { wordReader, wordSigns } from "../src/reader/words";
 import { planPhrase } from "../src/core/phrase";
 import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
+import { FOREARM_LENGTH, SHOULDER, UPPER_ARM } from "../src/core/body";
+import { clearBody } from "../src/core/biomechanics";
 import { duration, sample, signStates, timeline } from "../src/core/timeline";
 import { FOREARM, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { translate } from "../src/core/translate";
 import { createForearm } from "../src/render/forearm";
-import { figureTimeline, sampleFigure } from "../src/render/figure";
+import { figureTimeline, sampleFigure } from "../src/core/motion";
 import { languages } from "../src/languages";
 
 async function model(path: string) {
@@ -83,7 +84,12 @@ test("the thumb reaches its target in every handshape", () => {
 });
 
 test("PAPÁ to CAMA clears the face without shifting the contact poses", async () => {
-  const steps = timeline(bind, translate("papá cama", languages.lsm));
+  const authored = timeline(bind, translate("papá cama", languages.lsm));
+  const steps = authored.map((step, i) => ({
+    ...step,
+    state: clearBody(step.state),
+    startsSign: i === 0 || step.label !== authored[i - 1]!.label,
+  }));
   const last = steps.at(-1)!;
   const start = duration(steps.slice(0, -1));
   const at = (t: number) => sampleFigure(steps, start + t * last.travel)!.state.hand;
@@ -95,12 +101,50 @@ test("PAPÁ to CAMA clears the face without shifting the contact poses", async (
     const surface = ray.intersectObject(signer.getObjectByName(name)!)[0]!;
     expect(tip.z - surface.point.z).toBeGreaterThan(0.01);
   }
-  expect(at(0).position).toEqual(steps.at(-2)!.state.hand.position);
-  expect(at(1).position).toEqual(last.state.hand.position);
+  expect(at(0).position).toEqual(authored.at(-2)!.state.hand.position);
+  expect(at(1).position).toEqual(authored.at(-1)!.state.hand.position);
+});
+
+test("overhead motions keep both arm lengths and avoid elbow flips", () => {
+  for (const sign of [languages.lsm.words.cirugia!, languages.asl.words["red faced"]!]) {
+    const steps = figureTimeline(bind, [{ kind: "sign", text: sign.gloss, sign }]);
+    let time = 0;
+    for (const step of steps) {
+      let previous = sampleFigure(steps, time)!.state;
+      for (let k = 1; k <= 16; k++) {
+        const at = time + step.travel * k / 16;
+        const current = sampleFigure(steps, at)!.state;
+        for (const side of ["hand", "other"] as const) {
+          const { elbow, position } = current[side];
+          expect(elbow.distanceTo(SHOULDER)).toBeCloseTo(UPPER_ARM, 5);
+          expect(elbow.distanceTo(position)).toBeCloseTo(FOREARM_LENGTH, 5);
+          expect(elbow.distanceTo(previous[side].elbow)).toBeLessThan(0.1);
+        }
+        previous = current;
+      }
+      time += step.travel + step.hold;
+    }
+  }
+});
+
+test("a high-to-low transition follows the same arc even when its labels match", () => {
+  const steps = figureTimeline(bind, translate("bombera bondadoso", languages.lsm));
+  const next = steps.findIndex((step) => step.label === "BONDADOSO");
+  expect(next).toBeGreaterThan(0);
+  const start = duration(steps.slice(0, next));
+  const renamed = steps.map((step) => ({ ...step, label: "same" }));
+  let previous = sampleFigure(steps, start)!.state.hand;
+  for (let i = 1; i <= 32; i++) {
+    const time = start + steps[next]!.travel * i / 32;
+    const current = sampleFigure(steps, time)!.state.hand;
+    expect(current.elbow.distanceTo(previous.elbow)).toBeLessThan(0.09);
+    expect(sampleFigure(renamed, time)!.state.hand.elbow).toEqual(current.elbow);
+    previous = current;
+  }
 });
 
 test("the wrist roll in LSM 10 keeps the elbow steady and the forearm straight", () => {
-  const steps = timeline(bind, translate("10", languages.lsm));
+  const steps = figureTimeline(bind, translate("10", languages.lsm));
   const arm = createForearm(new MeshBasicMaterial());
   const vertices = arm.mesh.geometry.getAttribute("position");
   const point = new Vector3();
@@ -109,9 +153,8 @@ test("the wrist roll in LSM 10 keeps the elbow steady and the forearm straight",
   const start = duration(steps.slice(0, 1));
   for (let i = 0; i <= 12; i++) {
     const time = start + steps[1]!.travel * i / 12;
-    const { position, rotation } = sampleFigure(steps, time)!.state.hand;
+    const { position, rotation, elbow } = sampleFigure(steps, time)!.state.hand;
     const along = FOREARM.clone().applyQuaternion(rotation);
-    const elbow = solveElbow(position, along);
     first ??= elbow;
     expect(elbow.distanceTo(first)).toBeLessThan(0.01);
 
@@ -127,7 +170,7 @@ test("the wrist roll in LSM 10 keeps the elbow steady and the forearm straight",
 });
 
 test("the wrist stays in front of the chin during PÁJARO without mutating the timeline", async () => {
-  const steps = timeline(bind, translate("pájaro", languages.lsm));
+  const steps = figureTimeline(bind, translate("pájaro", languages.lsm));
   const original = steps[0]!.state.hand.position.clone();
   const { position, rotation } = sampleFigure(steps, 0)!.state.hand;
   const ray = new Raycaster(new Vector3(position.x, position.y, 1), new Vector3(0, 0, -1));
@@ -146,7 +189,7 @@ test("TEATRO leaves room for the wrist in front of the lower torso", async () =>
 });
 
 test("TORO keeps its mirrored hands together through the turn", () => {
-  const steps = timeline(bind, translate("toro", languages.lsm));
+  const steps = figureTimeline(bind, translate("toro", languages.lsm));
   let time = duration(steps.slice(0, 1));
   for (const step of steps.slice(1)) {
     const { hand, other } = sampleFigure(steps, time + step.travel / 2)!.state;
@@ -157,10 +200,10 @@ test("TORO keeps its mirrored hands together through the turn", () => {
 
 test("both hand meshes meet the arm through the sharp wrist bend in LSM Q", async () => {
   const steps = figureTimeline(bind, translate("q", languages.lsm));
-  const { joints, position, rotation } = sampleFigure(steps, 0)!.state.hand;
+  const { joints, position, rotation, elbow } = sampleFigure(steps, 0)!.state.hand;
   const arm = createForearm(new MeshBasicMaterial());
   const along = FOREARM.clone().applyQuaternion(rotation);
-  const tilt = arm.update(position, along, solveElbow(position, along), rotation, true);
+  const tilt = arm.update(position, along, elbow, rotation, true);
   const vertices = arm.mesh.geometry.getAttribute("position");
   const rim = Array.from({ length: 32 }, (_, i) => new Vector3().fromBufferAttribute(vertices, i));
   for (const path of ["src/render/right.glb", "src/render/right-lite.glb"]) {
@@ -318,7 +361,10 @@ test("isolated words round-trip through the signer at different speeds, rolls an
       for (const left of [false, true]) {
         const angle = left ? 0.37 : -0.41;
         let result = "";
-        for (let t = 320; t < duration(steps); t += left ? 60 : 120) {
+        const circle = sign.gloss === "SORRY" || sign.gloss === "PLEASE";
+        const firstLap = circle ? duration(steps.slice(0, 5)) : Infinity;
+        const interval = left ? 60 : 120;
+        for (let t = 320; t < duration(steps); t += interval) {
           const { joints, rotation, position } = sample(steps, t)!.state.hand;
           const points = names.map(name => {
             const p = joints[name].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
@@ -326,12 +372,13 @@ test("isolated words round-trip through the signer at different speeds, rolls an
             const y = p.x * Math.sin(angle) - p.y * Math.cos(angle);
             return { x: 0.5 + (left ? -x : x), y: 0.4 + y, z: -p.z };
           });
-          result += read(points, left, clock);
+          result += read(points, clock);
+          if (t >= firstLap && t - interval < firstLap) expect(result).toBe(expected);
           clock += 100;
         }
         expect(result).toBe(expected);
         clock += 400;
-        read([], false, clock);
+        read([], clock);
       }
     }
   }

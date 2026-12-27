@@ -9,8 +9,10 @@ import type { FingerName, JointName } from "../src/core/types";
 import { languages } from "../src/languages";
 import { on, word } from "../src/languages/build";
 import { shapes } from "../src/languages/shapes";
-import { fitPose, flexFingers } from "../src/render/contacts";
-import { clearBody, createFigure, figureTimeline, sampleFigure } from "../src/render/figure";
+import { fitPose, flexFingers } from "../src/core/contacts";
+import { clearBody } from "../src/core/biomechanics";
+import { figureTimeline, sampleFigure } from "../src/core/motion";
+import { createFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
 import { canUpgrade } from "../src/render/models";
 import { createTrail } from "../src/render/trail";
@@ -26,11 +28,11 @@ async function loadBind(): Promise<Skeleton> {
 
 const bind = await loadBind();
 
-describe("render/contacts: fitPose and flexFingers", () => {
+describe("core/contacts: fitPose and flexFingers", () => {
   test("fitPose preserves the world position of body-contact joints when a corrective fires", () => {
     const sign = word("R_CHIN", on("chin", "index-finger-tip", shapes.r, "front", "up", [0, 0, 2]));
     const raw = signStates(bind, sign)[0]!;
-    const fitted = fitPose(raw, sign.frames[0]);
+    const fitted = fitPose(raw, sign.frames[0].at?.touch, sign.frames[0].other?.at?.touch);
     const worldTouch = (st: typeof raw.hand) =>
       st.joints["index-finger-tip"].position.clone().sub(st.joints.wrist.position).applyQuaternion(st.rotation).add(st.position);
     expect(worldTouch(fitted.hand).distanceTo(worldTouch(raw.hand))).toBeLessThan(1e-5);
@@ -76,7 +78,7 @@ describe("render/contacts: fitPose and flexFingers", () => {
   });
 });
 
-describe("render/figure: createFigure, clearBody, sampleFigure", () => {
+describe("figure selection and motion", () => {
   test("createFigure toggles male/female face and hair visibility exclusively", () => {
     const scene = new Group();
     for (const name of ["Face", "FemaleFace", "Hair", "LongHair"]) {

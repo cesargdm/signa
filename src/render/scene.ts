@@ -16,9 +16,9 @@ import {
 } from "three/webgpu";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { SHOULDER, solveElbow } from "../core/body";
+import { SHOULDER } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
-import type { HandState, SignerState } from "../core/timeline";
+import type { SolvedPose } from "../core/biomechanics";
 import type { JointName } from "../core/types";
 import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
@@ -120,12 +120,11 @@ export async function createSignerScene(
     const bones = (Object.keys(bind) as JointName[]).map((name) => [name, mesh.getObjectByName(name)!] as const);
     const wristOffset = new Vector3();
     const along = new Vector3();
-    const elbow = new Vector3();
     const sleeveDir = new Vector3();
 
     return {
       hand,
-      update(state: HandState) {
+      update(state: SolvedPose["hand"]) {
         for (let i = 0; i < bones.length; i++) {
           const [name, bone] = bones[i]!;
           const j = state.joints[name];
@@ -137,7 +136,7 @@ export async function createSignerScene(
         wristOffset.copy(bind.wrist.position).applyQuaternion(state.rotation);
         hand.position.subVectors(state.position, wristOffset);
         along.copy(FOREARM).applyQuaternion(state.rotation);
-        solveElbow(state.position, along, elbow);
+        const { elbow } = state;
         const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
         wrist.quaternion.premultiply(tilt);
         // Follow the upper arm closely while softening inward armpit collapse and extreme shoulder twist.
@@ -216,7 +215,7 @@ export async function createSignerScene(
       _around.makeSafe();
       camera.position.setFromSpherical(_around).add(centre);
     },
-    render(state: SignerState, closeUp = false) {
+    render(state: SolvedPose, closeUp = false) {
       dominant.update(state.hand);
       other.update(state.other);
       signer.rotation.y = state.view * MathUtils.DEG2RAD;

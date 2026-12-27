@@ -139,6 +139,21 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     }
   });
 
+  test("a steady letter survives small camera drift while the hand settles", () => {
+    const pose = getTemplateLandmarks("asl", "letters", "C")!;
+    const width = analyzeHand(pose)!.palmWidth;
+    const tracker = createMotionTracker("asl");
+    const speller = createSmoothSpeller();
+    let text = "";
+    for (let i = 0; i < 14; i++) {
+      const pts = pose.map(p => ({ ...p, x: p.x + width * 0.04 * i }));
+      const rec = analyzeAndRecognize(pts, false, "asl", "letters");
+      const motion = tracker.push(pts, rec.analysis, i * 60);
+      text += speller.step(rec.label, true, i * 60, motion.letter, motion.moving).commit;
+    }
+    expect(text).toBe("C");
+  });
+
   test("detects dynamic motion letters Z, J, Ñ and LSM K without false triggers", () => {
     const shift = (pts: Point3[], dx: number, dy: number): Point3[] =>
       pts.map((p) => ({ x: p.x + dx, y: p.y + dy, z: p.z }));

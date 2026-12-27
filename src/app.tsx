@@ -19,7 +19,7 @@ import {
 import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { duration, signStates, type Step } from "./core/timeline";
+import { duration } from "./core/timeline";
 import { DictionaryModal } from "./dictionary";
 import { translator } from "./i18n";
 import { Icon, type IconName } from "./icon";
@@ -29,8 +29,7 @@ import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
-import { fitPose } from "./render/contacts";
-import { clearBody, figureTimeline, sampleFigure } from "./render/figure";
+import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import { setupReader } from "./reader/dialog";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
@@ -49,7 +48,7 @@ const saved: { lang?: string; face?: string; speed?: number } = (() => {
 })();
 
 const palettes = {
-  light: { bg: "#fff", surface: "#edf2f7", ink: "#0f172a", muted: "#475569", accent: "#1d4ed8", onAccent: "#fff", mic: "#0f766e" },
+  light: { bg: "#ffffff", surface: "#edf2f7", ink: "#0f172a", muted: "#475569", accent: "#1d4ed8", onAccent: "#fff", mic: "#0f766e" },
   dark: { bg: "#0b0f17", surface: "#172033", ink: "#f1f5f9", muted: "#a8b4c7", accent: "#f59e0b", onAccent: "#0b0f17", mic: "#34d399" },
 };
 
@@ -109,7 +108,7 @@ export function App() {
   const [failed, setFailed] = useState("");
 
   // The frame loop and the speech callbacks outlive renders, so they read the latest values here.
-  const player = useRef({ steps: [] as Step[], time: 0, total: 0, dirty: true });
+  const player = useRef({ steps: [] as MotionStep[], time: 0, total: 0, dirty: true });
   const live = useRef({ speed, closeUp, aloud, lang });
   live.current = { speed, closeUp, aloud, lang };
   const openReader = useRef<() => void>(undefined);
@@ -118,9 +117,9 @@ export function App() {
   const strip = useRef<ScrollViewInstance>(null);
   const offsets = useRef<number[]>([]);
 
-  const speak = (phrase: string) => {
+  const speak = (phrase: string, asked = false) => {
     // Not while dictating, or the app would hear itself.
-    if (!live.current.aloud || stop.current) return;
+    if (!(asked || live.current.aloud) || stop.current) return;
     void Voice.stop();
     Voice.speak(phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" });
   };
@@ -390,6 +389,8 @@ export function App() {
     );
   }
 
+  // See-through, so text stays readable where the figure passes behind it.
+  const veil = { backgroundColor: `${c.bg}cc`, borderRadius: 999, overflow: "hidden", paddingHorizontal: 12 } as const;
   const canvas = <Stage onSurface={onSurface} style={{ flex: 1 }} />;
 
   // The sheet needs a square canvas and nothing else.
@@ -407,7 +408,7 @@ export function App() {
       style={[column, { gap: 8, paddingTop: 8 }]}
     >
       <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <Text accessibilityRole="header" style={{ color: c.ink, fontSize: 20, fontWeight: "800" }}>
+        <Text accessibilityRole="header" style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}>
           En Señas
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -447,10 +448,13 @@ export function App() {
       }}
       style={[column, { gap: 6, paddingBottom: 8 }]}
     >
-      <View pointerEvents="none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
-        <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 38 }}>
-          {now}
-        </Text>
+      <View pointerEvents="box-none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
+        <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
+          <Text accessibilityLiveRegion="polite" style={[{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 40, flexShrink: 1 }, !!now && veil]}>
+            {now}
+          </Text>
+          {!status && sharing.trim() ? chip(t("Pronunciar"), false, () => speak(sharing, true), "speaker", "speaker") : null}
+        </View>
         {status && (
           <Text style={{ color: c.bg, backgroundColor: c.mic, borderRadius: 999, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: "700" }}>
             {t(STATUS[status])}
@@ -582,7 +586,7 @@ export function App() {
                 {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}
                 {chip(sharing.trim() ? `${t("Compartir")} «${shared(sharing, lang).word}»` : t("Compartir"), false, () => void share().finally(() => setSettings(false)))}
                 {web && scene &&
-                  chip(t("Señas a texto · Beta"), false, () => {
+                  chip(t("Señas a texto y voz · Beta"), false, () => {
                     setSettings(false);
                     stop.current?.();
                     openReader.current?.();
@@ -618,14 +622,14 @@ async function renderSheet(scene: Scene, lang: LanguageId) {
   const sheet = document.createElement("div");
   sheet.style.cssText = "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
   for (const sign of signs) {
-    const states = signStates(scene.bind, sign);
+    const steps = figureTimeline(scene.bind, [{ kind: "sign", sign, text: sign.gloss }]);
     // The renderer poses skinned meshes once per frame.
     await new Promise(requestAnimationFrame);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(clearBody(fitPose(states[0]!, sign.frames[0])), /^(.|\d+)$/u.test(sign.gloss));
+    scene.render(sampleFigure(steps, 0)!.state, /^(.|\d+)$/u.test(sign.gloss));
     const figure = document.createElement("figure");
     figure.style.cssText = "margin:0;position:relative";
-    figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${states.length > 1 ? " ↝" : ""}</figcaption>`;
+    figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${steps.length > 1 ? " ↝" : ""}</figcaption>`;
     sheet.append(figure);
   }
   document.head.querySelector("#expo-reset")?.remove();
