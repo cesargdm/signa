@@ -1,6 +1,14 @@
+import {
+  bodyMismatchPenalty,
+  handInBodySpace,
+  summarizeObservedBody,
+  type BodyLandmarks,
+  type BodySpacePoint,
+  type SignBodyProfile,
+} from "../core/cues";
 import type { Point3 } from "./features";
 
-export type Observation = { time: number; hands: Point3[][] };
+export type Observation = { time: number; hands: Point3[][]; body?: BodyLandmarks };
 const bins = 8;
 // Each hand contributes a wrist offset and six wrist-relative 3D landmarks per bin.
 const width = 20;
@@ -88,20 +96,51 @@ function distance(a: Float32Array, b: Float32Array) {
   return (error / bins) ** 2 / stride;
 }
 
-export function matchSequence(frames: Observation[], models: Map<string, Float32Array[]>) {
+export function matchSequence(
+  frames: Observation[],
+  models: Map<string, Float32Array[]>,
+  bodyProfiles?: Map<string, SignBodyProfile>,
+) {
   if (frames.length < 5 || frames.at(-1)!.time - frames[0]!.time < 220) return "";
   const input = describeSequence(frames), mirrored = describeSequence(frames, true);
+
+  // When head/shoulder landmarks are available on enough frames, extract body-space cues to disambiguate candidates.
+  let observedBody: ReturnType<typeof summarizeObservedBody>;
+  if (bodyProfiles && bodyProfiles.size > 0) {
+    const bodySamples: BodySpacePoint[] = [];
+    for (const f of frames) {
+      if (!f.body || !f.hands.length) continue;
+      // Pick the highest hand in frame (dominant active hand for head/shoulder contact signs).
+      let bestHand = f.hands[0]!;
+      for (let i = 1; i < f.hands.length; i++) {
+        if (f.hands[i]![9]!.y < bestHand[9]!.y) bestHand = f.hands[i]!;
+      }
+      const palm = bestHand[9]!;
+      const tip = bestHand[8]!;
+      bodySamples.push(handInBodySpace({ x: (palm.x + tip.x) * 0.5, y: (palm.y + tip.y) * 0.5 }, f.body));
+    }
+    if (bodySamples.length >= Math.max(3, frames.length * 0.3)) {
+      observedBody = summarizeObservedBody(bodySamples);
+    }
+  }
+
+  const two = frames.filter(f => f.hands.length === 2).length >= frames.length * 0.3;
+  const bodyWeight = two ? 0.042 : 0.032;
+
   let best = Infinity, next = Infinity, word = "";
   for (const [label, references] of models) {
     let error = Infinity;
     for (const ref of references) error = Math.min(error, distance(input, ref), distance(mirrored, ref));
+    if (observedBody) {
+      const expected = bodyProfiles?.get(label);
+      if (expected) error += bodyMismatchPenalty(observedBody, expected) * bodyWeight;
+    }
     if (error < best) {
       next = best;
       best = error;
       word = label;
     } else next = Math.min(next, error);
   }
-  const two = frames.filter(f => f.hands.length === 2).length >= frames.length * 0.3;
   // A poor absolute fit needs a clearer lead over the runner-up.
   const loss = best / (two ? 0.085 : 0.04);
   return loss < 1 && best < next * (0.85 - 0.35 * loss) ? word : "";

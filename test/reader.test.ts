@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Euler, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { PLACES } from "../src/core/body";
+import { bodyFrameFromPose, figureBodyFrame, handInBodySpace, signBodyProfile } from "../src/core/cues";
+import { figureTimeline, sampleFigure } from "../src/core/motion";
 import type { Skeleton } from "../src/core/rig";
 import { signStates, type HandState } from "../src/core/timeline";
 import type { JointName } from "../src/core/types";
@@ -20,6 +23,7 @@ import {
   supportedSymbols,
 } from "../src/reader/recognize";
 import { createTranscriptSpeech, createUnifiedReader, scopeSymbols } from "../src/reader/unified";
+import { wordReader, wordSigns } from "../src/reader/words";
 
 test("two-hand recognition handles a mirrored, tilted, faster performance but rejects ambiguity", () => {
   const left = getTemplateLandmarks("asl", "letters", "A")!;
@@ -486,5 +490,144 @@ describe("unified real-time sign-to-speech pipeline", () => {
     // Flush speaks remaining buffered letters when stopping live session with auto-speech ON
     push({ text: "5", kind: "letter" }, true);
     expect(speech.flush(true)).toBe("5");
+  });
+
+  test("shared head and shoulder body cues give exact Text-to-Sign and Sign-to-Text parity", async () => {
+    const data = await Bun.file("src/render/right.glb").arrayBuffer();
+    const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+    const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+    const bind = Object.fromEntries(
+      mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
+    ) as Skeleton;
+
+    // 1. Every canonical PLACES anchor maps identically on 3D figure and scaled 16:9 webcam PoseLandmarker.
+    const fig = figureBodyFrame();
+    const aspect = 720 / 1280;
+    const scale = 0.68;
+    const ox = 0.51;
+    const oy = 0.59;
+    const makePose = (mirrorCam = false, leftHandSigner = false) => {
+      const cs = mirrorCam ? -1 : 1;
+      const hs = cs * (leftHandSigner ? -1 : 1);
+      const pose = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.99 }));
+      const toCam = (v: { x: number; y: number }) => ({
+        x: ox + cs * v.x * scale,
+        y: (oy - v.y * scale) / aspect,
+        z: 0,
+        visibility: 0.99,
+      });
+      pose[0] = toCam(PLACES.nose);
+      pose[2] = toCam({ x: -PLACES.eye.x, y: PLACES.eye.y });
+      pose[5] = toCam(PLACES.eye);
+      pose[7] = toCam({ x: -PLACES.ear.x, y: PLACES.ear.y });
+      pose[8] = toCam(PLACES.ear);
+      pose[9] = toCam({ x: 0.02, y: PLACES.mouth.y });
+      pose[10] = toCam({ x: -0.02, y: PLACES.mouth.y });
+      pose[11] = toCam({ x: 0.181, y: 0.115 });
+      pose[12] = toCam({ x: -0.181, y: 0.115 });
+      return {
+        body: bodyFrameFromPose(pose, aspect)!,
+        toCam,
+        toHand: (pts: Point3[]) => pts.map((p) => ({ x: ox + hs * p.x * scale, y: oy + p.y * scale, z: p.z * scale })),
+      };
+    };
+
+    const { body: camBody, toCam } = makePose(false, false);
+    for (const [place, vec] of Object.entries(PLACES)) {
+      if (place === "rest") continue;
+      const figRes = handInBodySpace({ x: vec.x, y: -vec.y }, fig);
+      const camPt = toCam(vec);
+      const camRes = handInBodySpace({ x: camPt.x, y: camPt.y * aspect }, camBody);
+      expect(String(figRes.cue)).toBe(place);
+      expect(String(camRes.cue)).toBe(place);
+      expect(Math.abs(figRes.by - camRes.by)).toBeLessThan(0.02);
+    }
+
+    // 2. Text-to-Sign motion timeline exposes canonical body cues.
+    const holaSteps = figureTimeline(bind, [{ kind: "sign", text: "hola", sign: languages.lsm.words.hola! }]);
+    expect(sampleFigure(holaSteps, 0)?.cue).toBe("temple");
+    const eatSteps = figureTimeline(bind, [{ kind: "sign", text: "eat", sign: languages.asl.words.eat! }]);
+    expect(sampleFigure(eatSteps, 0)?.cue).toBe("mouth");
+
+    // 3. Body cues disambiguate identical hand trajectories placed at different head/chest zones in matchSequence.
+    const flat = getTemplateLandmarks("asl", "letters", "B")!;
+    const placeHandAt = (base: Point3[], target: { x: number; y: number }) => {
+      const palm = base[9]!;
+      const tip = base[8]!;
+      const cx = (palm.x + tip.x) * 0.5;
+      const cy = (palm.y + tip.y) * 0.5;
+      return base.map((p) => ({ x: p.x - cx + target.x, y: p.y - cy + target.y, z: p.z }));
+    };
+    const atTemple = Array.from({ length: 8 }, (_, i) => ({
+      time: i * 80,
+      hands: [placeHandAt(flat, { x: PLACES.temple.x, y: -PLACES.temple.y + i * 0.004 })],
+      body: fig,
+    }));
+    const atChest = Array.from({ length: 8 }, (_, i) => ({
+      time: i * 80,
+      hands: [placeHandAt(flat, { x: PLACES.chest.x, y: -PLACES.chest.y + i * 0.004 })],
+      body: fig,
+    }));
+    const refDesc = describeSequence(atTemple);
+    const seqModels = new Map([
+      ["KNOW", [refDesc]],
+      ["MY", [refDesc]],
+    ]);
+    // Without body cues, identical descriptors are ambiguous -> rejected.
+    expect(matchSequence(atTemple, seqModels)).toBe("");
+    // With canonical 3D sign body profiles, head vs chest resolves cleanly!
+    const profiles = new Map([
+      ["KNOW", signBodyProfile(bind, languages.asl.words.know!)],
+      ["MY", signBodyProfile(bind, languages.asl.words.my!)],
+    ]);
+    expect(matchSequence(atTemple, seqModels, profiles)).toBe("KNOW");
+    expect(matchSequence(atChest, seqModels, profiles)).toBe("MY");
+
+    // 4. All expanded 3D-parity words (30 LSM + 27 ASL) recognize across right-hand, mirrored cam, and left-hand signers.
+    for (const lang of ["lsm", "asl"] as const) {
+      const signs = wordSigns(lang, true);
+      expect(signs.length).toBeGreaterThanOrEqual(27);
+      for (const sign of signs) {
+        const raw = signStates(bind, sign).map((s) => projectHand(s.hand));
+        const seq = Array.from({ length: 8 }, (_, i) => {
+          const u = (i / 7) * (raw.length - 1);
+          const lo = Math.floor(u), hi = Math.min(raw.length - 1, lo + 1), t = u - lo;
+          return raw[lo]!.map((p, j) => ({
+            x: p.x + (raw[hi]![j]!.x - p.x) * t,
+            y: p.y + (raw[hi]![j]!.y - p.y) * t,
+            z: p.z + (raw[hi]![j]!.z - p.z) * t,
+          }));
+        });
+        for (const [mc, lh] of [[false, false], [true, false], [false, true]] as const) {
+          const reader = wordReader(bind, lang);
+          const { body, toHand } = makePose(mc, lh);
+          let hit = "";
+          seq.forEach((pts, i) => {
+            const w = reader(toHand(pts), i * 95, [], body);
+            if (w && !hit) hit = w;
+          });
+          expect(hit).toBe(sign.gloss);
+        }
+      }
+    }
+
+    // 5. In unified "all" mode, holding a hand on the forehead suppresses static letters AND resets any prior hold.
+    const unified = createUnifiedReader(bind, "asl", "all");
+    const inSpace = placeHandAt(flat, { x: PLACES.space.x, y: -PLACES.space.y });
+    const onForehead = placeHandAt(flat, { x: PLACES.forehead.x, y: -PLACES.forehead.y });
+    // Hold B in neutral space for 200ms (< 350ms), then move to forehead for 300ms, then return to space at t=550ms.
+    expect(unified.step(inSpace, [], false, 0, fig).commit).toBeUndefined();
+    expect(unified.step(inSpace, [], false, 200, fig).commit).toBeUndefined();
+    const headCommits: string[] = [];
+    for (let t = 250; t <= 500; t += 75) {
+      const step = unified.step(onForehead, [], false, t, fig);
+      expect(step.bodyCue).toBe("forehead");
+      if (step.commit) headCommits.push(step.commit.text);
+    }
+    expect(headCommits).toEqual([]);
+    // Returning to B in space must start a fresh 350ms hold (not commit immediately from pre-head hold time).
+    expect(unified.step(inSpace, [], false, 550, fig).commit).toBeUndefined();
+    expect(unified.step(inSpace, [], false, 700, fig).commit).toBeUndefined();
+    expect(unified.step(inSpace, [], false, 950, fig).commit).toEqual({ text: "B", kind: "letter" });
   });
 });

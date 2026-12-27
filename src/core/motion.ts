@@ -1,10 +1,11 @@
 import { clearBody, moveBetween, type SolvedPose } from "./biomechanics";
 import { fitPose } from "./contacts";
+import { signBodyProfile, type BodyCue } from "./cues";
 import type { Skeleton } from "./rig";
 import { timeline, type Step } from "./timeline";
 import type { Token } from "./translate";
 
-export type MotionStep = Omit<Step, "state"> & { state: SolvedPose; startsSign: boolean };
+export type MotionStep = Omit<Step, "state"> & { state: SolvedPose; startsSign: boolean; cue?: BodyCue };
 
 export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
   const steps = timeline(bind, tokens);
@@ -12,11 +13,17 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
   for (const token of tokens) {
     if (token.kind !== "sign") continue;
     const frames = token.sign.frames;
+    const profile = signBodyProfile(bind, token.sign);
     for (let i = 0; i < frames.length; i++) {
       const frame = frames[i]!;
       const step = steps[motion.length]!;
       const fitted = fitPose(step.state, frame.at?.touch, frame.other?.at?.touch);
-      motion.push({ ...step, state: clearBody(fitted), startsSign: i === 0 });
+      motion.push({
+        ...step,
+        state: clearBody(fitted),
+        startsSign: i === 0,
+        cue: profile.points[i]?.cue ?? profile.primaryCue,
+      });
     }
   }
   return motion;
@@ -38,5 +45,5 @@ export function sampleFigure(steps: MotionStep[], time: number) {
   if (previous && time < step.travel) {
     state = time <= 0 ? previous.state : moveBetween(previous.state, state, time / step.travel, step.startsSign);
   }
-  return { state, label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word };
+  return { state, label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word, cue: step.cue };
 }
