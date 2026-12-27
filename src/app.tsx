@@ -23,6 +23,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration, signStates, type Step } from "./core/timeline";
 import { translator } from "./i18n";
+import { Icon, type IconName } from "./icon";
 import { PHRASES } from "./phrases";
 import { searchKey } from "./settle";
 import { shared } from "./share";
@@ -375,15 +376,17 @@ export function App() {
 
   const float = { backgroundColor: c.bg, boxShadow: "0 1px 6px rgba(0,0,0,0.18)" };
 
-  const chip = (title: string, on: boolean, press: (e: GestureResponderEvent) => void, key = title) => (
+  /** With an icon the title is only announced. */
+  const chip = (title: string, on: boolean, press: (e: GestureResponderEvent) => void, key = title, icon?: IconName) => (
     <Pressable
       key={key}
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ selected: on }}
       onPress={press}
-      style={[float, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: 12, borderRadius: 20 }, on && { backgroundColor: c.ink }]}
+      style={[float, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: icon ? 0 : 12, borderRadius: 20 }, on && { backgroundColor: c.ink }]}
     >
-      <Text style={[label, on && { color: c.bg }]}>{title}</Text>
+      {icon ? <Icon name={icon} color={on ? c.bg : c.ink} /> : <Text style={[label, on && { color: c.bg }]}>{title}</Text>}
     </Pressable>
   );
 
@@ -447,8 +450,8 @@ export function App() {
           {chip(t("Señas"), false, () => {
             setQuery("");
             setDictionary(true);
-          })}
-          {chip(t("Ajustes"), false, () => setSettings(true))}
+          }, "signs", "signs")}
+          {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings")}
         </View>
       </View>
       <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -459,7 +462,7 @@ export function App() {
           player.current.dirty = true;
         })}
         {dropdown(t("Velocidad"), SPEEDS, speed, setSpeed)}
-        {chip(t("Acercar mano"), closeUp, () => setCloseUp(!closeUp))}
+        {chip(t("Acercar mano"), closeUp, () => setCloseUp(!closeUp), "zoom", "zoom")}
       </View>
       <Text style={small}>{t("Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.")}</Text>
     </View>
@@ -517,8 +520,8 @@ export function App() {
             autoCorrect={false}
             style={{ flex: 1, minWidth: 0, paddingHorizontal: 10, fontSize: 16, color: c.ink }}
           />
-          <Pressable accessibilityRole="button" onPress={() => say(text)} style={{ justifyContent: "center", paddingHorizontal: 14, minHeight: 44, borderRadius: 10, backgroundColor: c.accent }}>
-            <Text style={[label, { color: c.onAccent }]}>{t("Señar")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Señar")} onPress={() => say(text)} style={{ justifyContent: "center", paddingHorizontal: 14, minHeight: 44, borderRadius: 10, backgroundColor: c.accent }}>
+            <Icon name="send" color={c.onAccent} />
           </Pressable>
         </View>
         {canListen() && scene && (
@@ -526,9 +529,9 @@ export function App() {
             accessibilityRole="button"
             accessibilityLabel={t(status ? "Detener" : "Hablar")}
             onPress={dictate}
-            style={{ width: 64, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: status ? "#dc2626" : c.mic }}
+            style={{ width: 56, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: status ? "#dc2626" : c.mic }}
           >
-            <Text style={[label, { color: status ? "#fff" : c.bg }]}>{t(status ? "Parar" : "Hablar")}</Text>
+            <Icon name={status ? "stop" : "mic"} color={status ? "#fff" : c.bg} size={24} />
           </Pressable>
         )}
       </View>
@@ -595,7 +598,7 @@ export function App() {
             <View style={{ width: "100%", maxWidth: 360, alignSelf: "center", gap: 12, padding: 16, borderRadius: 18, backgroundColor: c.surface }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                 <Text accessibilityRole="header" style={[label, { fontSize: 16 }]}>{t("Ajustes")}</Text>
-                {chip(t("Cerrar"), false, () => setSettings(false))}
+                {chip(t("Cerrar"), false, () => setSettings(false), "close", "close")}
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                 <Text style={[small, { width: "100%" }]}>{t("Persona")}</Text>
@@ -623,7 +626,7 @@ export function App() {
             <View style={[column, { gap: 10, paddingVertical: 12 }]}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                 <Text style={[label, { fontSize: 16 }]}>{t("Señas disponibles")}</Text>
-                {chip(t("Cerrar"), false, () => setDictionary(false))}
+                {chip(t("Cerrar"), false, () => setDictionary(false), "close", "close")}
               </View>
               <TextInput
                 accessibilityLabel={t("Buscar")}
