@@ -7,9 +7,9 @@ import { signStates } from "../src/core/timeline";
 import { normalize, translate } from "../src/core/translate";
 import type { Sign, SignLanguage } from "../src/core/types";
 import { languages } from "../src/languages";
-import { aslLexAliases, aslLexSpecs } from "../src/languages/asl-words";
-import { cdmxAliases, cdmxSpecs } from "../src/languages/words/cdmx";
-import { manosSpecs } from "../src/languages/words/manos";
+import { getAslLexAliases, getAslLexSpecs } from "../src/languages/asl-words";
+import { getCdmxAliases, getCdmxSpecs } from "../src/languages/words/cdmx";
+import { getManosSpecs } from "../src/languages/words/manos";
 import { fitPose } from "../src/render/contacts";
 import { clearBody } from "../src/render/figure";
 
@@ -45,14 +45,14 @@ describe("vocabulary metadata, citations and coverage", () => {
     const lsmDistinct = new Set(Object.values(languages.lsm.words)).size;
     const aslDistinct = new Set(Object.values(languages.asl.words)).size;
     expect(lsmDistinct).toBeGreaterThanOrEqual(1500);
-    expect(aslDistinct).toBeGreaterThanOrEqual(2000);
-    expect(lsmDistinct + aslDistinct).toBeGreaterThanOrEqual(3500);
-    expect(Object.keys(languages.lsm.words).length + Object.keys(languages.asl.words).length).toBeGreaterThanOrEqual(6000);
+    expect(aslDistinct).toBeGreaterThanOrEqual(2400);
+    expect(lsmDistinct + aslDistinct).toBeGreaterThanOrEqual(3900);
+    expect(Object.keys(languages.lsm.words).length + Object.keys(languages.asl.words).length).toBeGreaterThanOrEqual(17000);
   });
 
   test("every Manos con voz spec carries a valid page citation and unique normalized gloss", () => {
     const seen = new Set<string>();
-    for (const sp of manosSpecs) {
+    for (const sp of getManosSpecs()) {
       expect(sp.c).toMatch(/^p\.\d+$/);
       const key = normalize(sp.g);
       expect(seen.has(key)).toBe(false);
@@ -62,13 +62,13 @@ describe("vocabulary metadata, citations and coverage", () => {
 
   test("every CDMX DLSM spec carries a valid code+page citation and unique normalized gloss", () => {
     const seen = new Set<string>();
-    for (const sp of cdmxSpecs) {
+    for (const sp of getCdmxSpecs()) {
       expect(sp.c).toMatch(/^[A-Z0-9-]+[\s-]+\d+, p\.\d+$/);
       const key = normalize(sp.g);
       expect(seen.has(key)).toBe(false);
       seen.add(key);
     }
-    for (const [alias, target] of Object.entries(cdmxAliases)) {
+    for (const [alias, target] of Object.entries(getCdmxAliases())) {
       expect(languages.lsm.words[target]).toBeDefined();
       expect(languages.lsm.words[alias]).toBeDefined();
     }
@@ -76,13 +76,13 @@ describe("vocabulary metadata, citations and coverage", () => {
 
   test("every ASL-LEX 2.0 spec carries a non-empty source code and unique normalized gloss", () => {
     const seen = new Set<string>();
-    for (const sp of aslLexSpecs) {
+    for (const sp of getAslLexSpecs()) {
       expect(sp.c.length).toBeGreaterThan(0);
       const key = normalize(sp.g);
       expect(seen.has(key)).toBe(false);
       seen.add(key);
     }
-    for (const [alias, target] of Object.entries(aslLexAliases)) {
+    for (const [alias, target] of Object.entries(getAslLexAliases())) {
       expect(languages.asl.words[target]).toBeDefined();
       expect(languages.asl.words[alias]).toBeDefined();
     }

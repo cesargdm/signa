@@ -23,10 +23,12 @@ test("a fast preview cannot override data saving or a slow reported link", () =>
   expect(canUpgrade(undefined, 500)).toBe(true);
 });
 
-test("postexport script embeds ASL-LEX 2.0 CC BY 4.0 attribution and excludes mediapipe from offline cache", async () => {
+test("postexport script embeds lexicon license attributions and excludes mediapipe from offline cache", async () => {
   const postexport = await Bun.file("scripts/postexport.ts").text();
   expect(postexport).toContain("ASL-LEX 2.0 (CC BY 4.0)");
   expect(postexport).toContain("https://osf.io/zpha4/");
+  expect(postexport).toContain("Multilingual Central Repository (MCR 3.0, CC BY 3.0)");
+  expect(postexport).toContain("Princeton WordNet 3.0");
   expect(postexport).toContain('!f.startsWith("mediapipe/")');
 });
 
