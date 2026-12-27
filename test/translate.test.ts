@@ -352,5 +352,5 @@ test("everyday English signs without fingerspelling", () => {
   expect(signed("I am learning sign language")).toEqual(["ME", "LEARN", "SIGN LANGUAGE"]);
   expect(signed("I'd like a sandwich")).toEqual(["ME", "WANT", "SANDWICH"]);
   expect(signed("two cups of coffee")).toEqual(["2", "CUP", "COFFEE"]);
-  expect(signed("good morning everyone")).toEqual(["GOOD MORNING", "ALL"]);
+  expect(signed("good morning everyone")).toEqual(["GOOD", "MORNING", "ALL"]);
 });
