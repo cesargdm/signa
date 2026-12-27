@@ -420,11 +420,11 @@ export function App() {
       }}
       style={[column, { gap: 8, paddingTop: 8 }]}
     >
-      <View pointerEvents="box-none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+      <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <Text accessibilityRole="header" style={{ color: c.ink, fontSize: 20, fontWeight: "800" }}>
           En Señas
         </Text>
-        <View style={{ flexDirection: "row", gap: 6 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {dropdown("Lengua", LANGUAGES, lang, (id) => {
             stop.current?.();
             // Cleared now so the phrase below can be read aloud.
