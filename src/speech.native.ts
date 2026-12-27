@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { ExpoSpeechRecognitionModule as Speech } from "expo-speech-recognition";
+import { settler } from "./settle";
 import type { Status } from "./speech";
 
 export const canListen = () => Speech.isRecognitionAvailable();
@@ -33,6 +34,7 @@ export function listen(
   let local = false;
   let began = 0;
   let quickEnds = 0;
+  const words = settler((text) => on.heard(text, true));
 
   const start = () => {
     began = Date.now();
@@ -53,7 +55,13 @@ export function listen(
   const listeners = [
     Speech.addListener("audiostart", () => on.status?.("ready")),
     Speech.addListener("speechstart", () => on.status?.("speech")),
-    Speech.addListener("result", ({ results, isFinal }) => on.heard(results[0]?.transcript.trim() ?? "", isFinal)),
+    Speech.addListener("result", ({ results, isFinal }) => {
+      if (!wanted) return;
+      const text = results[0]?.transcript.trim() ?? "";
+      on.log?.(`${isFinal ? "final" : "interim"} ${text}`);
+      on.heard(text, false);
+      words.result(0, text, isFinal);
+    }),
     Speech.addListener("error", ({ error, message }) => {
       on.log?.(`error ${error} ${message}`);
       // The phone may offer on-device dictation but not for this language: use the network instead.
@@ -61,6 +69,7 @@ export function listen(
       else if (error !== "no-speech" && error !== "speech-timeout" && error !== "aborted") failed = error;
     }),
     Speech.addListener("end", () => {
+      words.end();
       on.log?.("end");
       quickEnds = Date.now() - began < 1000 ? quickEnds + 1 : 0;
       if (!failed && quickEnds >= 3) failed = "aborted";
@@ -83,6 +92,7 @@ export function listen(
 
   return () => {
     wanted = false;
+    words.end();
     Speech.abort();
   };
 }

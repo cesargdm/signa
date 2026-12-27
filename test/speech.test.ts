@@ -108,3 +108,32 @@ test("gives up on a recognizer that hears speech and writes nothing, or ends as 
   await Bun.sleep(10);
   expect(stopped).toEqual(["deaf", "aborted"]);
 });
+
+test("signs what was said when the browser never marks it final, as Safari does", async () => {
+  let session!: { onresult(e: unknown): void; onend(): void };
+  Object.assign(globalThis, {
+    SpeechRecognition: class {
+      constructor() {
+        session = this as never;
+      }
+      start() {}
+      abort() {}
+    },
+  });
+  const hear = (transcript: string, isFinal = false) =>
+    session.onresult({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal })] });
+  const signed: string[] = [];
+  const stop = listen("es-MX", { heard: (text, final) => final && signed.push(text), stopped: () => {} }, 8000, 10);
+
+  hear("hola");
+  await Bun.sleep(30);
+  hear("Hola, gato");
+  await Bun.sleep(30);
+  hear("Hola, gato", true);
+  expect(signed).toEqual(["hola", "gato"]);
+
+  // Still unsettled when dictation stops.
+  hear("agua");
+  stop();
+  expect(signed).toEqual(["hola", "gato", "agua"]);
+});
