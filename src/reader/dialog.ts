@@ -242,7 +242,7 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
             const rec = pts
               ? analyzeAndRecognize(pts, reportedLeft, selected, mode)
               : { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: reportedLeft };
-            const mot = mode === "letters" && pts ? motion.push(pts, rec.analysis, time) : { letter: "", trail: [], moving: false };
+            const mot = mode === "letters" ? motion.push(pts ?? [], rec.analysis, time) : { letter: "", trail: [], moving: false };
             if (mot.letter) {
               rec.motion = mot.letter;
               rec.label = mot.letter;

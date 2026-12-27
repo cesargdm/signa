@@ -250,5 +250,21 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
       emitted += step.commit;
     });
     expect(emitted).toBe("J");
+
+    // Lowering the hand between two separate I poses must reset motion history and emit II (not J)
+    tracker.reset();
+    speller.reset();
+    let repeated = "";
+    const pushFrame = (pts: Point3[] | undefined, t: number) => {
+      const rec = pts ? analyzeAndRecognize(pts, false, "lsm", "letters") : undefined;
+      const mot = tracker.push(pts ?? [], rec?.analysis, t);
+      repeated += speller.step(rec?.label ?? "", Boolean(pts), t, mot.letter, mot.moving).commit;
+    };
+    const highI = shift(0, -0.06);
+    const lowSideI = shift(-0.1, 0.08);
+    for (let i = 0; i < 5; i++) pushFrame(highI, i * 100);
+    pushFrame(undefined, 500);
+    for (let i = 0; i < 5; i++) pushFrame(lowSideI, 600 + i * 100);
+    expect(repeated).toBe("II");
   });
 });
