@@ -245,10 +245,10 @@ export function createMotionTracker(language: LanguageId) {
       samples = [];
       cooldownUntil = 0;
     },
-    push(points: readonly Point3[], analysis: HandAnalysis | undefined, time: number): { letter: string; trail: Point3[] } {
+    push(points: readonly Point3[], analysis: HandAnalysis | undefined, time: number): { letter: string; trail: Point3[]; moving: boolean } {
       if (!analysis || points.length !== 21) {
         samples = [];
-        return { letter: "", trail: [] };
+        return { letter: "", trail: [], moving: false };
       }
       if (samples.length && time < samples.at(-1)!.time) samples = [];
       samples.push({
@@ -267,10 +267,24 @@ export function createMotionTracker(language: LanguageId) {
           ? samples.map((s) => s.pinkyTip)
           : samples.map((s) => s.indexTip);
 
-      if (samples.length < 5 || time < cooldownUntil) return { letter: "", trail: activeTrail };
+      // Detect active hand/tip translation over the last 350ms so static holds defer while a motion gesture is underway.
+      const pw = Math.max(0.03, analysis.palmWidth);
+      const win = samples.filter((s) => time - s.time <= 350);
+      let moving = false;
+      if (win.length >= 2) {
+        const a = win[0]!;
+        const b = win.at(-1)!;
+        const moveTip = Math.max(
+          Math.hypot(b.indexTip.x - a.indexTip.x, b.indexTip.y - a.indexTip.y),
+          Math.hypot(b.pinkyTip.x - a.pinkyTip.x, b.pinkyTip.y - a.pinkyTip.y),
+          Math.hypot(b.wrist.x - a.wrist.x, b.wrist.y - a.wrist.y),
+        );
+        moving = moveTip > pw * 0.16;
+      }
+
+      if (samples.length < 5 || time < cooldownUntil) return { letter: "", trail: activeTrail, moving };
 
       const recent = samples;
-      const pw = Math.max(0.03, analysis.palmWidth);
 
       // 1. Z (LSM & ASL): index extended, middle/ring/pinky curled, tracing horizontal zig-zag (>=2 x-direction reversals + downward drop)
       const isZShape = (a: HandAnalysis) =>
@@ -301,7 +315,7 @@ export function createMotionTracker(language: LanguageId) {
         if (reversals >= 2 && maxX - minX > pw * 0.55 && maxY - minY > pw * 0.35 && totalDrop > pw * 0.2) {
           cooldownUntil = time + 700;
           samples = [];
-          return { letter: "Z", trail: activeTrail };
+          return { letter: "Z", trail: activeTrail, moving: true };
         }
       }
 
@@ -328,7 +342,7 @@ export function createMotionTracker(language: LanguageId) {
         if (downSweep > pw * 0.45 && sideMove > pw * 0.35 && (hookUp > pw * 0.1 || lowestIdx < recent.length - 1)) {
           cooldownUntil = time + 700;
           samples = [];
-          return { letter: "J", trail: activeTrail };
+          return { letter: "J", trail: activeTrail, moving: true };
         }
       }
 
@@ -360,7 +374,7 @@ export function createMotionTracker(language: LanguageId) {
           if (reversals >= 2 && maxX - minX > pw * 0.3) {
             cooldownUntil = time + 700;
             samples = [];
-            return { letter: "Ñ", trail: activeTrail };
+            return { letter: "Ñ", trail: activeTrail, moving: true };
           }
         }
 
@@ -378,12 +392,12 @@ export function createMotionTracker(language: LanguageId) {
           if (rise > pw * 0.48 && dt > 60 && dt < 550) {
             cooldownUntil = time + 700;
             samples = [];
-            return { letter: "K", trail: activeTrail };
+            return { letter: "K", trail: activeTrail, moving: true };
           }
         }
       }
 
-      return { letter: "", trail: activeTrail };
+      return { letter: "", trail: activeTrail, moving };
     },
   };
 }
@@ -404,9 +418,17 @@ export function spelling() {
   };
 }
 
+const MOTION_RESIDUAL_SHAPES: Record<string, Set<string>> = {
+  J: new Set(["I"]),
+  Z: new Set(["D", "1"]),
+  Ñ: new Set(["N", "M"]),
+  K: new Set(["P", "U", "V"]),
+};
+
 /**
- * Webcam-tolerant spelling accumulator: uses a short majority-vote window (tolerating 1-frame jitter)
- * and emits a letter once held steadily for `holdMs` (default 350ms), with progress 0..1 for live UI feedback.
+ * Webcam-tolerant spelling accumulator: defers static commits while a motion gesture is underway,
+ * suppresses residual static shapes after a motion letter until release or pose change,
+ * tolerates 1-frame jitter, and emits a letter once held steadily for `holdMs` (default 350ms).
  */
 export function createSmoothSpeller(holdMs = 350) {
   let held = "";
@@ -415,6 +437,7 @@ export function createSmoothSpeller(holdMs = 350) {
   let missStreak = 0;
   let lastHandTime = -1;
   let spaceInserted = true;
+  let suppressedShapes: Set<string> | undefined;
 
   return {
     reset() {
@@ -424,8 +447,15 @@ export function createSmoothSpeller(holdMs = 350) {
       missStreak = 0;
       lastHandTime = -1;
       spaceInserted = true;
+      suppressedShapes = undefined;
     },
-    step(letter: string, hasHand: boolean, time: number, motionLetter = ""): { commit: string; candidate: string; progress: number } {
+    step(
+      letter: string,
+      hasHand: boolean,
+      time: number,
+      motionLetter = "",
+      moving = false,
+    ): { commit: string; candidate: string; progress: number } {
       if (time < since) {
         held = "";
         since = time;
@@ -437,6 +467,8 @@ export function createSmoothSpeller(holdMs = 350) {
         missStreak = 0;
         lastHandTime = time;
         spaceInserted = false;
+        suppressedShapes = new Set(MOTION_RESIDUAL_SHAPES[motionLetter] ?? []);
+        if (letter && letter !== motionLetter) suppressedShapes.add(letter);
         return { commit: motionLetter, candidate: motionLetter, progress: 1 };
       }
 
@@ -444,6 +476,7 @@ export function createSmoothSpeller(holdMs = 350) {
         held = "";
         written = "";
         missStreak = 0;
+        suppressedShapes = undefined;
         // Brief pause with hand lowered inserts a single space between spelled words
         if (!spaceInserted && lastHandTime >= 0 && time - lastHandTime > 1200) {
           spaceInserted = true;
@@ -453,6 +486,14 @@ export function createSmoothSpeller(holdMs = 350) {
       }
 
       lastHandTime = time;
+      if (moving) {
+        // Hand is actively translating (e.g. tracing J/Z/Ñ/K): defer static hold commitment.
+        held = "";
+        since = time;
+        missStreak = 0;
+        return { commit: "", candidate: letter, progress: 0 };
+      }
+
       if (!letter) {
         // Tolerate 1 brief dropout frame without resetting an in-progress hold
         missStreak++;
@@ -463,6 +504,14 @@ export function createSmoothSpeller(holdMs = 350) {
         const progress = held ? Math.min(1, (time - since) / holdMs) : 0;
         return { commit: "", candidate: held, progress };
       }
+
+      if (suppressedShapes?.has(letter)) {
+        held = "";
+        since = time;
+        return { commit: "", candidate: "", progress: 0 };
+      }
+      // Once the user transitions to a genuinely different static pose, lift residual suppression.
+      if (suppressedShapes && letter !== written) suppressedShapes = undefined;
 
       missStreak = 0;
       if (letter !== held) {

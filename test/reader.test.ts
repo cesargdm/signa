@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Euler, Vector3 } from "three";
 import { analyzeHand, type Point3 } from "../src/reader/features";
 import poses from "../src/reader/poses.json";
+import templates from "../src/reader/templates.json";
 import {
   analyzeAndRecognize,
   createMotionTracker,
@@ -221,5 +222,33 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     expect(speller.step("", false, 1000).commit).toBe("");
     expect(speller.step("", false, 1700).commit).toBe(" ");
     expect(speller.step("", false, 3000).commit).toBe("");
+  });
+
+  test("templates.json records cited provenance for LSM and ASL templates", () => {
+    expect(templates.provenance.lsm).toContain("Manos con voz");
+    expect(templates.provenance.asl).toContain("Lifeprint");
+    expect(templates.provenance.method).toContain("src/render/right.glb");
+  });
+
+  test("full pipeline emits only J (not IJ or IJI) when tracing J slowly and holding the ending pose", () => {
+    const jBase = getTemplateLandmarks("lsm", "letters", "I")!;
+    const shift = (dx: number, dy: number): Point3[] => jBase.map((p) => ({ x: p.x + dx, y: p.y + dy, z: p.z }));
+    const tracker = createMotionTracker("lsm");
+    const speller = createSmoothSpeller(350);
+    // Replay J sweep at 100ms intervals (>350ms total), then hold final pose for 500ms
+    const frames: [number, number][] = [
+      [0, -0.06], [0, -0.02], [0, 0.03], [0, 0.08], [-0.03, 0.11], [-0.07, 0.1], [-0.1, 0.06],
+      [-0.1, 0.06], [-0.1, 0.06], [-0.1, 0.06], [-0.1, 0.06], [-0.1, 0.06],
+    ];
+    let emitted = "";
+    frames.forEach(([dx, dy], i) => {
+      const t = i * 100;
+      const pts = shift(dx, dy);
+      const rec = analyzeAndRecognize(pts, false, "lsm", "letters");
+      const mot = tracker.push(pts, rec.analysis, t);
+      const step = speller.step(rec.label, true, t, mot.letter, mot.moving);
+      emitted += step.commit;
+    });
+    expect(emitted).toBe("J");
   });
 });

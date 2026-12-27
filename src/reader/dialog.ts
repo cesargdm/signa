@@ -242,7 +242,7 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
             const rec = pts
               ? analyzeAndRecognize(pts, reportedLeft, selected, mode)
               : { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: reportedLeft };
-            const mot = mode === "letters" && pts ? motion.push(pts, rec.analysis, time) : { letter: "", trail: [] };
+            const mot = mode === "letters" && pts ? motion.push(pts, rec.analysis, time) : { letter: "", trail: [], moving: false };
             if (mot.letter) {
               rec.motion = mot.letter;
               rec.label = mot.letter;
@@ -264,7 +264,7 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
             drawHandOverlay(overlay, debugFrame);
             if (debugOpen) renderDebuggerPanel(debugPanel, debugFrame);
 
-            const step = speller.step(rec.label, Boolean(hand), time, mot.letter);
+            const step = speller.step(rec.label, Boolean(hand), time, mot.letter, mot.moving);
             progressBar.style.width = `${Math.round(step.progress * 100)}%`;
             if (rec.label) {
               status.textContent = `${rec.label} · ${rec.confidence}%`;
