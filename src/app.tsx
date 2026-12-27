@@ -80,6 +80,7 @@ export function App() {
   const [words, setWords] = useState<string[]>([]);
   const [now, setNow] = useState("");
   const [word, setWord] = useState(-1);
+  const [wordEnd, setWordEnd] = useState(-1);
   const [status, setStatus] = useState<Status>();
   const [caption, setCaption] = useState("");
   const [log, setLog] = useState<string[]>([]);
@@ -117,6 +118,7 @@ export function App() {
     const steps = figureTimeline(scene.bind, plan.tokens);
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
     setWord(-1);
+    setWordEnd(-1);
     setCaption("");
     show(plan.words);
     speak(typeof phrase === "string" ? phrase : phrase.gloss);
@@ -130,14 +132,14 @@ export function App() {
     if (!next.length) return;
     const playing = player.current;
     if (playing.time >= playing.total) {
-      playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1 }));
+      playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1, wordEnd: -1 }));
       playing.total = duration(playing.steps);
       playing.time = playing.total;
       count.current = 0;
       setWords([]);
     }
     const offset = count.current;
-    playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset })));
+    playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset, wordEnd: (step.wordEnd ?? step.word) + offset })));
     playing.total += duration(next);
     playing.dirty = true;
     count.current += plan.words.length;
@@ -225,6 +227,7 @@ export function App() {
           scene.render(current.state, live.current.closeUp);
           setNow(current.label);
           setWord(current.word);
+          setWordEnd(current.wordEnd);
         }
       }
       frame = requestAnimationFrame(draw);
@@ -271,10 +274,11 @@ export function App() {
     if (!dictionary) return [] as const;
     const { letters, words } = languages[lang];
     const entries = [...new Set(Object.values(words))];
+    const numbers = Object.keys(words).filter(key => /^\d+$/.test(key)).map(key => ({ ...words[key]!, gloss: key }));
     const byName = (a: Sign, b: Sign) => a.gloss.localeCompare(b.gloss, "es");
     return [
       ["Palabras", entries.filter(s => !/^\d+$/.test(s.gloss)).sort(byName)],
-      ["Números", entries.filter(s => /^\d+$/.test(s.gloss))],
+      ["Números", numbers],
       ["Letras", Object.values(letters).sort(byName)],
     ] as const;
   }, [lang, dictionary]);
@@ -420,15 +424,18 @@ export function App() {
         )}
       </View>
       <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, minHeight: 28 }} contentContainerStyle={{ gap: 6 }}>
-        {words.map((w, i) => (
-          <Text
-            key={`${i} ${w}`}
-            onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
-            style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: i === word ? c.accent : c.bg, color: i === word ? c.onAccent : c.muted }}
-          >
-            {w}
-          </Text>
-        ))}
+        {words.map((w, i) => {
+          const on = i >= word && i <= wordEnd;
+          return (
+            <Text
+              key={`${i} ${w}`}
+              onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
+              style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: on ? c.accent : c.bg, color: on ? c.onAccent : c.muted }}
+            >
+              {w}
+            </Text>
+          );
+        })}
       </ScrollView>
       {caption ? (
         <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 17 }}>

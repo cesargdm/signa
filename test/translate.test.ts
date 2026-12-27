@@ -328,3 +328,11 @@ test("isolated words round-trip through the signer at different speeds, rolls an
     }
   }
 });
+
+test("planned word spans carry over to a phrase sign and a composite number in the next clause", () => {
+  const { words, tokens } = planPhrase("Hello! I love you. 42", languages.asl);
+  expect(words).toHaveLength(5);
+  expect(tokens.flatMap(t => t.kind === "sign" ? [[t.sign.gloss, t.word, t.wordEnd]] : [])).toEqual([
+    ["HELLO", 0, 0], ["I LOVE YOU", 1, 3], ["40", 4, 4], ["2", 4, 4],
+  ]);
+});
