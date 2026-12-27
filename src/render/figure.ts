@@ -6,7 +6,7 @@ import type { Token } from "../core/translate";
 import { fitPose, flexFingers } from "./contacts";
 
 const JOINT_RADII = JOINT_NAMES.map((name) =>
-  name === "wrist" ? 0.023 : name.endsWith("metacarpal") ? 0.017 : name.endsWith("finger-tip") ? 0.008 : 0.012,
+  name === "wrist" ? 0.028 : name.endsWith("metacarpal") ? 0.017 : name.endsWith("finger-tip") ? 0.01 : 0.012,
 );
 
 const _p = new Vector3();
@@ -108,20 +108,26 @@ function surface(x: number, y: number, z: number, radius: number, width: number,
 }
 
 function clearance(x: number, y: number, z: number, radius: number) {
-  // Fast rejection: all ellipsoids end well behind z = 0.12 + radius.
-  if (z >= 0.12 + radius) return 0;
+  // The nose extends furthest forward.
+  if (z >= 0.125 + radius) return 0;
   let m = 0;
-  let v = surface(x, y, z, radius, 0.073, 0.34, 0.098, 0.108, 0.093);
+  let v = surface(x, y, z, radius, 0.089, 0.374, 0.054, 0.116, 0.101);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.066, 0.265, 0.052, 0.106, 0.08);
+  v = surface(x, y, z, radius, 0.073, 0.34, 0.098, 0.112, 0.086);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.022, 0.274, 0.026, 0.117, 0.032);
+  v = surface(x, y, z, radius, 0.066, 0.275, 0.062, 0.107, 0.06);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.043, 0.218, 0.018, 0.101, 0.045);
+  v = surface(x, y, z, radius, 0.029, 0.275, 0.033, 0.125, 0.03);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.049, 0.18, 0.065, 0.054, 0.055);
+  v = surface(x, y, z, radius, 0.043, 0.219, 0.02, 0.102, 0.045);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.189, -0.015, 0.168, 0.117, 0.105);
+  v = surface(x, y, z, radius, 0.051, 0.18, 0.065, 0.056, 0.055);
+  if (v > m) m = v;
+  v = surface(x, y, z, radius, 0.192, 0.089, 0.078, 0.102, 0.067);
+  if (v > m) m = v;
+  v = surface(x, y, z, radius, 0.19, -0.015, 0.168, 0.118, 0.086);
+  if (v > m) m = v;
+  v = surface(x, y, z, radius, 0.173, -0.17, 0.22, 0.12, 0.086);
   if (v > m) m = v;
   return m;
 }
@@ -147,7 +153,7 @@ function clearHand(hand: HandState) {
     const x = wrist.x + (_elbow.x - wrist.x) * t;
     const y = wrist.y + (_elbow.y - wrist.y) * t;
     const z = wrist.z + (_elbow.z - wrist.z) * t;
-    const c = clearance(x, y, z, 0.025 + 0.016 * t) / (1 - t);
+    const c = clearance(x, y, z, 0.031 + 0.012 * t) / (1 - t);
     if (c > extra) extra = c;
   }
   wrist.z += extra;

@@ -137,6 +137,14 @@ test("the wrist stays in front of the chin during PÁJARO without mutating the t
   expect(steps[0]!.state.hand.position).toEqual(original);
 });
 
+test("TEATRO leaves room for the wrist in front of the lower torso", async () => {
+  const steps = figureTimeline(bind, translate("teatro", languages.lsm));
+  const { position } = sampleFigure(steps, 0)!.state.hand;
+  const ray = new Raycaster(new Vector3(position.x, position.y, 1), new Vector3(0, 0, -1));
+  const shirt = (await model("src/render/signer.glb")).getObjectByName("Jersey")!;
+  expect(position.z - ray.intersectObject(shirt)[0]!.point.z).toBeGreaterThan(0.028);
+});
+
 test("TORO keeps its mirrored hands together through the turn", () => {
   const steps = timeline(bind, translate("toro", languages.lsm));
   let time = duration(steps.slice(0, 1));
