@@ -344,3 +344,13 @@ test("planned word spans carry over to a phrase sign and a composite number in t
     ["HELLO", 0, 0], ["I LOVE YOU", 1, 3], ["40", 4, 4], ["2", 4, 4],
   ]);
 });
+
+test("everyday English signs without fingerspelling", () => {
+  const signed = (text: string) =>
+    planPhrase(text, languages.asl).tokens.flatMap((t) => (t.kind === "sign" ? [t.sign.gloss] : t.kind === "unknown" ? ["?"] : []));
+  expect(signed("I don't understand")).toEqual(["ME", "NOT UNDERSTAND"]);
+  expect(signed("I am learning sign language")).toEqual(["ME", "LEARN", "SIGN LANGUAGE"]);
+  expect(signed("I'd like a sandwich")).toEqual(["ME", "WANT", "SANDWICH"]);
+  expect(signed("two cups of coffee")).toEqual(["2", "CUP", "COFFEE"]);
+  expect(signed("good morning everyone")).toEqual(["GOOD MORNING", "ALL"]);
+});
