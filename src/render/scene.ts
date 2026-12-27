@@ -13,8 +13,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import handUrl from "./right.glb" with { type: "file" };
+import { loadModels } from "./models";
 import { SHOULDER, solveElbow } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
 import type { HandState, SignerState } from "../core/timeline";
@@ -34,7 +33,7 @@ export const VIEWS = {
 } satisfies Record<string, [number, number, number]>;
 export type View = keyof typeof VIEWS;
 
-export async function createSignerScene(canvas: HTMLCanvasElement) {
+export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolean) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.setPixelRatio(devicePixelRatio);
@@ -60,12 +59,12 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
   rim.position.set(0.5, 0.7, -1);
   scene.add(fill, rim);
 
-  const loader = new GLTFLoader();
-  const [gltf, figure] = await Promise.all([loader.loadAsync(handUrl), createFigure(loader)]);
+  const { models: [handModel, body], upgrade } = await loadModels(sheet);
+  const figure = createFigure(body);
   const skin = new MeshStandardMaterial({ color: 0xc88866, roughness: 0.65 });
 
   const bind = {} as Skeleton;
-  gltf.scene.traverse((node) => {
+  handModel.traverse((node) => {
     if (node instanceof Mesh) node.frustumCulled = false;
     if (node.type !== "Bone") return;
     bind[node.name as JointName] = { position: node.position.clone(), quaternion: node.quaternion.clone() };
@@ -79,7 +78,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
 
   // Both arms are built as right arms; mirroring the group makes the left one.
   function createArm(mirrored: boolean) {
-    const mesh = clone(gltf.scene);
+    const mesh = clone(handModel);
     const hand = new Group();
     hand.add(mesh);
     const forearm = createForearm(skin);
@@ -111,6 +110,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
 
   const dominant = createArm(false);
   const other = createArm(true);
+  if (upgrade) requestAnimationFrame(() => requestAnimationFrame(() => upgrade(signer)));
 
   return {
     bind,
