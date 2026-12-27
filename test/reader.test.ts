@@ -9,13 +9,15 @@ import { signStates, type HandState } from "../src/core/timeline";
 import type { JointName } from "../src/core/types";
 import { languages } from "../src/languages";
 import { analyzeHand, type Point3 } from "../src/reader/features";
-import { describeSequence, matchSequence } from "../src/reader/sequence";
+import { describeSequence, matchSequence, analyzeSequence, type Observation } from "../src/reader/sequence";
 import poses from "../src/reader/poses.json";
+import recordings from "../src/reader/recordings.json";
 import templates from "../src/reader/templates.json";
 import {
   analyzeAndRecognize,
   createMotionTracker,
   createSmoothSpeller,
+  createTemporalRecognizer,
   DISJOINT_NUMBERS,
   getTemplateLandmarks,
   recognize,
@@ -490,6 +492,201 @@ describe("unified real-time sign-to-speech pipeline", () => {
     // Flush speaks remaining buffered letters when stopping live session with auto-speech ON
     push({ text: "5", kind: "letter" }, true);
     expect(speech.flush(true)).toBe("5");
+  });
+
+  test("visual recognition upgrades handle temporal jitter, metric worldPoints, open-set rejection, LSM 9, and dynamic 10", () => {
+    // Fixed LSM "9" template uses the closed/curved handshape and no longer collides with 3/4/5.
+    const lsm9 = getTemplateLandmarks("lsm", "numbers", "9")!;
+    expect(analyzeAndRecognize(lsm9, false, "lsm", "numbers").label).toBe("9");
+    expect(analyzeHand(lsm9)!.fingers.index.curl).toBeGreaterThan(0.3);
+    expect(analyzeHand(lsm9)!.fingers.middle.curl).toBeGreaterThan(0.3);
+
+    // Metric 3D worldPoints aligned with image points are used by analyzeHand.
+    const cleanB = getTemplateLandmarks("asl", "letters", "B")!;
+    const scaledWorld = cleanB.map((p) => ({ x: (p.x - cleanB[0]!.x) * 0.5, y: (p.y - cleanB[0]!.y) * 0.5, z: (p.z - cleanB[0]!.z) * 0.5 }));
+    const withWorld = analyzeHand(cleanB, scaledWorld)!;
+    expect(withWorld.fingers.index.state).toBe("extended");
+    expect(withWorld.bioVector).toHaveLength(44);
+
+    // Open-set static rejection: scrambled non-alphabet finger combinations (middle-only / middle+pinky) are rejected.
+    const openB = getTemplateLandmarks("asl", "letters", "B")!;
+    const fistS = getTemplateLandmarks("asl", "letters", "S")!;
+    const middleOnly = openB.map((p, i) => (i >= 9 && i <= 12 ? p : fistS[i]!));
+    expect(analyzeAndRecognize(middleOnly, false, "asl", "letters").label).toBe("");
+    expect(analyzeAndRecognize(middleOnly, false, "lsm", "letters").label).toBe("");
+
+    // Temporal recognizer smooths frame-to-frame jitter and isolated single-joint glitch spikes.
+    const temporal = createTemporalRecognizer("asl", "letters");
+    const speller = createSmoothSpeller(350, "asl");
+    const rPts = getTemplateLandmarks("asl", "letters", "R")!;
+    const palm = Math.hypot(rPts[9]!.x - rPts[0]!.x, rPts[9]!.y - rPts[0]!.y, rPts[9]!.z - rPts[0]!.z);
+    let committed = "";
+    for (let f = 0; f < 14; f++) {
+      const t = f * 50;
+      const jittered = rPts.map((p, idx) => {
+        const s = Math.sin(f * 3.1 + idx * 1.7) * 0.014 * palm;
+        // Inject a strong single-joint tracking glitch on frame 4.
+        const spike = f === 4 && idx === 8 ? 0.85 * palm : 0;
+        return { x: p.x + s + spike, y: p.y - s, z: p.z + s };
+      });
+      const rec = temporal.step(jittered, false, t);
+      const step = speller.step(rec.label, true, t);
+      if (step.commit && !committed) committed = step.commit;
+    }
+    expect(committed).toBe("R");
+
+    // Dynamic number "10" works in numbers mode for ASL (thumb shake) and LSM (palm flip),
+    // and oscillating LSM "8" jitter does not falsely trigger dynamic letter "K".
+    const asl10Base = getTemplateLandmarks("asl", "letters", "A")!;
+    const aslNumTracker = createMotionTracker("asl", "numbers");
+    let asl10 = "";
+    [0, 0.05, 0.08, 0.01, -0.06, -0.08, -0.01, 0.06].forEach((dx, i) => {
+      const pts = asl10Base.map((p) => ({ x: p.x + dx, y: p.y, z: p.z }));
+      const hit = aslNumTracker.push(pts, analyzeHand(pts), i * 80).letter;
+      if (hit) asl10 = hit;
+    });
+    expect(asl10).toBe("10");
+
+    const lsm8Base = getTemplateLandmarks("lsm", "numbers", "8")!;
+    const lsmKTracker = createMotionTracker("lsm", "letters");
+    let falseK = "";
+    [0, -0.025, 0.025, -0.03, 0.02, -0.03, 0.02, -0.04].forEach((dy, i) => {
+      const pts = lsm8Base.map((p) => ({ x: p.x, y: p.y + dy, z: p.z }));
+      const hit = lsmKTracker.push(pts, analyzeHand(pts), i * 60).letter;
+      if (hit) falseK = hit;
+    });
+    expect(falseK).toBe("");
+  });
+
+  test("wordReader tracks crossing 2-hand signs with dropouts and segments pause-separated words in-frame", async () => {
+    const data = await Bun.file("src/render/right.glb").arrayBuffer();
+    const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+    const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+    const bind = Object.fromEntries(
+      mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
+    ) as Skeleton;
+
+    const decode = (b64: string) => Float32Array.from(atob(b64), (c) => (c.charCodeAt(0) - 128) / 32);
+    const synthFromPacked = (packed: Float32Array, cross = false, dropFrames = new Set<number>()): Observation[] => {
+      const unit = 0.085;
+      const handFromSlot = (slot: Float32Array, off: number): Point3[] | undefined => {
+        let e = 0;
+        for (let k = 0; k < 20; k++) e += Math.abs(slot[off + k]!);
+        if (e < 0.08) return undefined;
+        const wx = 0.5 + slot[off]! * unit;
+        const wy = 0.5 + slot[off + 1]! * unit;
+        const key = new Map<number, Point3>([[0, { x: wx, y: wy, z: 0 }]]);
+        [9, 4, 8, 12, 16, 20].forEach((id, idx) => {
+          const b = off + 2 + idx * 3;
+          key.set(id, { x: wx + slot[b]! * unit, y: wy + slot[b + 1]! * unit, z: (slot[b + 2]! / 0.6) * unit });
+        });
+        const w = key.get(0)!, mid = key.get(9)!;
+        const lerp = (a: Point3, b: Point3, t: number): Point3 => ({
+          x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t,
+        });
+        const pts: Point3[] = Array.from({ length: 21 }, () => ({ x: wx, y: wy, z: 0 }));
+        pts[0] = w;
+        pts[9] = mid;
+        for (const [s, tip] of [[1, 4], [5, 8], [9, 12], [13, 16], [17, 20]] as [number, number][]) {
+          const tPt = key.get(tip)!;
+          const mcp = s === 9 ? mid : lerp(w, tPt, 0.45);
+          pts[s] = mcp;
+          pts[s + 1] = lerp(mcp, tPt, 0.4);
+          pts[s + 2] = lerp(mcp, tPt, 0.72);
+          pts[tip] = tPt;
+        }
+        return pts;
+      };
+      const obs: Observation[] = [];
+      for (let f = 0; f < 16; f++) {
+        const frac = f / 15;
+        const pos = frac * 7;
+        const lo = Math.floor(pos), hi = Math.min(7, lo + 1), t = pos - lo;
+        const slot = new Float32Array(40);
+        for (let k = 0; k < 40; k++) slot[k] = packed[lo * 40 + k]! * (1 - t) + packed[hi * 40 + k]! * t;
+        const h0 = handFromSlot(slot, 0);
+        const h1 = handFromSlot(slot, 20);
+        const shift = cross && h0 && h1 ? Math.sin(frac * Math.PI) * unit * 2.0 : 0;
+        const hands: Point3[][] = [];
+        if (h0) hands.push(h0.map((p) => ({ x: p.x + shift, y: p.y, z: p.z })));
+        if (h1 && !dropFrames.has(f)) hands.push(h1.map((p) => ({ x: p.x - shift, y: p.y, z: p.z })));
+        if (hands.length) obs.push({ time: f * 60, hands });
+      }
+      return obs;
+    };
+
+    // 1. Two-hand crossing sign with a 2-frame dropout keeps identity continuity and matches cleanly.
+    const aslModels = new Map(Object.entries(recordings.asl).map(([l, { packed }]) => [l, packed.map(decode)] as const));
+    const crossObs = synthFromPacked(decode(recordings.asl.AGAIN.packed[0]!), true, new Set([6, 7]));
+    const crossReader = wordReader(bind, "asl");
+    let clock = 0;
+    let crossWord = "";
+    for (const o of crossObs) {
+      const w = crossReader(o.hands[0]!, clock, o.hands[1] ?? []);
+      if (w && !crossWord) crossWord = w;
+      clock += 60;
+    }
+    crossWord = crossWord || crossReader([], clock + 600);
+    expect(crossWord).toBe("AGAIN");
+
+    // 2. Open-set scrambled non-sign waving motion AND stationary held handshapes are rejected by analyzeSequence.
+    const baseB = getTemplateLandmarks("asl", "letters", "B")!;
+    const fistS = getTemplateLandmarks("asl", "letters", "S")!;
+    const scrambled = baseB.map((p, i) => (i >= 9 && i <= 12 ? p : fistS[i]!));
+    const rotOdd = new Euler(0.5, -0.5, 2.2);
+    const waveObs: Observation[] = Array.from({ length: 14 }, (_, i) => {
+      const ph = (i / 13) * Math.PI * 2.4;
+      const handPts = scrambled.map((p) => {
+        const v = new Vector3(p.x - scrambled[0]!.x, p.y - scrambled[0]!.y, p.z - scrambled[0]!.z).applyEuler(rotOdd);
+        return { x: 0.5 + v.x + Math.sin(ph) * 0.16, y: 0.5 + v.y + Math.cos(ph) * 0.14, z: v.z };
+      });
+      return { time: i * 70, hands: [handPts] };
+    });
+    expect(analyzeSequence(waveObs, aslModels).word).toBe("");
+
+    for (const sym of ["A", "B", "F", "I", "S", "Y"]) {
+      const held = getTemplateLandmarks("asl", "letters", sym)!;
+      const staticObs: Observation[] = Array.from({ length: 12 }, (_, i) => ({ time: i * 60, hands: [held] }));
+      expect(analyzeSequence(staticObs, aslModels).word).toBe("");
+    }
+
+    // 3. Fingerspelling A then B in unified "all" mode suppresses pause-segmented recorded words in-frame.
+    const spellGuardReader = createUnifiedReader(bind, "asl", "all");
+    const aHold = getTemplateLandmarks("asl", "letters", "A")!;
+    const bHold = getTemplateLandmarks("asl", "letters", "B")!;
+    const spellCommits: { text: string; kind: string }[] = [];
+    for (let f = 0; f < 10; f++) {
+      const step = spellGuardReader.step(aHold, [], false, f * 60);
+      if (step.commit) spellCommits.push(step.commit);
+    }
+    for (let f = 10; f < 28; f++) {
+      const step = spellGuardReader.step(bHold, [], false, f * 60);
+      if (step.commit) spellCommits.push(step.commit);
+    }
+    expect(spellCommits).toEqual([
+      { text: "A", kind: "letter" },
+      { text: "B", kind: "letter" },
+    ]);
+
+    // 4. In-frame pause segments two consecutive recorded words without dropping the hands out of view.
+    const w1Obs = synthFromPacked(decode(recordings.asl.AGAIN.packed[0]!));
+    const w2Obs = synthFromPacked(decode(recordings.asl.CAR.packed[0]!));
+    const streamReader = wordReader(bind, "asl");
+    const emitted: string[] = [];
+    let t = 0;
+    const feed = (o: Observation) => {
+      const hit = streamReader(o.hands[0]!, t, o.hands[1] ?? []);
+      if (hit) emitted.push(hit);
+      t += 60;
+    };
+    for (const o of w1Obs) feed(o);
+    // Hold the ending pose stationary in-frame for 720ms (12 frames * 60ms).
+    const hold = w1Obs.at(-1)!;
+    for (let k = 0; k < 12; k++) feed(hold);
+    for (const o of w2Obs) feed(o);
+    const tail = streamReader([], t + 600);
+    if (tail) emitted.push(tail);
+    expect(emitted).toEqual(["AGAIN", "CAR"]);
   });
 
   test("shared head and shoulder body cues give exact Text-to-Sign and Sign-to-Text parity", async () => {

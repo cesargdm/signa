@@ -95,7 +95,7 @@ export type HandAnalysis = {
   };
   scale: number;
   palmWidth: number;
-  /** Compact 36-D rotation/scale-tolerant biomechanical feature vector. */
+  /** Compact 44-D biomechanical feature vector (0..34 mirror-invariant, 35..43 orientation & fine thumb/crossing cues). */
   bioVector: number[];
 };
 
@@ -174,24 +174,54 @@ function classifyDirection(v: Point3, isPalm = false): FacingDir {
   return "side";
 }
 
-/** Extracts full per-finger kinematics, thumb contact, palm orientation, and biomechanical vector. */
-export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined {
-  if (points.length !== 21) return undefined;
+/** Flips the chirality-signed orientation and anterior-thumb components of a 44-D bioVector. */
+export function flipBioChirality(bio: readonly number[]): number[] {
+  const out = bio.slice();
+  if (out.length > 35) out[35] = -out[35]!;
+  if (out.length > 36) out[36] = -out[36]!;
+  if (out.length > 39) out[39] = -out[39]!;
+  return out;
+}
+
+function validPoints(points: readonly Point3[] | undefined): points is readonly Point3[] {
+  if (!points || points.length !== 21) return false;
   for (let i = 0; i < 21; i++) {
     const p = points[i]!;
-    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return undefined;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return false;
   }
+  return true;
+}
+
+/**
+ * Extracts full per-finger kinematics, thumb contact, palm orientation, and biomechanical vector.
+ * When metric 3D `worldPoints` (e.g. MediaPipe worldLandmarks) are provided and aligned with `points`,
+ * joint angles and inter-finger ratios use the distortion-free 3D coordinates.
+ */
+export function analyzeHand(points: readonly Point3[], worldPoints?: readonly Point3[]): HandAnalysis | undefined {
+  if (!validPoints(points)) return undefined;
   const scale = handScale(points);
   if (!Number.isFinite(scale) || scale < 1e-4) return undefined;
 
-  const wrist = points[0]!;
-  const indexMcp = points[5]!;
-  const middleMcp = points[9]!;
-  const ringMcp = points[13]!;
-  const pinkyMcp = points[17]!;
-  const thumbTip = points[4]!;
+  let kin = points;
+  if (validPoints(worldPoints)) {
+    const wScale = handScale(worldPoints);
+    if (Number.isFinite(wScale) && wScale > 1e-4) {
+      const imgDir = norm(sub(points[9]!, points[0]!));
+      const worldDir = norm(sub(worldPoints[9]!, worldPoints[0]!));
+      if (dot(imgDir, worldDir) > 0.35) kin = worldPoints;
+    }
+  }
 
-  const palmWidth = Math.max(dist(indexMcp, pinkyMcp), scale * 0.55);
+  const wrist = kin[0]!;
+  const indexMcp = kin[5]!;
+  const middleMcp = kin[9]!;
+  const ringMcp = kin[13]!;
+  const pinkyMcp = kin[17]!;
+  const thumbTip = kin[4]!;
+  const kinScale = kin === points ? scale : handScale(kin);
+
+  const palmWidth = Math.max(dist(indexMcp, pinkyMcp), kinScale * 0.55);
+  const imgPalmWidth = Math.max(dist(points[5]!, points[17]!), scale * 0.55);
   const palmCenter: Point3 = {
     x: (wrist.x + indexMcp.x + middleMcp.x + ringMcp.x + pinkyMcp.x) / 5,
     y: (wrist.y + indexMcp.y + middleMcp.y + ringMcp.y + pinkyMcp.y) / 5,
@@ -202,7 +232,7 @@ export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined
   const fingers = {} as Record<FingerName, FingerState>;
   for (const name of FINGER_ORDER) {
     const [j0, j1, j2, tipIdx] = FINGER_CHAINS[name];
-    const p0 = points[j0]!, p1 = points[j1]!, p2 = points[j2]!, tip = points[tipIdx]!;
+    const p0 = kin[j0]!, p1 = kin[j1]!, p2 = kin[j2]!, tip = kin[tipIdx]!;
     let mcp: number, pip: number, dip: number, curl: number;
     if (name === "thumb") {
       mcp = bendDeg(p0, p1, p2);
@@ -239,14 +269,15 @@ export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined
 
   // Spread & crossing features (invariant to mirroring via radial axis indexMcp - pinkyMcp)
   const radial = norm(sub(indexMcp, pinkyMcp));
-  const idxMidVec = sub(points[8]!, points[12]!);
+  const idxMidVec = sub(kin[8]!, kin[12]!);
   const indexCrossMiddle = dot(idxMidVec, radial) / palmWidth;
+  const indexDipCrossMiddle = dot(sub(kin[7]!, kin[11]!), radial) / palmWidth;
 
   const spreads = {
-    thumbIndex: dist(points[4]!, points[8]!) / palmWidth,
-    indexMiddle: dist(points[8]!, points[12]!) / palmWidth,
-    middleRing: dist(points[12]!, points[16]!) / palmWidth,
-    ringPinky: dist(points[16]!, points[20]!) / palmWidth,
+    thumbIndex: dist(kin[4]!, kin[8]!) / palmWidth,
+    indexMiddle: dist(kin[8]!, kin[12]!) / palmWidth,
+    middleRing: dist(kin[12]!, kin[16]!) / palmWidth,
+    ringPinky: dist(kin[16]!, kin[20]!) / palmWidth,
     indexCrossMiddle,
   };
 
@@ -255,7 +286,7 @@ export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined
   let nearestJoint = 6;
   let nearestDist = Infinity;
   for (const idx of contactCandidates) {
-    const d = dist(thumbTip, points[idx]!) / palmWidth;
+    const d = dist(thumbTip, kin[idx]!) / palmWidth;
     if (d < nearestDist) {
       nearestDist = d;
       nearestJoint = idx;
@@ -273,15 +304,17 @@ export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined
       const closedFingers = fingers.index.curl > 0.65 && fingers.middle.curl > 0.65;
       zone = closedFingers ? "over-fist" : "across-palm";
     }
-  } else if (dist(thumbTip, points[6]!) / palmWidth < 0.62) {
+  } else if (dist(thumbTip, kin[6]!) / palmWidth < 0.62) {
     zone = "side";
   }
 
-  // Hand orientation (palm normal + pointing direction)
-  const vIndex = sub(indexMcp, wrist);
-  const vPinky = sub(pinkyMcp, wrist);
+  // Hand orientation (computed in image space so camera-frame directions stay consistent)
+  const vIndex = sub(points[5]!, points[0]!);
+  const vPinky = sub(points[17]!, points[0]!);
   const rawNormal = norm(cross(vIndex, vPinky));
-  const pointing = norm(sub(middleMcp, wrist));
+  const kinNormal = kin === points ? rawNormal : norm(cross(sub(indexMcp, wrist), sub(pinkyMcp, wrist)));
+  const pointing = norm(sub(points[9]!, points[0]!));
+  const kinPointing = kin === points ? pointing : norm(sub(middleMcp, wrist));
   // Active pointing direction combines palm axis with extended fingers (critical for G, H, P, Q, M, N)
   let fx = pointing.x * 0.4, fy = pointing.y * 0.4, fz = pointing.z * 0.4;
   for (const name of ["index", "middle", "ring", "pinky"] as const) {
@@ -304,26 +337,43 @@ export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined
     pointingDir: classifyDirection(activePointing, false),
   };
 
-  // 36-D rotation/mirror-tolerant biomechanical feature vector (scaled ~0..100 for comparability)
+  const thumbRadial = dot(sub(thumbTip, middleMcp), radial) / palmWidth;
+  const thumbAxial = dot(sub(thumbTip, palmCenter), kinPointing) / palmWidth;
+  const thumbAnterior = dot(sub(thumbTip, palmCenter), kinNormal) / palmWidth;
+  const meanArch =
+    (fingers.index.tipToPalm + fingers.middle.tipToPalm + fingers.ring.tipToPalm + fingers.pinky.tipToPalm) / 4;
+  const thumbLateralBalance = (dist(thumbTip, indexMcp) - dist(thumbTip, pinkyMcp)) / palmWidth;
+
+  // 44-D biomechanical vector: indices [0..34] match postures.json; [35..43] add full orientation & fine geometry.
   const bioVector = [
-    // 5 finger curls + 5 MCP angles + 5 PIP angles (15)
+    // [0..14] 5 finger curls + 5 MCP angles + 5 PIP angles
     ...FINGER_ORDER.map((n) => Math.round(fingers[n].curl * 100)),
     ...FINGER_ORDER.map((n) => Math.round((fingers[n].angles.mcp / 120) * 100)),
     ...FINGER_ORDER.map((n) => Math.round((fingers[n].angles.pip / 140) * 100)),
-    // 5 normalized tip-to-base reaches (5)
+    // [15..19] 5 normalized tip-to-base reaches
     ...FINGER_ORDER.map((n) => Math.round(clamp(fingers[n].tipToBase, 0, 2.5) * 45)),
-    // 4 fingertip-to-thumb distances + 4 PIP-to-thumb distances (8)
-    ...[8, 12, 16, 20].map((idx) => Math.round(clamp(dist(thumbTip, points[idx]!) / palmWidth, 0, 2.5) * 55)),
-    ...[6, 10, 14, 18].map((idx) => Math.round(clamp(dist(thumbTip, points[idx]!) / palmWidth, 0, 2.5) * 45)),
-    // Adjacent spreads & signed index-middle crossing (5)
+    // [20..27] 4 fingertip-to-thumb distances + 4 PIP-to-thumb distances
+    ...[8, 12, 16, 20].map((idx) => Math.round(clamp(dist(thumbTip, kin[idx]!) / palmWidth, 0, 2.5) * 55)),
+    ...[6, 10, 14, 18].map((idx) => Math.round(clamp(dist(thumbTip, kin[idx]!) / palmWidth, 0, 2.5) * 45)),
+    // [28..31] Adjacent spreads & signed index-middle crossing
     Math.round(clamp(spreads.indexMiddle, 0, 2) * 65),
     Math.round(clamp(spreads.middleRing, 0, 2) * 55),
     Math.round(clamp(spreads.ringPinky, 0, 2) * 55),
     Math.round(clamp(spreads.indexCrossMiddle, -1.5, 1.5) * 60),
-    // Orientation vertical & depth cues (mirror-invariant: y & z components!) (3)
+    // [32..34] Mirror-invariant vertical & depth cues
     Math.round(activePointing.y * 85),
     Math.round(pointing.y * 70),
     Math.round(Math.abs(rawNormal.z) * 50),
+    // [35..43] Extended orientation, fist thumb-zone, crossing & arch discriminators
+    Math.round(activePointing.x * 85),
+    Math.round(rawNormal.z * 55),
+    Math.round(clamp(thumbRadial, -1.5, 1.5) * 60),
+    Math.round(clamp(thumbAxial, -1.5, 1.5) * 60),
+    Math.round(clamp(thumbAnterior, -1.5, 1.5) * 60),
+    Math.round(clamp(indexDipCrossMiddle, -1.5, 1.5) * 60),
+    Math.round((fingers.index.angles.dip / 140) * 100),
+    Math.round(clamp(meanArch, 0, 2.5) * 45),
+    Math.round(clamp(thumbLateralBalance, -1.5, 1.5) * 55),
   ];
 
   return {
@@ -337,7 +387,91 @@ export function analyzeHand(points: readonly Point3[]): HandAnalysis | undefined
     },
     orientation,
     scale,
-    palmWidth,
+    palmWidth: imgPalmWidth,
     bioVector,
+  };
+}
+
+function oneEuroAlpha(dtSec: number, cutoffHz: number): number {
+  const tau = 1 / (2 * Math.PI * cutoffHz);
+  return 1 / (1 + tau / Math.max(dtSec, 1e-3));
+}
+
+/**
+ * Adaptive One-Euro 3D landmark smoother with isolated single-joint spike damping.
+ * Suppresses MediaPipe jitter during held signs while staying responsive during fast handshape transitions.
+ */
+export function createLandmarkSmoother(minCutoff = 1.5, beta = 2.2, dCutoff = 1.5) {
+  let prev: Point3[] | undefined;
+  let prevVel: Point3[] | undefined;
+  let prevTime = -Infinity;
+
+  return {
+    reset() {
+      prev = undefined;
+      prevVel = undefined;
+      prevTime = -Infinity;
+    },
+    smooth(points: readonly Point3[] | undefined, timeMs: number): Point3[] | undefined {
+      if (!validPoints(points)) {
+        if (timeMs - prevTime > 220) {
+          prev = undefined;
+          prevVel = undefined;
+        }
+        return undefined;
+      }
+      if (!prev || !prevVel || timeMs <= prevTime || timeMs - prevTime > 260) {
+        prev = points.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+        prevVel = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
+        prevTime = timeMs;
+        return prev.map((p) => ({ ...p }));
+      }
+
+      const dtSec = Math.max(0.008, (timeMs - prevTime) / 1000);
+      prevTime = timeMs;
+      const palm = Math.max(0.03, dist(prev[0]!, prev[9]!));
+      const wristJump = dist(points[0]!, prev[0]!);
+      // Detect real multi-finger posture transitions vs isolated random joint spikes.
+      let bigTipJumps = 0;
+      for (const tip of [4, 8, 12, 16, 20]) {
+        if (dist(points[tip]!, prev[tip]!) > palm * 0.42) bigTipJumps++;
+      }
+      const clampIsolated = wristJump < palm * 0.3 && bigTipJumps <= 2;
+      const aDeriv = oneEuroAlpha(dtSec, dCutoff);
+      const out: Point3[] = new Array(21);
+
+      for (let i = 0; i < 21; i++) {
+        const cur = points[i]!;
+        const p = prev[i]!;
+        const v = prevVel[i]!;
+        let tx = cur.x, ty = cur.y, tz = cur.z;
+        if (i > 0 && clampIsolated) {
+          const jump = dist(cur, p);
+          if (jump > palm * 0.38) {
+            const blend = (palm * 0.38) / jump;
+            tx = p.x + (cur.x - p.x) * blend;
+            ty = p.y + (cur.y - p.y) * blend;
+            tz = p.z + (cur.z - p.z) * blend;
+          }
+        }
+        const dx = (tx - p.x) / dtSec;
+        const dy = (ty - p.y) / dtSec;
+        const dz = (tz - p.z) / dtSec;
+        const vx = v.x + aDeriv * (dx - v.x);
+        const vy = v.y + aDeriv * (dy - v.y);
+        const vz = v.z + aDeriv * (dz - v.z);
+        prevVel[i] = { x: vx, y: vy, z: vz };
+
+        const speedNorm = Math.hypot(vx, vy, vz * 0.5) / palm;
+        const cutoff = minCutoff + beta * speedNorm;
+        const alpha = oneEuroAlpha(dtSec, cutoff);
+        const nx = p.x + alpha * (tx - p.x);
+        const ny = p.y + alpha * (ty - p.y);
+        const nz = p.z + alpha * (tz - p.z);
+        prev[i] = { x: nx, y: ny, z: nz };
+        out[i] = { x: nx, y: ny, z: nz };
+      }
+      return out;
+    },
   };
 }

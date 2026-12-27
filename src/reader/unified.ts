@@ -5,15 +5,15 @@ import type { Skeleton } from "../core/rig";
 import type { LanguageId } from "../languages";
 import { analyzeHand, type Point3 } from "./features";
 import {
-  analyzeAndRecognize,
   createMotionTracker,
   createSmoothSpeller,
+  createTemporalRecognizer,
   supportedSymbols,
   type RecognitionResult,
   type RecognizeMode,
 } from "./recognize";
 import { validHand } from "./sequence";
-import { supportedWords, wordReader } from "./words";
+import { createWordReader, supportedWords } from "./words";
 
 export type ReaderScope = "all" | "words" | "letters" | "numbers";
 
@@ -49,18 +49,18 @@ export function scopeSymbols(language: LanguageId, scope: ReaderScope): { symbol
  * in a single real-time pipeline with zero cross-channel interference.
  */
 export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope: ReaderScope = "all") {
-  let words = scope === "all" || scope === "words" ? wordReader(bind, language) : undefined;
+  let words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
   const speller = createSmoothSpeller(350, language);
-  const motion = createMotionTracker(language);
+  const staticMode: RecognizeMode | undefined =
+    scope === "words" ? undefined : scope === "all" ? "unified" : scope;
+  const motion = createMotionTracker(language, staticMode === "numbers" ? "numbers" : "letters");
+  const temporal = staticMode ? createTemporalRecognizer(language, staticMode) : undefined;
 
   let usedTwoHands = false;
   let committedStaticInSegment = false;
   let suppressStaticUntil = 0;
   let lastHandTime = -Infinity;
   let lastWord = "";
-
-  const staticMode: RecognizeMode | undefined =
-    scope === "words" ? undefined : scope === "all" ? "unified" : scope;
 
   const clearSegment = () => {
     usedTwoHands = false;
@@ -72,14 +72,15 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
     reset() {
       speller.reset();
       motion.reset();
-      words = scope === "all" || scope === "words" ? wordReader(bind, language) : undefined;
+      temporal?.reset();
+      words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
       suppressStaticUntil = 0;
       lastHandTime = -Infinity;
       clearSegment();
     },
     flush(time = Infinity): CommitEvent | undefined {
       if (!words) return undefined;
-      const word = words([], time);
+      const { word } = words([], time);
       const accept = Boolean(word && (scope === "words" || usedTwoHands || !committedStaticInSegment));
       clearSegment();
       return accept ? { text: word, kind: "word" } : undefined;
@@ -90,6 +91,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
       reportedLeft: boolean,
       time: number,
       body?: BodyLandmarks,
+      worldPoints?: readonly Point3[],
     ): UnifiedStep {
       const hasPrimary = validHand(points);
       const hasOther = validHand(other);
@@ -111,9 +113,12 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
         // Two-handed signs never produce single-hand fingerspelled letters.
         speller.reset();
         motion.reset();
+        temporal?.reset();
       }
 
-      const wordHit = words ? words(hasPrimary ? points : [], time, hasOther ? other : [], body) : "";
+      const wordMatch = words
+        ? words(hasPrimary ? points : [], time, hasOther ? other : [], body)
+        : { word: "", source: "" as const };
 
       // 1. Hand left the frame: keep segment flags intact until wordReader's 480ms flush window fires.
       if (!hasPrimary) {
@@ -125,23 +130,24 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
           usedLeft: reportedLeft,
         };
         if (scope !== "words") motion.push([], undefined, time);
+        temporal?.step(undefined, reportedLeft, time);
 
         const flushElapsed = Number.isFinite(lastHandTime) && (time < lastHandTime || time - lastHandTime > 480);
-        if (wordHit) {
+        if (wordMatch.word) {
           const accept = scope === "words" || usedTwoHands || !committedStaticInSegment;
           clearSegment();
           if (accept) {
             speller.reset();
             return {
-              commit: { text: wordHit, kind: "word" },
-              displayLabel: wordHit,
+              commit: { text: wordMatch.word, kind: "word" },
+              displayLabel: wordMatch.word,
               confidence: 95,
               progress: 1,
-              recognition: { ...emptyRec, label: wordHit, confidence: 95 },
+              recognition: { ...emptyRec, label: wordMatch.word, confidence: 95 },
               trail: [],
               twoHanded: false,
               hasHand: false,
-              wordDetected: wordHit,
+              wordDetected: wordMatch.word,
             };
           }
         } else if (flushElapsed) {
@@ -179,11 +185,18 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
 
       lastHandTime = time;
 
-      // 2. Real-time mid-gesture word match (motionReader): wins immediately over static letters.
+      // 2. Direct motion matches win immediately; pause-segmented recorded words obey the fingerspelling guard.
+      const wordHit =
+        wordMatch.word &&
+        (wordMatch.source === "motion" || scope === "words" || usedTwoHands || !committedStaticInSegment)
+          ? wordMatch.word
+          : "";
       if (wordHit) {
-        const analysis = analyzeHand(points);
+        const analysis = analyzeHand(points, worldPoints);
         speller.reset();
         motion.reset();
+        temporal?.reset();
+        usedTwoHands = twoHanded;
         committedStaticInSegment = false;
         suppressStaticUntil = time + 650;
         lastWord = wordHit;
@@ -210,7 +223,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
 
       // 3. Pure words mode or active two-hand sign: analyze hand for debugger without firing 1-hand speller.
       if (!staticMode || usedTwoHands) {
-        const analysis = analyzeHand(points);
+        const analysis = analyzeHand(points, worldPoints);
         return {
           displayLabel: lastWord,
           confidence: lastWord ? 95 : 0,
@@ -230,12 +243,9 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
         };
       }
 
-      // 4. Unified / Letters / Numbers static + dynamic letter recognition.
-      const rec = analyzeAndRecognize(points, reportedLeft, language, staticMode);
-      const mot =
-        staticMode === "letters" || staticMode === "unified"
-          ? motion.push(points, rec.analysis, time)
-          : { letter: "", trail: [], moving: false };
+      // 4. Unified / Letters / Numbers static (One-Euro + temporal pooling) + dynamic motion recognition.
+      const rec = temporal!.step(points, reportedLeft, time, worldPoints);
+      const mot = motion.push(temporal!.lastSmoothed() ?? points, rec.analysis, time);
 
       if (mot.letter) {
         rec.motion = mot.letter;
@@ -247,6 +257,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
       if (scope === "all" && bodySpace?.onHead) {
         speller.reset();
         motion.reset();
+        temporal?.reset();
         return {
           displayLabel: lastWord,
           confidence: lastWord ? 95 : 0,

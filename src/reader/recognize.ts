@@ -1,5 +1,12 @@
 import type { LanguageId } from "../languages";
-import { analyzeHand, describePose, type HandAnalysis, type Point3 } from "./features";
+import {
+  analyzeHand,
+  createLandmarkSmoother,
+  describePose,
+  flipBioChirality,
+  type HandAnalysis,
+  type Point3,
+} from "./features";
 import postures from "./postures.json";
 import poses from "./poses.json";
 import templates from "./templates.json";
@@ -24,15 +31,20 @@ export type RecognitionResult = {
   motion?: string;
 };
 
-type TemplateEntry = {
+export type TemplateEntry = {
   pose: number[];
   bio: number[];
   landmarks: number[][];
   motion?: boolean;
 };
 
-// Numbers whose handshape and orientation are geometrically disjoint from all alphabet letters
-// (measured min distance >= 20 against every letter template), so merging them causes zero letter regressions.
+export type StaticSourceOverrides = {
+  humanPoses?: Record<string, readonly number[][]>;
+  capturedPostures?: Record<string, { pose: number[]; bio: number[] }>;
+};
+
+// Numbers whose handshape and orientation are geometrically disjoint from all alphabet letters,
+// so merging them into unified mode causes zero letter regressions.
 export const DISJOINT_NUMBERS: Record<LanguageId, readonly string[]> = {
   lsm: ["1", "5", "6", "8"],
   asl: ["3", "5", "7", "8"],
@@ -41,11 +53,15 @@ export const DISJOINT_NUMBERS: Record<LanguageId, readonly string[]> = {
 const UNIFIED_BANKS: Record<LanguageId, Record<string, TemplateEntry>> = {
   lsm: {
     ...templates.lsm.letters,
-    ...Object.fromEntries(DISJOINT_NUMBERS.lsm.map((n) => [n, (templates.lsm.numbers as Record<string, TemplateEntry>)[n]!])),
+    ...Object.fromEntries(
+      DISJOINT_NUMBERS.lsm.map((n) => [n, (templates.lsm.numbers as Record<string, TemplateEntry>)[n]!]),
+    ),
   },
   asl: {
     ...templates.asl.letters,
-    ...Object.fromEntries(DISJOINT_NUMBERS.asl.map((n) => [n, (templates.asl.numbers as Record<string, TemplateEntry>)[n]!])),
+    ...Object.fromEntries(
+      DISJOINT_NUMBERS.asl.map((n) => [n, (templates.asl.numbers as Record<string, TemplateEntry>)[n]!]),
+    ),
   },
 };
 
@@ -55,30 +71,41 @@ const templateBank = (language: LanguageId, mode: RecognizeMode): Record<string,
     : (templates[language] as Record<"letters" | "numbers", Record<string, TemplateEntry>>)[mode];
 
 const DEPTH_WEIGHT = 0.35;
+const XY_POSE_WEIGHT = 1.0;
 
-// Per-feature weights for the 35-element biomechanical vector in features.ts:
-// [0..4] curls, [5..9] MCP angles, [10..14] PIP angles, [15..19] tip-to-base,
-// [20..23] thumb-to-tip, [24..27] thumb-to-PIP, [28..31] spreads & crossing, [32..34] orientation y/z
+// 37-element weights for describePose: down-weight noisy depth (z), keep orientation (x,y),
+// and gently emphasize 3D-rotation-invariant finger extension and inter-finger spreads.
+const POSE_WEIGHTS = [
+  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.15, 0.95, 0.95, 0,
+  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.25, 0.95, 0.95, 1.05,
+  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.25, 0.95, 0.95, 1.05,
+  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.15, 0.95, 0.95, 1.0,
+  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.15, 0.95, 0.95, 1.0,
+  1.7, 1.5,
+];
+const POSE_WEIGHT_SUM = POSE_WEIGHTS.reduce((a, b) => a + b, 0);
+
+// Per-feature weights for the 44-element biomechanical vector in features.ts.
 const BIO_WEIGHTS = [
   1.6, 1.8, 1.8, 1.7, 1.7,
   0.7, 0.8, 0.8, 0.7, 0.7,
   0.7, 0.8, 0.8, 0.7, 0.7,
   0.9, 1.0, 1.0, 0.9, 0.9,
-  1.5, 1.5, 1.4, 1.4,
-  1.3, 1.3, 1.2, 1.2,
-  1.5, 1.3, 1.3, 1.6,
-  1.5, 1.3, 0.9,
+  1.6, 1.6, 1.5, 1.5,
+  1.4, 1.4, 1.2, 1.2,
+  1.8, 1.4, 1.3, 3.0,
+  1.6, 1.3, 0.7,
+  1.7, 1.0, 2.6, 2.2, 2.0, 2.6, 1.4, 1.4, 1.8,
 ];
-const BIO_WEIGHT_SUM = BIO_WEIGHTS.reduce((a, b) => a + b, 0);
 
-// Motion-only letters that share their starting static handshape with another letter
-// (I -> J, 1/D -> Z, N -> Ñ, P -> LSM K) are emitted by MotionTracker rather than static matching.
 const MOTION_ONLY: Record<LanguageId, Set<string>> = {
   lsm: new Set(["J", "K", "Ñ", "Z"]),
   asl: new Set(["J", "Z"]),
 };
 
-// Only the first three entries per fingertip rotate. All other features are distances.
+type TiltedView = { vector: number[]; penalty: number };
+
+// Only the first three entries per fingertip rotate. All other features are 3D-rotation-invariant distances.
 function tilt(input: number[], axis: 0 | 1, radians: number) {
   const tilted = input.slice();
   const c = Math.cos(radians), s = Math.sin(radians);
@@ -91,54 +118,137 @@ function tilt(input: number[], axis: 0 | 1, radians: number) {
   return tilted;
 }
 
-// Bounded least-squares alignment. Penalize rotation so orientation still separates K/P and G/Q.
-function alignedError(input: number[], model: number[]) {
-  let dot = 6500;
+// Weighted bounded least-squares roll + mild uniform scale alignment.
+// Absorbs signer bone-length and MediaPipe Z-scale differences while keeping 90°-rolled hands rejected.
+function alignedError(input: number[], model: number[], maxRoll = 0.46) {
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < input.length; i++) {
+    const w = POSE_WEIGHTS[i]!;
+    num += w * input[i]! * model[i]!;
+    den += w * input[i]! * input[i]!;
+  }
+  const s = den > 1 ? Math.max(0.85, Math.min(1.2, num / den)) : 1;
+
+  let dot = 6000 * XY_POSE_WEIGHT;
   let cross = 0;
   let sum = 0;
   for (let i = 0; i < 35; i += 7) {
-    dot += input[i]! * model[i]! + input[i + 1]! * model[i + 1]!;
-    cross += input[i]! * model[i + 1]! - input[i + 1]! * model[i]!;
+    const x = input[i]! * s;
+    const y = input[i + 1]! * s;
+    dot += XY_POSE_WEIGHT * (x * model[i]! + y * model[i + 1]!);
+    cross += XY_POSE_WEIGHT * (x * model[i + 1]! - y * model[i]!);
   }
-  for (let i = 0; i < input.length; i++) sum += (input[i]! - model[i]!) ** 2;
-  const roll = Math.min(0.48, Math.atan2(Math.abs(cross), dot));
+  for (let i = 0; i < input.length; i++) {
+    const d = input[i]! * s - model[i]!;
+    sum += POSE_WEIGHTS[i]! * d * d;
+  }
+  let maxExt = 0;
+  for (const idx of [10, 17, 24, 31]) {
+    const diff = Math.abs(input[idx]! * s - model[idx]!);
+    if (diff > maxExt) maxExt = diff;
+  }
+  if (maxExt > 26) {
+    const excess = maxExt - 26;
+    sum += excess * excess * 14;
+  }
+  const roll = Math.min(maxRoll, Math.atan2(Math.abs(cross), Math.max(1, dot)));
   return sum + 2 * (dot * (1 - Math.cos(roll)) - Math.abs(cross) * Math.sin(roll));
 }
 
-function bioDistance(a: number[], b: number[]): number {
+function bioDistance(a: readonly number[], b: readonly number[]): number {
   let sum = 0;
+  let wSum = 0;
   const len = Math.min(a.length, b.length, BIO_WEIGHTS.length);
   for (let i = 0; i < len; i++) {
     const d = a[i]! - b[i]!;
-    sum += BIO_WEIGHTS[i]! * d * d;
+    const w = BIO_WEIGHTS[i]!;
+    sum += w * d * d;
+    wSum += w;
   }
-  return Math.sqrt(sum / BIO_WEIGHT_SUM);
+  // Penalize clear structural finger-state contradictions (e.g. one finger fully extended vs curled)
+  // that RMS across 44 dimensions otherwise dilutes, sharpening single-finger pairs and open-set rejection.
+  if (len >= 5) {
+    let maxFingerDiff = 0;
+    for (let i = 1; i <= 4; i++) {
+      const diff = Math.abs(a[i]! - b[i]!);
+      if (diff > maxFingerDiff) maxFingerDiff = diff;
+    }
+    if (maxFingerDiff > 46) {
+      const excess = maxFingerDiff - 46;
+      sum += excess * excess * 18;
+    }
+    const thumbDiff = Math.abs(a[0]! - b[0]!);
+    if (thumbDiff > 54) {
+      const excess = thumbDiff - 54;
+      sum += excess * excess * 16;
+    }
+  }
+  // Penalize large palm-axis inversions (e.g. quarter-turned compact O/A) where fingertip XY error stays small.
+  if (len >= 34) {
+    const palmYDiff = Math.abs(a[33]! - b[33]!);
+    if (palmYDiff > 44) {
+      const excess = palmYDiff - 44;
+      sum += excess * excess * 14;
+    }
+  }
+  return wSum > 0 ? Math.sqrt(sum / wSum) : Infinity;
 }
 
-function makeViews(input: number[]) {
+function makeViews(input: number[]): TiltedView[] {
+  const yNeg = tilt(input, 0, -0.30);
+  const yPos = tilt(input, 0, 0.30);
   return [
-    tilt(input, 0, -0.24),
-    tilt(input, 0, 0.24),
-    tilt(input, 1, -0.24),
-    tilt(input, 1, 0.24),
+    { vector: tilt(input, 0, -0.26), penalty: 200 },
+    { vector: tilt(input, 0, 0.26), penalty: 200 },
+    { vector: tilt(input, 1, -0.26), penalty: 200 },
+    { vector: tilt(input, 1, 0.26), penalty: 200 },
+    { vector: tilt(input, 0, -0.52), penalty: 580 },
+    { vector: tilt(input, 0, 0.52), penalty: 580 },
+    { vector: tilt(input, 0, -0.74), penalty: 920 },
+    { vector: tilt(input, 0, 0.74), penalty: 920 },
+    { vector: tilt(input, 1, -0.52), penalty: 580 },
+    { vector: tilt(input, 1, 0.52), penalty: 580 },
+    { vector: tilt(yNeg, 1, -0.30), penalty: 440 },
+    { vector: tilt(yNeg, 1, 0.30), penalty: 440 },
+    { vector: tilt(yPos, 1, -0.30), penalty: 440 },
+    { vector: tilt(yPos, 1, 0.30), penalty: 440 },
   ];
 }
 
-function minPoseDistance(input: number[], views: number[][], models: readonly number[][]): number {
+function minPoseDistance(
+  input: number[],
+  views: readonly TiltedView[],
+  models: readonly (readonly number[])[],
+  maxRoll = 0.46,
+): number {
   let error = Infinity;
   for (let m = 0; m < models.length; m++) {
-    const model = models[m]!;
-    error = Math.min(error, alignedError(input, model));
+    const model = models[m]! as number[];
+    error = Math.min(error, alignedError(input, model, maxRoll));
     for (let v = 0; v < views.length; v++) {
-      error = Math.min(error, alignedError(views[v]!, model) + 280);
+      const view = views[v]!;
+      error = Math.min(error, alignedError(view.vector, model, maxRoll) + view.penalty);
     }
   }
-  return Math.sqrt(error / input.length);
+  return Math.sqrt(Math.max(0, error) / POSE_WEIGHT_SUM);
+}
+
+function meanPoseDistance(
+  input: number[],
+  views: readonly TiltedView[],
+  models: readonly (readonly number[])[],
+  maxRoll = 0.46,
+): number {
+  let sum = 0;
+  for (let m = 0; m < models.length; m++) {
+    sum += minPoseDistance(input, views, [models[m]!], maxRoll);
+  }
+  return sum / models.length;
 }
 
 function distanceToConfidence(distance: number): number {
-  // Smooth mapping: dist 0 -> 100%, dist 12 -> 86%, dist 20 -> 62%, dist 30 -> 26%, dist 42+ -> 0%
-  return Math.round(Math.max(0, Math.min(100, 100 * Math.exp(-Math.pow(distance / 26, 2.1)))));
+  return Math.round(Math.max(0, Math.min(100, 100 * Math.exp(-Math.pow(distance / 25, 2.15)))));
 }
 
 export function supportedSymbols(language: LanguageId, mode: RecognizeMode = "letters"): string[] {
@@ -151,65 +261,113 @@ export function getTemplateLandmarks(language: LanguageId, mode: RecognizeMode, 
   return entry.landmarks.map((p) => ({ x: p[0]!, y: p[1]!, z: p[2]! }));
 }
 
+function acceptStaticCandidate(best: CandidateScore | undefined, next: CandidateScore | undefined, hasBio: boolean): string {
+  if (!best) return "";
+  const d = best.distance;
+  const n = next ? next.distance : Infinity;
+  const ratio = n > 1e-6 ? d / n : 0;
+
+  if (d >= 29) return "";
+  if (hasBio) {
+    if (best.bioDistance > 27) return "";
+    const strongPose = best.poseDistance < 15.5;
+    const strongBio = best.bioDistance < 17;
+    if (!strongPose && !strongBio && best.poseDistance > 24 && best.bioDistance > 22 && ratio > 0.78) return "";
+    if (!strongPose && !strongBio && (best.poseDistance > 35 || best.bioDistance > 33)) return "";
+  } else if (best.poseDistance > 29 && ratio > 0.74) {
+    return "";
+  }
+
+  let marginOk = false;
+  if (d < 12) marginOk = ratio < 0.95 || d < n - 0.45;
+  else if (d < 19) marginOk = ratio < 0.92 || d < n - 1.2;
+  else if (d < 24.5) marginOk = ratio < 0.86;
+  else if (d < 27 && hasBio) marginOk = ratio < 0.78;
+  else marginOk = ratio < 0.74;
+
+  return marginOk ? best.label : "";
+}
+
 /**
- * Full hybrid sign recognizer returning top-5 ranked candidates, confidence scores, and per-finger analysis.
- * Evaluates both hand chiralities so mirrored webcams and swapped handedness never break recognition.
+ * Scores pre-extracted geometric pose & biomechanical vectors against the language/mode banks.
+ * Enables leak-free cross-validation on held-out human vectors alongside live recognition.
  */
-export function analyzeAndRecognize(
-  points: readonly Point3[],
+export function scoreStaticFeatures(
+  inputRight: number[],
+  inputLeft: number[],
+  bioRight: readonly number[] | undefined,
   left: boolean,
   language: LanguageId,
   mode: RecognizeMode = "letters",
-): RecognitionResult {
-  const analysis = analyzeHand(points);
-  if (!analysis) {
-    return { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: left };
-  }
-
-  const inputRight = describePose(points, false);
-  const inputLeft = describePose(points, true);
-  if (!inputRight.every(Number.isFinite) || !inputLeft.every(Number.isFinite)) {
-    return { label: "", confidence: 0, candidates: [], analysis, usedLeft: left };
-  }
-
+  overrides?: StaticSourceOverrides,
+): { label: string; confidence: number; candidates: CandidateScore[]; usedLeft: boolean } {
   const viewsRight = makeViews(inputRight);
   const viewsLeft = makeViews(inputLeft);
+  const bioLeft = bioRight ? flipBioChirality(bioRight) : undefined;
 
   const bank = templateBank(language, mode);
-  const captured: Record<string, Pick<TemplateEntry, "pose" | "bio">> = postures[language];
-  const humanBank: Record<string, number[][]> = mode === "numbers" ? {} : poses[language];
+  const captured: Record<string, { pose: number[]; bio: number[] }> =
+    overrides?.capturedPostures ?? postures[language];
+  const humanBank: Record<string, readonly number[][]> =
+    overrides?.humanPoses ?? (mode === "numbers" ? {} : poses[language]);
   const motionSkip = mode === "numbers" ? undefined : MOTION_ONLY[language];
+  // Numbers are distinguished by finger combinations rather than in-plane roll, so allow wider roll tolerance.
+  const maxRoll = mode === "numbers" ? 1.05 : 0.46;
 
-  // Evaluate both chiralities with only a tiny tie-break preference for MediaPipe's reported handedness.
   const evaluateChirality = (isLeft: boolean) => {
     const input = isLeft ? inputLeft : inputRight;
     const views = isLeft ? viewsLeft : viewsRight;
-    const chiralityPenalty = isLeft === left ? 0 : 1.0;
+    const bioVec = isLeft ? bioLeft : bioRight;
+    const chiralityPenalty = isLeft === left ? 0 : 0.85;
     const scored: CandidateScore[] = [];
 
     for (const [name, tpl] of Object.entries(bank)) {
       if (motionSkip?.has(name)) continue;
-      const rigPose = minPoseDistance(input, views, [tpl.pose]);
+      const rigPose = minPoseDistance(input, views, [tpl.pose], maxRoll);
       const humanModels = humanBank[name];
-      const humanPose = humanModels ? minPoseDistance(input, views, humanModels) : Infinity;
-      const bio = bioDistance(analysis.bioVector, tpl.bio);
+      const hasHuman = Boolean(humanModels && humanModels.length > 0);
+      const rigBio = bioVec ? bioDistance(bioVec, tpl.bio) : Infinity;
 
-      // Blend pose geometry with rotation-invariant biomechanical distance.
-      // Human templates carry slightly higher weight on raw pose since real finger proportions vary from the 3D rig.
-      const rigScore = rigPose * 0.52 + bio * 0.48;
-      const humanScore = Number.isFinite(humanPose) ? humanPose * 0.78 + bio * 0.22 : Infinity;
+      const rigScore = bioVec ? rigPose * 0.48 + rigBio * 0.52 : rigPose;
+      // When bio is present, rigBio anchors against outlier human samples so nearest human match generalizes cleanly.
+      // Without bio (pose-only matching), anchor human consensus to the canonical rig pose.
+      const humanPose = hasHuman
+        ? (bioVec
+            ? minPoseDistance(input, views, humanModels!, maxRoll) * 0.88 + rigPose * 0.12
+            : rigPose * 0.45 + meanPoseDistance(input, views, humanModels!, maxRoll) * 0.55)
+        : Infinity;
+      const humanScore = Number.isFinite(humanPose)
+        ? (bioVec ? humanPose * 0.76 + rigBio * 0.24 : humanPose)
+        : Infinity;
+
       const example = captured[name];
-      const cameraPose = example ? minPoseDistance(input, views, [example.pose]) : Infinity;
-      const cameraScore = example ? cameraPose * 0.6 + bioDistance(analysis.bioVector, example.bio) * 0.4 : Infinity;
-      const distance = Math.min(rigScore, humanScore, cameraScore) + chiralityPenalty;
-      const poseDist = Math.min(rigPose, humanPose, cameraPose);
+      const cameraPose = example ? minPoseDistance(input, views, [example.pose], maxRoll) : Infinity;
+      const cameraBio = example && bioVec ? bioDistance(bioVec, example.bio) : Infinity;
+      const cameraScore = example
+        ? (bioVec ? cameraPose * 0.56 + cameraBio * 0.44 : cameraPose)
+        : Infinity;
+
+      let distance = rigScore;
+      let matchedPose = rigPose;
+      let matchedBio = bioVec ? rigBio : rigPose;
+      if (humanScore < distance) {
+        distance = humanScore;
+        matchedPose = humanPose;
+        matchedBio = bioVec ? rigBio : humanPose;
+      }
+      if (cameraScore < distance) {
+        distance = cameraScore;
+        matchedPose = cameraPose;
+        matchedBio = bioVec ? cameraBio : cameraPose;
+      }
+      distance += chiralityPenalty;
 
       scored.push({
         label: name,
         confidence: distanceToConfidence(distance),
         distance: Number(distance.toFixed(2)),
-        poseDistance: Number(poseDist.toFixed(2)),
-        bioDistance: Number(bio.toFixed(2)),
+        poseDistance: Number(matchedPose.toFixed(2)),
+        bioDistance: Number(matchedBio.toFixed(2)),
       });
     }
     scored.sort((a, b) => a.distance - b.distance);
@@ -225,24 +383,152 @@ export function analyzeAndRecognize(
 
   const best = candidates[0];
   const next = candidates[1];
-  let label = "";
-  if (best) {
-    const marginOk = !next || best.distance < next.distance * 0.92 || (best.distance < 13 && best.distance < next.distance - 0.5);
-    if (best.distance < 27 && marginOk) label = best.label;
-  }
+  const label = acceptStaticCandidate(best, next, Boolean(bioRight));
 
   return {
     label,
     confidence: best ? best.confidence : 0,
     candidates: candidates.slice(0, 5),
-    analysis,
     usedLeft,
   };
+}
+
+/**
+ * Full hybrid sign recognizer returning top-5 ranked candidates, confidence scores, and per-finger analysis.
+ * Evaluates both hand chiralities so mirrored webcams and swapped handedness never break recognition.
+ */
+export function analyzeAndRecognize(
+  points: readonly Point3[],
+  left: boolean,
+  language: LanguageId,
+  mode: RecognizeMode = "letters",
+  worldPoints?: readonly Point3[],
+): RecognitionResult {
+  const analysis = analyzeHand(points, worldPoints);
+  if (!analysis) {
+    return { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: left };
+  }
+
+  const inputRight = describePose(points, false);
+  const inputLeft = describePose(points, true);
+  if (!inputRight.every(Number.isFinite) || !inputLeft.every(Number.isFinite)) {
+    return { label: "", confidence: 0, candidates: [], analysis, usedLeft: left };
+  }
+
+  const scored = scoreStaticFeatures(inputRight, inputLeft, analysis.bioVector, left, language, mode);
+  return { ...scored, analysis };
 }
 
 /** Backward-compatible static sign recognition helper. */
 export function recognize(points: readonly Point3[], left: boolean, language: LanguageId, mode: RecognizeMode = "letters"): string {
   return analyzeAndRecognize(points, left, language, mode).label;
+}
+
+/**
+ * Stateful live webcam static recognizer combining One-Euro landmark smoothing with
+ * multi-frame soft-likelihood evidence pooling across steady holds.
+ */
+export function createTemporalRecognizer(language: LanguageId, mode: RecognizeMode = "letters") {
+  const smoother = createLandmarkSmoother();
+  const evidence = new Map<string, number>();
+  let lastTime = -Infinity;
+  let lastTop = "";
+  let topStreak = 0;
+  let totalWeight = 0;
+  let lastSmoothedPts: Point3[] | undefined;
+
+  return {
+    reset() {
+      smoother.reset();
+      evidence.clear();
+      lastTime = -Infinity;
+      lastTop = "";
+      topStreak = 0;
+      totalWeight = 0;
+      lastSmoothedPts = undefined;
+    },
+    lastSmoothed() {
+      return lastSmoothedPts;
+    },
+    step(
+      points: readonly Point3[] | undefined,
+      left: boolean,
+      timeMs: number,
+      worldPoints?: readonly Point3[],
+    ): RecognitionResult {
+      if (!points || points.length !== 21 || timeMs < lastTime || timeMs - lastTime > 320) {
+        evidence.clear();
+        totalWeight = 0;
+        lastTop = "";
+        topStreak = 0;
+      }
+      const smoothed = smoother.smooth(points, timeMs);
+      lastSmoothedPts = smoothed;
+      if (!smoothed) {
+        lastTime = timeMs;
+        return { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: left };
+      }
+      lastTime = timeMs;
+      const frame = analyzeAndRecognize(smoothed, left, language, mode, worldPoints);
+      const best = frame.candidates[0];
+      if (!best) return frame;
+
+      // Faster decay on a clear sign transition; smoother pooling during steady holds.
+      const switched = Boolean(lastTop && best.label !== lastTop && best.distance < 15);
+      const decay = switched ? 0.35 : 0.65;
+      totalWeight = totalWeight * decay + 1;
+      for (const [k, v] of evidence) {
+        const nextVal = v * decay;
+        if (nextVal < 1e-4) evidence.delete(k);
+        else evidence.set(k, nextVal);
+      }
+
+      // Only accumulate evidence within plausible sign distance to prevent open-set drift.
+      if (best.distance < 25 && best.bioDistance <= 27) {
+        for (const c of frame.candidates) {
+          const like = Math.exp(-Math.pow(c.distance / 11, 2));
+          evidence.set(c.label, (evidence.get(c.label) ?? 0) + like);
+        }
+      }
+
+      const ranked = [...evidence.entries()].sort((a, b) => b[1] - a[1]);
+      const topEntry = ranked[0];
+      const secondEntry = ranked[1];
+      topStreak = best.label === lastTop ? topStreak + 1 : 1;
+      lastTop = best.label;
+
+      if (!topEntry || totalWeight < 1.35) return frame;
+      const topNorm = topEntry[1] / totalWeight;
+      const secondNorm = (secondEntry?.[1] ?? 0) / totalWeight;
+
+      if (topEntry[0] === frame.label) return frame;
+      const candInFrame = frame.candidates.find((c) => c.label === topEntry[0]);
+      const steadyConsensus =
+        candInFrame &&
+        candInFrame.distance < 19 &&
+        candInFrame.bioDistance <= 25 &&
+        topEntry[0] === best.label &&
+        topStreak >= 3 &&
+        topNorm > secondNorm * 1.04;
+      const pooledConsensus =
+        candInFrame &&
+        candInFrame.distance < 26 &&
+        candInFrame.bioDistance <= 26.5 &&
+        topNorm > 0.22 &&
+        topNorm > secondNorm * 1.25 &&
+        !(candInFrame.poseDistance > 25 && candInFrame.bioDistance > 22);
+      if (steadyConsensus || pooledConsensus) {
+        const reordered = [candInFrame!, ...frame.candidates.filter((c) => c.label !== candInFrame!.label)];
+        return {
+          ...frame,
+          label: candInFrame!.label,
+          confidence: Math.max(candInFrame!.confidence, Math.round(Math.min(99, topNorm * 100))),
+          candidates: reordered,
+        };
+      }
+      return frame;
+    },
+  };
 }
 
 type MotionSample = {
@@ -255,18 +541,14 @@ type MotionSample = {
 };
 
 /**
- * Tracks dynamic/motion letters over a 1.1s sliding window:
- * - Z (LSM & ASL): extended index tracing a horizontal Z path
- * - J (LSM & ASL): extended pinky sweeping down and curving inward
- * - Ñ (LSM): downward N handshape oscillating side-to-side
- * - K (LSM): K handshape flicking upward
+ * Tracks dynamic/motion letters (Z, J, Ñ, LSM K) and dynamic number 10 over a 1.15s sliding window.
  */
-export function createMotionTracker(language: LanguageId) {
+export function createMotionTracker(language: LanguageId, mode: RecognizeMode = "letters") {
   const isJShape = (a: HandAnalysis) =>
-    a.fingers.pinky.extension > 0.6 &&
-    a.fingers.index.curl > 0.55 &&
-    a.fingers.middle.curl > 0.55 &&
-    a.fingers.ring.curl > 0.55;
+    a.fingers.pinky.extension > 0.58 &&
+    a.fingers.index.curl > 0.52 &&
+    a.fingers.middle.curl > 0.52 &&
+    a.fingers.ring.curl > 0.52;
 
   let samples: MotionSample[] = [];
   let cooldownUntil = 0;
@@ -291,15 +573,14 @@ export function createMotionTracker(language: LanguageId) {
         palmWidth: analysis.palmWidth,
         analysis,
       });
-      const cutoff = time - 1100;
+      const cutoff = time - 1150;
       while (samples.length > 0 && samples[0]!.time < cutoff) samples.shift();
 
-      const pinkyUp = isJShape(analysis);
-      const activeTrail = samples.map(s => pinkyUp ? s.pinkyTip : s.indexTip);
+      const pinkyUp = mode !== "numbers" && isJShape(analysis);
+      const activeTrail = samples.map((s) => (pinkyUp ? s.pinkyTip : s.indexTip));
 
-      // Ignore the approach to a hold, but give a slow J time to separate from I.
       const pw = Math.max(0.03, analysis.palmWidth);
-      const win = samples.filter(s => time - s.time <= (pinkyUp ? 350 : 180));
+      const win = samples.filter((s) => time - s.time <= (pinkyUp ? 350 : 180));
       let moving = false;
       if (win.length >= 2) {
         const a = win[0]!;
@@ -316,12 +597,59 @@ export function createMotionTracker(language: LanguageId) {
 
       const recent = samples;
 
-      // 1. Z (LSM & ASL): index extended, middle/ring/pinky curled, tracing horizontal zig-zag (>=2 x-direction reversals + downward drop)
+      if (mode === "numbers") {
+        if (language === "asl") {
+          const isA10 = (a: HandAnalysis) =>
+            a.fingers.thumb.extension > 0.45 &&
+            a.fingers.index.curl > 0.65 &&
+            a.fingers.middle.curl > 0.65 &&
+            a.fingers.ring.curl > 0.65 &&
+            a.fingers.pinky.curl > 0.65;
+          if (recent.filter((s) => isA10(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
+            let dir = 0, reversals = 0, lastX = recent[0]!.wrist.x, minX = lastX, maxX = lastX;
+            for (let i = 1; i < recent.length; i++) {
+              const x = recent[i]!.wrist.x;
+              minX = Math.min(minX, x);
+              maxX = Math.max(maxX, x);
+              const dx = x - lastX;
+              if (Math.abs(dx) > pw * 0.14) {
+                const nextDir = dx > 0 ? 1 : -1;
+                if (dir !== 0 && nextDir !== dir) reversals++;
+                dir = nextDir;
+                lastX = x;
+              }
+            }
+            if (reversals >= 2 && maxX - minX > pw * 0.28) {
+              cooldownUntil = time + 700;
+              samples = [];
+              return { letter: "10", trail: activeTrail, moving: true };
+            }
+          }
+        } else {
+          const isSpread = (a: HandAnalysis) =>
+            a.fingers.index.extension > 0.65 &&
+            a.fingers.middle.extension > 0.65 &&
+            a.fingers.ring.extension > 0.65 &&
+            a.fingers.pinky.extension > 0.65;
+          const short = recent.filter((s) => time - s.time <= 650);
+          if (short.length >= 5 && short.filter((s) => isSpread(s.analysis)).length >= short.length - 1) {
+            const z0 = short[0]!.analysis.orientation.palmNormal.z;
+            const z1 = short.at(-1)!.analysis.orientation.palmNormal.z;
+            if (Math.abs(z0) > 0.35 && Math.abs(z1) > 0.35 && z0 * z1 < -0.2) {
+              cooldownUntil = time + 750;
+              samples = [];
+              return { letter: "10", trail: activeTrail, moving: true };
+            }
+          }
+        }
+        return { letter: "", trail: activeTrail, moving };
+      }
+
       const isZShape = (a: HandAnalysis) =>
-        a.fingers.index.extension > 0.6 &&
-        a.fingers.middle.curl > 0.55 &&
-        a.fingers.ring.curl > 0.55 &&
-        a.fingers.pinky.curl > 0.55;
+        a.fingers.index.extension > 0.58 &&
+        a.fingers.middle.curl > 0.52 &&
+        a.fingers.ring.curl > 0.52 &&
+        a.fingers.pinky.curl > 0.52;
       if (recent.filter((s) => isZShape(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
         let dir = 0;
         let reversals = 0;
@@ -334,7 +662,7 @@ export function createMotionTracker(language: LanguageId) {
           minY = Math.min(minY, p.y);
           maxY = Math.max(maxY, p.y);
           const dx = p.x - lastX;
-          if (Math.abs(dx) > pw * 0.16) {
+          if (Math.abs(dx) > pw * 0.15) {
             const nextDir = dx > 0 ? 1 : -1;
             if (dir !== 0 && nextDir !== dir) reversals++;
             dir = nextDir;
@@ -342,14 +670,13 @@ export function createMotionTracker(language: LanguageId) {
           }
         }
         const totalDrop = recent.at(-1)!.indexTip.y - recent[0]!.indexTip.y;
-        if (reversals >= 2 && maxX - minX > pw * 0.55 && maxY - minY > pw * 0.35 && totalDrop > (maxY - minY) * 0.65) {
+        if (reversals >= 2 && maxX - minX > pw * 0.5 && maxY - minY > pw * 0.32 && totalDrop > (maxY - minY) * 0.6) {
           cooldownUntil = time + 700;
           samples = [];
           return { letter: "Z", trail: activeTrail, moving: true };
         }
       }
 
-      // 2. J (LSM & ASL): pinky extended, index/middle/ring curled, sweeping downward then curving sideways/up
       if (recent.filter((s) => isJShape(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
         const first = recent[0]!.pinkyTip;
         const last = recent.at(-1)!.pinkyTip;
@@ -364,7 +691,7 @@ export function createMotionTracker(language: LanguageId) {
         const downSweep = lowestY - first.y;
         const hookUp = lowestY - last.y;
         const sideMove = Math.abs(last.x - first.x);
-        if (downSweep > pw * 0.45 && sideMove > pw * 0.35 && (hookUp > pw * 0.1 || lowestIdx < recent.length - 1)) {
+        if (downSweep > pw * 0.42 && sideMove > pw * 0.32 && (hookUp > pw * 0.08 || lowestIdx < recent.length - 1)) {
           cooldownUntil = time + 700;
           samples = [];
           return { letter: "J", trail: activeTrail, moving: true };
@@ -372,13 +699,12 @@ export function createMotionTracker(language: LanguageId) {
       }
 
       if (language === "lsm") {
-        // 3. Ñ (LSM): downward N shape (index + middle pointing down, ring/pinky curled) oscillating horizontally
         const isNDown = (a: HandAnalysis) =>
-          a.fingers.ring.curl > 0.55 &&
-          a.fingers.pinky.curl > 0.55 &&
-          a.fingers.index.extension > 0.3 &&
-          a.fingers.middle.extension > 0.3 &&
-          a.orientation.pointing.y > 0.35;
+          a.fingers.ring.curl > 0.52 &&
+          a.fingers.pinky.curl > 0.52 &&
+          a.fingers.index.extension > 0.28 &&
+          a.fingers.middle.extension > 0.28 &&
+          a.orientation.pointing.y > 0.32;
         if (recent.filter((s) => isNDown(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
           let dir = 0;
           let reversals = 0;
@@ -389,32 +715,33 @@ export function createMotionTracker(language: LanguageId) {
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             const dx = x - lastX;
-            if (Math.abs(dx) > pw * 0.14) {
+            if (Math.abs(dx) > pw * 0.13) {
               const nextDir = dx > 0 ? 1 : -1;
               if (dir !== 0 && nextDir !== dir) reversals++;
               dir = nextDir;
               lastX = x;
             }
           }
-          if (reversals >= 2 && maxX - minX > pw * 0.3) {
+          if (reversals >= 2 && maxX - minX > pw * 0.28) {
             cooldownUntil = time + 700;
             samples = [];
             return { letter: "Ñ", trail: activeTrail, moving: true };
           }
         }
 
-        // 4. K (LSM): index + middle extended, ring/pinky curled, upward wrist flick
         const isKShape = (a: HandAnalysis) =>
-          a.fingers.index.extension > 0.6 &&
-          a.fingers.middle.extension > 0.5 &&
-          a.fingers.ring.curl > 0.6 &&
-          a.fingers.pinky.curl > 0.6 &&
-          a.orientation.pointing.y < -0.2;
-        const short = recent.filter((s) => time - s.time <= 550);
-        if (short.length >= 4 && short.every((s) => isKShape(s.analysis))) {
+          a.fingers.index.extension > 0.58 &&
+          a.fingers.middle.extension > 0.48 &&
+          a.fingers.ring.curl > 0.58 &&
+          a.fingers.pinky.curl > 0.58 &&
+          a.orientation.pointing.y < -0.18;
+        const short = recent.filter((s) => time - s.time <= 600);
+        if (short.length >= 4 && short.filter((s) => isKShape(s.analysis)).length >= short.length - 1) {
           const rise = short[0]!.wrist.y - short.at(-1)!.wrist.y;
           const dt = short.at(-1)!.time - short[0]!.time;
-          if (rise > pw * 0.48 && dt > 60 && dt < 550) {
+          let pathY = 0;
+          for (let i = 1; i < short.length; i++) pathY += Math.abs(short[i]!.wrist.y - short[i - 1]!.wrist.y);
+          if (rise > pw * 0.46 && dt > 55 && dt < 600 && pathY > 1e-4 && rise >= pathY * 0.65) {
             cooldownUntil = time + 700;
             samples = [];
             return { letter: "K", trail: activeTrail, moving: true };
@@ -448,15 +775,16 @@ const MOTION_RESIDUAL_SHAPES: Record<string, Set<string>> = {
   Z: new Set(["D", "1"]),
   Ñ: new Set(["N", "M"]),
   K: new Set(["P", "U", "V"]),
+  "10": new Set(["5", "A"]),
 };
 
 /**
  * Webcam-tolerant spelling accumulator: defers static commits while a motion gesture is underway,
  * suppresses residual static shapes after a motion letter until release or pose change,
- * tolerates 1-frame jitter, and emits a letter once held steadily for `holdMs` (default 350ms).
+ * tolerates brief single-frame jitter, and emits a letter once held steadily for `holdMs`.
  */
 export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") {
-  const starters = new Set([...MOTION_ONLY[language]].flatMap(key => [...MOTION_RESIDUAL_SHAPES[key]!]));
+  const starters = new Set([...MOTION_ONLY[language]].flatMap((key) => [...MOTION_RESIDUAL_SHAPES[key]!]));
   let held = "";
   let since = 0;
   let written = "";
@@ -503,7 +831,6 @@ export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") 
         written = "";
         missStreak = 0;
         suppressedShapes = undefined;
-        // Brief pause with hand lowered inserts a single space between spelled words
         if (!spaceInserted && lastHandTime >= 0 && time - lastHandTime > 1200) {
           spaceInserted = true;
           return { commit: " ", candidate: "", progress: 0 };
@@ -522,7 +849,6 @@ export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") 
       }
 
       if (!letter) {
-        // Tolerate 1 brief dropout frame without resetting an in-progress hold
         missStreak++;
         if (missStreak > 1) {
           held = "";
@@ -537,7 +863,6 @@ export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") 
         since = time;
         return { commit: "", candidate: "", progress: 0 };
       }
-      // Once the user transitions to a genuinely different static pose, lift residual suppression.
       if (suppressedShapes && letter !== written) suppressedShapes = undefined;
 
       missStreak = 0;
