@@ -198,6 +198,19 @@ test("the middle finger unfolds away from the palm during ESTUFA without shrinki
 test("phrase plans use complete signs, keeping negation and marking tense once", () => {
   const examples = {
     lsm: {
+      "buenos días": "BUENO DÍA",
+      "¿cómo estás?": "TÚ CÓMO ESTAR",
+      "como estas": "TÚ CÓMO ESTAR",
+      "como pizza": "YO COMER PIZZA",
+      "¿me puedes ayudar?": "TÚ PODER AYUDAR YO",
+      "¿puedes ayudarme?": "TÚ PODER AYUDAR YO",
+      "ayúdame por favor": "AYUDAR YO FAVOR",
+      "a mí no me gusta la pizza": "YO NO GUSTAR PIZZA",
+      "mañana iré a la escuela": "YO MAÑANA IR ESCUELA",
+      "mi perrito es grande": "MI PERRO GRANDE",
+      "una gatota": "GATO GRANDE",
+      "dame agua": "DAR YO AGUA",
+      "¿dónde está el baño?": "DÓNDE ESTAR BAÑO",
       "perrito": "PERRO PEQUEÑO",
       "las gatitas": "GATO PEQUEÑO PLURAL",
       "yo corrí ayer": "YO CORRER AYER",
@@ -211,6 +224,14 @@ test("phrase plans use complete signs, keeping negation and marking tense once",
       "tú viste un perro ayer": "TÚ VER PERRO AYER",
     },
     asl: {
+      "Thank you": "THANKS",
+      "I have two dogs": "ME HAVE 2 DOG",
+      "I have 2 dogs": "ME HAVE 2 DOG",
+      "Where is the bathroom?": "WHERE BATHROOM",
+      "Can you help me please?": "CAN YOU HELP ME PLEASE",
+      "I went to school yesterday": "YESTERDAY ME GO SCHOOL",
+      "I am not hungry": "ME NOT HUNGRY",
+      "I need to drink water": "ME NEED DRINK WATER",
       "I ran yesterday": "YESTERDAY ME RUN",
       "I’ll eat pizza tomorrow": "TOMORROW ME EAT PIZZA",
       "I am not going to run tomorrow": "TOMORROW ME NOT RUN",
@@ -230,6 +251,8 @@ test("phrase plans use complete signs, keeping negation and marking tense once",
 
 test("context distinguishes nouns, preserves names, and aligns fingerspelling with the word strip", () => {
   for (const [input, result] of Object.entries({
+    "me llamo Ana": "mi nombre Ana",
+    "un tomate": "un tomate",
     "hoy trabajo": "yo hoy trabajar",
     "mi trabajo": "mi trabajo",
     "necesito ayuda": "yo necesitar ayuda",
@@ -243,6 +266,23 @@ test("context distinguishes nouns, preserves names, and aligns fingerspelling wi
     expect(words.join(" "), input).toBe(result);
     expect(timeline(bind, tokens).at(-1)?.word).toBe(words.length - 1);
   }
+});
+
+test("introductions fingerspell names even when a sign shares the spelling", () => {
+  for (const [language, input, name] of [
+    [languages.lsm, "Me llamo Rosa", "ROSA"],
+    [languages.asl, "My name is Will", "WILL"],
+  ] as const) {
+    const { tokens } = planPhrase(input, language);
+    const signs = tokens.flatMap(t => t.kind === "sign" ? [t.sign.gloss] : []);
+    expect(signs.slice(2)).toEqual([...name]);
+  }
+});
+
+test("a condition never signs the affirmative even though dictionary lookup folds accents", () => {
+  const first = (text: string) => planPhrase(text, languages.lsm).tokens[0];
+  expect(first("sí quiero")).toMatchObject({ kind: "sign", sign: { gloss: "SÍ" } });
+  expect(first("si quiero")).toMatchObject({ kind: "sign", sign: { gloss: "S" } });
 });
 
 test("dictionary buttons still play their own signs, including isolated letters", () => {

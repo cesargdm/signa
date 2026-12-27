@@ -1,4 +1,5 @@
 import nlp from "compromise";
+import type { SignLanguage } from "./types";
 
 type Term = { id: string; normal: string };
 type Predicate = {
@@ -20,8 +21,9 @@ function timeTopic(words: string[]) {
 }
 
 // ASL University, "Time first". Keep time expressions together and preserve modal verbs.
-export function englishClause(text: string, previous: string[]) {
-  const doc = nlp(text.replaceAll("’", "'"));
+export function englishClause(text: string, previous: string[], language: SignLanguage) {
+  const input = text.replaceAll("’", "'").replace(/\bthank you\b/gi, "thanks");
+  const doc = nlp(input);
   doc.contractions().expand();
   const terms = doc.json().flatMap(sentence => sentence.terms);
   const predicates: Predicate[] = doc.verbs().json();
@@ -54,6 +56,24 @@ export function englishClause(text: string, previous: string[]) {
   }
   for (const [i, term] of terms.entries()) {
     const next = terms[i + 1];
+    const before = terms[i - 1]?.normal ?? "";
+    if (term.normal === "thanks") output.set(term.id, "thanks");
+    if (term.normal === "hi") output.set(term.id, "hello");
+    if (term.normal === "bye") output.set(term.id, "goodbye");
+    if (term.normal === "us" && term.text !== "US") output.set(term.id, "we");
+    if (term.normal === "them") output.set(term.id, "they");
+    if (term.normal === "him") output.set(term.id, "he");
+    if (term.normal === "her" && !next?.tags.includes("Noun")) output.set(term.id, "she");
+    if (term.normal === "puppy") output.set(term.id, "small dog");
+    const destination = next?.normal === "the" ? terms[i + 2] : next;
+    if (term.normal === "to" && i && output.get(terms[i - 1]!.id) === "go" &&
+        /^(school|work|bathroom|sleep)$/.test(destination?.normal ?? "")) output.delete(term.id);
+    if (term.normal === "at" && next && /^(school|work)$/.test(next.normal)) output.delete(term.id);
+    const count = Object.hasOwn(language.words, before) && /^\d+$/.test(language.words[before]!.gloss);
+    if ((count || /^\d+$/.test(before)) && term.tags.includes("Plural") && term.normal.endsWith("s")) {
+      const singular = term.normal.slice(0, -1);
+      if (Object.hasOwn(language.words, singular)) output.set(term.id, singular);
+    }
     if (term.normal === "i" && terms.length > 1) output.set(term.id, "me");
     if (terms.length > 1 && /^(the|a|an)$/.test(term.normal) && term.tags.includes("Determiner")) output.delete(term.id);
     if (term.normal === "little" && next?.tags.includes("Noun") && !/^(time|money|water|food|help|pizza)$/.test(next.normal)) output.set(term.id, "small");

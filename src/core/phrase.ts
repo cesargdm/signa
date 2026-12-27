@@ -1,24 +1,45 @@
 import type { SignLanguage } from "./types";
-import { translate } from "./translate";
+import { normalize, translate, type Token } from "./translate";
 import { englishClause } from "./english";
 import { spanishClause } from "./spanish";
 
 const wordsIn = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
 
-// The player indexes words by pauses. Derive the strip and its tokens from
-// one plan, including when one spoken word produces several signs.
+// A name can also be a dictionary word (Rosa, Will). Keep its original spelling.
+function introduction(raw: string[], asl: boolean) {
+  const first = raw.slice(0, 3).join(" ").toLowerCase();
+  if (asl) return first === "my name is" ? ["my", "name", ...raw.slice(3)] : undefined;
+  if (first === "mi nombre es" || first === "yo me llamo") return ["mi", "nombre", ...raw.slice(3)];
+  if (first.startsWith("me llamo ")) return ["mi", "nombre", ...raw.slice(2)];
+}
+
+// The player indexes words by pauses. Build the strip and playback together.
 export function planPhrase(text: string, language: SignLanguage, previous = "") {
-  const input = text.normalize("NFC");
   const words: string[] = [];
-  const boundary = language.id === "asl"
+  const tokens: Token[] = [];
+  const spelling = { ...language, words: {} };
+  const asl = language.id === "asl";
+  const boundary = asl
     ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu
     : /([.!?¿¡;:\n]+|\b(?:y|pero|luego)\b)/iu;
   const context = wordsIn(previous.normalize("NFC").split(boundary).at(-1) ?? "");
-  for (const [i, part] of input.split(boundary).entries()) {
+  for (const [i, part] of text.normalize("NFC").split(boundary).entries()) {
     const raw = wordsIn(part);
     if (!raw.length) continue;
-    const gloss = language.id === "lsm" ? spanishClause(raw, language, i ? [] : context) : englishClause(part, i ? [] : context);
-    words.push(...wordsIn(gloss.length ? gloss.join(" ") : part));
+    const prior = i ? [] : context;
+    const intro = introduction(raw, asl);
+    const gloss = intro ?? (asl ? englishClause(part, prior, language) : spanishClause(raw, language, prior));
+    const planned = wordsIn(gloss.length ? gloss.join(" ") : part);
+    for (const [j, word] of planned.entries()) {
+      if (words.length) tokens.push({ kind: "pause" });
+      // Lookup folds accents, but conditional si is never affirmative SÍ.
+      const ambiguous = !asl && planned.length > 1 && (/^si$/i.test(word) || (j > 0 && /^(que|como)$/i.test(word)));
+      const key = normalize(word);
+      const inherited = !Object.hasOwn(language.words, key) && key in language.words;
+      const spell = (intro && j >= 2) || ambiguous || inherited;
+      words.push(word);
+      tokens.push(...translate(word, spell ? spelling : language));
+    }
   }
-  return { words, tokens: translate(words.join(" "), language) };
+  return { words, tokens };
 }

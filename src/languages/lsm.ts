@@ -116,5 +116,9 @@ Object.assign(lsm.words, {
 // A sign already defined above wins over a later one with the same spelling.
 for (const sign of Object.values(groups).flat()) lsm.words[normalize(sign.gloss)] ??= sign;
 
+lsm.words.ayuda = lsm.words.ayudar!;
+lsm.words.madre = lsm.words.mama!;
+lsm.words.padre = lsm.words.papa!;
+
 const NUMBER_WORDS = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
 NUMBER_WORDS.forEach((word, index) => (lsm.words[word] = lsm.words[String(index + 1)]!));

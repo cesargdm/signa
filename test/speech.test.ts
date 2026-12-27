@@ -174,4 +174,5 @@ test("pausing mid-utterance keeps the subject and time without signing them twic
   mic.result(0, "yo ayer corrí", true);
   mic.result(1, "comeré pizza", true);
   expect(words).toEqual(["yo", "ayer", "correr", "yo", "comer", "futuro", "pizza"]);
+  expect(planPhrase("me gusta la pizza", languages.lsm, "no").words).toEqual(["yo", "gustar", "pizza"]);
 });
