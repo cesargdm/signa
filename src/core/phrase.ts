@@ -1,5 +1,5 @@
 import type { Sign, SignLanguage } from "./types";
-import { normalize, translate, type Token } from "./translate";
+import { normalize, splitWords, translate, type Token } from "./translate";
 import { englishClause } from "./english";
 import { spanishClause } from "./spanish";
 
@@ -21,6 +21,18 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
   }
   const words: string[] = [];
   const tokens: Token[] = [];
+  function append(labels: string[], signs: Token[]) {
+    if (words.length) tokens.push({ kind: "pause" });
+    const offset = words.length;
+    words.push(...labels);
+    for (const token of signs) {
+      if (token.kind === "sign") {
+        token.word = (token.word ?? 0) + offset;
+        token.wordEnd = (token.wordEnd ?? 0) + offset;
+      }
+      tokens.push(token);
+    }
+  }
   const spelling = { ...language, words: {} };
   const asl = language.id === "asl";
   const boundary = asl
@@ -32,19 +44,25 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
     if (!raw.length) continue;
     const prior = i ? [] : context;
     const intro = introduction(raw, asl);
+    // Keep lexicalized expressions and their source spans together across clause boundaries.
+    if (asl && !intro && raw.length > 1 && !/^thank you$/i.test(part.trim())) {
+      const direct = translate(part, language);
+      if (direct.some(t => t.kind === "sign" && t.wordEnd !== t.word)) {
+        append(splitWords(part, language.id), direct);
+        continue;
+      }
+    }
     const gloss = intro ?? (asl ? englishClause(part, prior, language) : spanishClause(raw, language, prior));
     const planned = wordsIn(gloss.length ? gloss.join(" ") : part);
     for (const [j, word] of planned.entries()) {
-      if (words.length) tokens.push({ kind: "pause" });
       // Lookup folds accents, but conditional si is never affirmative SÍ.
       const ambiguous = !asl && planned.length > 1 && (/^si$/i.test(word) || (j > 0 && /^(que|como)$/i.test(word)));
       const key = normalize(word);
       const inherited = !Object.hasOwn(language.words, key) && key in language.words;
       const spell = (intro && j >= 2) || ambiguous || inherited;
-      words.push(word);
       // The raw ASL-LEX alias for thanks points to GRATEFUL. The phrase player has a specific THANKS movement.
       const lookup = asl && key === "thanks" && !spell ? "thankyou" : word;
-      tokens.push(...translate(lookup, spell ? spelling : language));
+      append([word], translate(lookup, spell ? spelling : language));
     }
   }
   return { words, tokens };

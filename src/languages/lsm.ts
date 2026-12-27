@@ -3,9 +3,10 @@
 import { normalize } from "../core/translate";
 import type { Sign, SignLanguage } from "../core/types";
 import { lazyWords } from "./phonology";
+import { lsmSynonymTable } from "./synonyms-lsm";
 import { eagerGroups } from "./words";
-import { cdmxAliases, cdmxSpecs } from "./words/cdmx";
-import { manosSpecs } from "./words/manos";
+import { cdmxAliasTable, cdmxTable } from "./words/cdmx";
+import { manosTable } from "./words/manos";
 import { both, drawn, moving, on, still, trace, word } from "./build";
 import { bend, claw, fist, nails, shape, shapes, straight, thumb } from "./shapes";
 
@@ -121,11 +122,20 @@ const eagerWords: Record<string, Sign> = {
 for (const sign of Object.values(eagerGroups).flat()) eagerWords[normalize(sign.gloss)] ??= sign;
 
 eagerWords.ayuda = eagerWords.ayudar!;
-eagerWords.madre = eagerWords.mama!;
-eagerWords.padre = eagerWords.papa!;
 
 const NUMBER_WORDS = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
 const numberOverrides: Record<string, Sign> = {};
 NUMBER_WORDS.forEach((w, index) => (numberOverrides[w] = eagerWords[String(index + 1)]!));
 
-lsm.words = lazyWords(eagerWords, [manosSpecs, cdmxSpecs], cdmxAliases, numberOverrides);
+// Digit aliases for higher numbers already transcribed from "Manos con voz" pp. 172-184.
+const EXTRA_NUMBER_DIGITS: Record<string, string> = {
+  "11": "once", "12": "doce", "13": "trece", "14": "catorce", "15": "quince",
+  "16": "dieciseis", "17": "diecisiete", "18": "dieciocho", "19": "diecinueve",
+  "20": "veinte", "30": "treinta", "40": "cuarenta", "50": "cincuenta",
+  "60": "sesenta", "70": "setenta", "80": "ochenta", "90": "noventa",
+  "100": "cien", "200": "doscientos", "300": "trescientos", "400": "cuatrocientos",
+  "500": "quinientos", "600": "seiscientos", "700": "setecientos", "800": "ochocientos",
+  "900": "novecientos", "1000": "mil", "1000000": "millon",
+};
+
+lsm.words = lazyWords(eagerWords, [manosTable, cdmxTable], [EXTRA_NUMBER_DIGITS, cdmxAliasTable, lsmSynonymTable], numberOverrides);
