@@ -100,6 +100,7 @@ export function App() {
     if (!scene) return;
     player.current = { steps: timeline(scene.bind, translate(phrase, languages[live.current.lang])), time: 0 };
     setWord(-1);
+    setCaption("");
     show(split(phrase));
     speak(phrase);
   };
