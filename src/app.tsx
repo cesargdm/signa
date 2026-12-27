@@ -335,18 +335,20 @@ export function App() {
   const drag = useMemo(() => {
     let x = 0;
     let y = 0;
+    let moved = 0;
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => (x = y = 0),
+      onPanResponderGrant: () => (x = y = moved = 0),
       onPanResponderMove: (_, g) => {
         scene?.orbit(g.dx - x, g.dy - y);
         player.current.dirty = true;
+        moved = Math.max(moved, Math.hypot(g.dx, g.dy));
         x = g.dx;
         y = g.dy;
       },
-      onPanResponderRelease: (_, g) => {
+      onPanResponderRelease: () => {
         // A tap, not a drag: play the signs again from the start.
-        if (Math.hypot(g.dx, g.dy) < 8) Object.assign(player.current, { time: 0, dirty: true });
+        if (moved < 8) Object.assign(player.current, { time: 0, dirty: true });
       },
     });
   }, [scene]);
