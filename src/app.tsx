@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
-  Linking,
   Modal,
   PanResponder,
   Platform,
   Pressable,
   ScrollView,
-  SectionList,
   type ScrollViewInstance,
   Share,
   type GestureResponderEvent,
@@ -22,10 +20,9 @@ import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration } from "./core/timeline";
+import { DictionaryModal } from "./dictionary";
 import { translator } from "./i18n";
 import { Icon, type IconName } from "./icon";
-import { PHRASES } from "./phrases";
-import { searchKey } from "./settle";
 import { shared } from "./share";
 import type { Sign } from "./core/types";
 import { planPhrase } from "./core/phrase";
@@ -81,7 +78,8 @@ const PROBLEMS: Record<string, string> = {
 type Scene = Awaited<ReturnType<typeof createSignerScene>>;
 
 export function App() {
-  const c = palettes[useColorScheme() === "dark" ? "dark" : "light"];
+  const dark = useColorScheme() === "dark";
+  const c = palettes[dark ? "dark" : "light"];
   const window = useWindowDimensions();
 
   // A first visit in English starts with ASL.
@@ -103,7 +101,6 @@ export function App() {
   const [caption, setCaption] = useState("");
   const [log, setLog] = useState<string[]>([]);
   const [dictionary, setDictionary] = useState(false);
-  const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<Menu>();
   const [settings, setSettings] = useState(false);
   const [heights, setHeights] = useState({ stage: 0, top: 0, bottom: 0 });
@@ -352,30 +349,6 @@ export function App() {
     });
   }, [scene]);
 
-  const entries = useMemo(() => {
-    if (!dictionary) return [];
-    const { letters, words } = languages[lang];
-    // Synonyms and inflections find their sign too.
-    const names = new Map<Sign, string[]>();
-    for (const [name, sign] of Object.entries(words)) names.set(sign, [...(names.get(sign) ?? [sign.gloss]), name]);
-    const numbers = Object.keys(words).filter(name => /^\d+$/.test(name)).map(name => ({ title: name, say: { ...words[name]!, gloss: name } as Sign, names: [name, ...names.get(words[name]!)!] }));
-    const signs = (list: [Sign, string[]][]) =>
-      list.map(([sign, all]) => ({ title: sign.gloss, say: sign, names: all })).sort((x, y) => x.title.localeCompare(y.title, "es"));
-    return [
-      { title: "Frases comunes", data: PHRASES[lang].map(phrase => ({ title: phrase, say: phrase as string | Sign, names: [phrase] })) },
-      { title: "Palabras", data: signs([...names].filter(([sign]) => !/^\d+$/.test(sign.gloss))) },
-      { title: "Números", data: numbers },
-      { title: "Letras", data: signs(Object.values(letters).map(sign => [sign, [sign.gloss]])) },
-    ].map(section => ({ ...section, data: section.data.map(item => ({ ...item, names: item.names.map(searchKey) })) }));
-  }, [lang, dictionary]);
-
-  const found = useMemo(() => {
-    const wanted = searchKey(query);
-    return entries
-      .map(section => ({ ...section, data: section.data.filter(item => item.names.some(name => name.includes(wanted))) }))
-      .filter(section => section.data.length);
-  }, [entries, query]);
-
   const label: TextStyle = { color: c.ink, fontSize: 13, fontWeight: "700" };
   const small: TextStyle = { color: c.muted, fontSize: 12 };
 
@@ -418,13 +391,6 @@ export function App() {
 
   // See-through, so text stays readable where the figure passes behind it.
   const veil = { backgroundColor: `${c.bg}cc`, borderRadius: 999, overflow: "hidden", paddingHorizontal: 12 } as const;
-
-  const link = (title: string, url: string) => (
-    <Text accessibilityRole="link" onPress={() => void Linking.openURL(url)} style={small}>
-      {title}
-    </Text>
-  );
-
   const canvas = <Stage onSurface={onSurface} style={{ flex: 1 }} />;
 
   // The sheet needs a square canvas and nothing else.
@@ -455,10 +421,7 @@ export function App() {
             setLang(id);
             say(text || "a");
           })}
-          {chip(t("Señas"), false, () => {
-            setQuery("");
-            setDictionary(true);
-          }, "signs", "signs")}
+          {chip(t("Señas"), false, () => setDictionary(true), "signs", "signs")}
           {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings")}
         </View>
       </View>
@@ -632,60 +595,17 @@ export function App() {
             </View>
           </View>
         </Modal>
-        <Modal visible={dictionary} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDictionary(false)}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
-            <View style={[column, { gap: 10, paddingVertical: 12 }]}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={[label, { fontSize: 16 }]}>{t("Señas disponibles")}</Text>
-                {chip(t("Cerrar"), false, () => setDictionary(false), "close", "close")}
-              </View>
-              <TextInput
-                accessibilityLabel={t("Buscar")}
-                placeholder={t("Buscar")}
-                placeholderTextColor={c.muted}
-                value={query}
-                onChangeText={setQuery}
-                autoCorrect={false}
-                autoCapitalize="none"
-                clearButtonMode="while-editing"
-                inputMode="search"
-                style={{ minHeight: 44, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: c.ink, backgroundColor: c.surface }}
-              />
-            </View>
-            <SectionList
-              sections={found}
-              keyExtractor={(item) => item.title}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={column}
-              renderSectionHeader={({ section }) => (
-                <Text accessibilityRole="header" style={[small, { fontWeight: "700", paddingVertical: 8, backgroundColor: c.bg }]}>
-                  {t(section.title)}
-                </Text>
-              )}
-              renderItem={({ item }) => (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setDictionary(false);
-                    if (typeof item.say === "string") setText(item.say);
-                    say(item.say);
-                  }}
-                  style={({ pressed }) => [{ minHeight: 44, justifyContent: "center" }, pressed && { opacity: 0.5 }]}
-                >
-                  <Text style={{ color: c.ink, fontSize: 16 }}>{item.title}</Text>
-                </Pressable>
-              )}
-              ListEmptyComponent={<Text style={small}>{t("Sin resultados")}</Text>}
-              ListFooterComponent={
-                <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 16 }}>
-                  {link(t("Código en GitHub"), "https://github.com/cesargdm/text-to-sign")}
-                  {link(t("Solo uso no comercial"), "https://polyformproject.org/licenses/noncommercial/1.0.0")}
-                  {link(t("Licencias de terceros"), `${SITE}/third-party-licenses.txt`)}
-                </View>
-              }
-            />
-          </SafeAreaView>
-        </Modal>
+        <DictionaryModal
+          visible={dictionary}
+          lang={lang}
+          dark={dark}
+          palette={c}
+          onClose={() => setDictionary(false)}
+          onPick={(picked) => {
+            if (typeof picked === "string") setText(picked);
+            say(picked);
+          }}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );

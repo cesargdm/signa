@@ -10,6 +10,10 @@ const PATHS = {
   stop: "M7 7h10v10H7z",
   speaker: "M11 5 6 9H3v6h3l5 4zm4.5 3.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14",
   close: "M18 6 6 18M6 6l12 12",
+  grid: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
+  list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  back: "M15 18l-6-6 6-6",
+  chevron: "M9 18l6-6-6-6",
 };
 
 export type IconName = keyof typeof PATHS;
