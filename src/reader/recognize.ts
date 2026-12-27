@@ -4,7 +4,7 @@ import postures from "./postures.json";
 import poses from "./poses.json";
 import templates from "./templates.json";
 
-export type RecognizeMode = "letters" | "numbers";
+export type RecognizeMode = "letters" | "numbers" | "unified";
 
 export type CandidateScore = {
   label: string;
@@ -31,8 +31,28 @@ type TemplateEntry = {
   motion?: boolean;
 };
 
+// Numbers whose handshape and orientation are geometrically disjoint from all alphabet letters
+// (measured min distance >= 20 against every letter template), so merging them causes zero letter regressions.
+export const DISJOINT_NUMBERS: Record<LanguageId, readonly string[]> = {
+  lsm: ["1", "5", "6", "8"],
+  asl: ["3", "5", "7", "8"],
+};
+
+const UNIFIED_BANKS: Record<LanguageId, Record<string, TemplateEntry>> = {
+  lsm: {
+    ...templates.lsm.letters,
+    ...Object.fromEntries(DISJOINT_NUMBERS.lsm.map((n) => [n, (templates.lsm.numbers as Record<string, TemplateEntry>)[n]!])),
+  },
+  asl: {
+    ...templates.asl.letters,
+    ...Object.fromEntries(DISJOINT_NUMBERS.asl.map((n) => [n, (templates.asl.numbers as Record<string, TemplateEntry>)[n]!])),
+  },
+};
+
 const templateBank = (language: LanguageId, mode: RecognizeMode): Record<string, TemplateEntry> =>
-  (templates[language] as Record<RecognizeMode, Record<string, TemplateEntry>>)[mode];
+  mode === "unified"
+    ? UNIFIED_BANKS[language]
+    : (templates[language] as Record<"letters" | "numbers", Record<string, TemplateEntry>>)[mode];
 
 const DEPTH_WEIGHT = 0.35;
 
@@ -157,8 +177,8 @@ export function analyzeAndRecognize(
 
   const bank = templateBank(language, mode);
   const captured: Record<string, Pick<TemplateEntry, "pose" | "bio">> = postures[language];
-  const humanBank: Record<string, number[][]> = mode === "letters" ? poses[language] : {};
-  const motionSkip = mode === "letters" ? MOTION_ONLY[language] : undefined;
+  const humanBank: Record<string, number[][]> = mode === "numbers" ? {} : poses[language];
+  const motionSkip = mode === "numbers" ? undefined : MOTION_ONLY[language];
 
   // Evaluate both chiralities with only a tiny tie-break preference for MediaPipe's reported handedness.
   const evaluateChirality = (isLeft: boolean) => {

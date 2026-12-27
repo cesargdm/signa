@@ -16,7 +16,6 @@ import {
   View,
   type TextStyle,
 } from "react-native";
-import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration } from "./core/timeline";
@@ -30,10 +29,11 @@ import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
-import { setupReader } from "./reader/dialog";
+import { SignReaderView } from "./reader/view";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
 import { Stage } from "./stage";
+import { speakOwned, stopAllVoice, stopOwned } from "./voice";
 
 const SITE = "https://ensenas.cesargdm.com";
 const web = Platform.OS === "web";
@@ -56,6 +56,7 @@ const ANGLES = [["front", "De frente"], ["quarter", "Tres cuartos"], ["side", "D
 const FACES = [["male", "Masculino"], ["female", "Femenino"]] as const;
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5].map((s) => [s, `${s}×`] as const);
 const LANGUAGES = [["lsm", "LSM"], ["asl", "ASL"]] as const;
+type AppMode = "text-to-sign" | "sign-to-text";
 
 /** A dropdown that is open, anchored where it was pressed. */
 type Menu = { x: number; y: number; options: { title: string; on: boolean; pick(): void }[] };
@@ -92,6 +93,10 @@ export function App() {
   const [speed, setSpeed] = useState(SPEEDS.find(([s]) => s === saved.speed)?.[0] ?? 1);
   const [closeUp, setCloseUp] = useState(params.has("close"));
   const [aloud, setAloud] = useState(false);
+  const [appMode, setAppMode] = useState<AppMode>(
+    web && (params.get("mode") === "sign-to-text" || params.get("mode") === "reader") ? "sign-to-text" : "text-to-sign",
+  );
+  const [headerHeight, setHeaderHeight] = useState(56);
   const [text, setText] = useState(params.get("text") ?? "");
   const [words, setWords] = useState<string[]>([]);
   const [now, setNow] = useState("");
@@ -109,9 +114,8 @@ export function App() {
 
   // The frame loop and the speech callbacks outlive renders, so they read the latest values here.
   const player = useRef({ steps: [] as MotionStep[], time: 0, total: 0, dirty: true });
-  const live = useRef({ speed, closeUp, aloud, lang });
-  live.current = { speed, closeUp, aloud, lang };
-  const openReader = useRef<() => void>(undefined);
+  const live = useRef({ speed, closeUp, aloud, lang, appMode });
+  live.current = { speed, closeUp, aloud, lang, appMode };
   const stop = useRef<() => void>(undefined);
   const count = useRef(0);
   const strip = useRef<ScrollViewInstance>(null);
@@ -120,8 +124,7 @@ export function App() {
   const speak = (phrase: string, asked = false) => {
     // Not while dictating, or the app would hear itself.
     if (!(asked || live.current.aloud) || stop.current) return;
-    void Voice.stop();
-    Voice.speak(phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" });
+    speakOwned("app", phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" }, true);
   };
 
   const show = (next: string[]) => {
@@ -183,7 +186,7 @@ export function App() {
 
   const dictate = () => {
     if (stop.current) return stop.current();
-    void Voice.stop();
+    stopAllVoice();
     setCaption("");
     setStatus("connecting");
     const end = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
@@ -210,16 +213,14 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
-    if (!web || !scene || params.has("sheet")) return;
-    openReader.current = setupReader(
-      scene.bind,
-      () => live.current.lang,
-      (value) => {
-        setText(value);
-        say(value);
-      },
-    );
-  }, [scene]);
+    if (appMode === "sign-to-text") {
+      stop.current?.();
+      stop.current = undefined;
+      setStatus(undefined);
+    } else {
+      player.current.dirty = true;
+    }
+  }, [appMode]);
 
   const onSurface = (surface: Surface) => {
     loadModels(web && params.has("sheet"))
@@ -282,8 +283,8 @@ export function App() {
     say(params.get("text") ?? (lang === "asl" ? "hello" : "hola"));
     let last = performance.now();
     let frame = requestAnimationFrame(function draw(at: number) {
-      // Nothing to draw behind the camera reader.
-      if (web && document.querySelector("dialog[open]")) {
+      // Pause 3D rendering while full-screen sign-to-text camera mode is active.
+      if (live.current.appMode === "sign-to-text") {
         last = at;
         frame = requestAnimationFrame(draw);
         return;
@@ -398,44 +399,94 @@ export function App() {
 
   const column = { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 12 } as const;
 
+  const switchMode = (next: AppMode) => {
+    if (next === appMode) return;
+    stopAllVoice();
+    setAppMode(next);
+  };
+
+  const modeSwitch = web ? (
+    <View
+      accessibilityRole="tablist"
+      style={[float, { flexDirection: "row", padding: 3, borderRadius: 22, gap: 2 }]}
+    >
+      {([
+        ["text-to-sign", "Texto → Señas"],
+        ["sign-to-text", "Señas → Texto"],
+      ] as const).map(([id, title]) => {
+        const active = appMode === id;
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => switchMode(id)}
+            style={{
+              minHeight: 34,
+              justifyContent: "center",
+              paddingHorizontal: 11,
+              borderRadius: 18,
+              backgroundColor: active ? c.ink : "transparent",
+            }}
+          >
+            <Text style={[label, { fontSize: 12 }, active && { color: c.bg }]}>{t(title)}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  ) : null;
+
+  const headerRow = (
+    <View
+      pointerEvents="box-none"
+      onLayout={({ nativeEvent }) => setHeaderHeight(nativeEvent.layout.height + 12)}
+      style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}
+    >
+      <Text accessibilityRole="header" style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}>
+        En Señas
+      </Text>
+      {modeSwitch}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {dropdown(t("Lengua"), LANGUAGES, lang, (id) => {
+          stop.current?.();
+          // Cleared now so the phrase below can be read aloud.
+          stop.current = undefined;
+          setStatus(undefined);
+          live.current.lang = id;
+          setLang(id);
+          if (live.current.appMode === "text-to-sign") say(text || "a");
+        })}
+        {chip(t("Señas"), false, () => setDictionary(true), "signs", "signs")}
+        {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings")}
+      </View>
+    </View>
+  );
+
   const top = (
     <View
       pointerEvents="box-none"
       onLayout={({ nativeEvent }) => {
         const { height } = nativeEvent.layout;
-        setHeights((h) => ({ ...h, top: height }));
+        if (appMode === "text-to-sign") setHeights((h) => ({ ...h, top: height }));
       }}
-      style={[column, { gap: 8, paddingTop: 8 }]}
+      style={[column, { gap: 8, paddingTop: 8, zIndex: 20 }]}
     >
-      <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <Text accessibilityRole="header" style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}>
-          En Señas
-        </Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {dropdown(t("Lengua"), LANGUAGES, lang, (id) => {
-            stop.current?.();
-            // Cleared now so the phrase below can be read aloud.
-            stop.current = undefined;
-            setStatus(undefined);
-            live.current.lang = id;
-            setLang(id);
-            say(text || "a");
-          })}
-          {chip(t("Señas"), false, () => setDictionary(true), "signs", "signs")}
-          {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings")}
-        </View>
-      </View>
-      <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {dropdown(t("Vista"), ANGLES.map(([id, name]) => [id, t(name)] as const), angle, (id) => {
-          setAngle(id);
-          // Picking the current view again undoes a drag.
-          scene?.look(id);
-          player.current.dirty = true;
-        })}
-        {dropdown(t("Velocidad"), SPEEDS, speed, setSpeed)}
-        {chip(t("Acercar mano"), closeUp, () => setCloseUp(!closeUp), "zoom", "zoom")}
-      </View>
-      <Text style={small}>{t("Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.")}</Text>
+      {headerRow}
+      {appMode === "text-to-sign" && (
+        <>
+          <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {dropdown(t("Vista"), ANGLES.map(([id, name]) => [id, t(name)] as const), angle, (id) => {
+              setAngle(id);
+              // Picking the current view again undoes a drag.
+              scene?.look(id);
+              player.current.dirty = true;
+            })}
+            {dropdown(t("Velocidad"), SPEEDS, speed, setSpeed)}
+            {chip(t("Acercar mano"), closeUp, () => setCloseUp(!closeUp), "zoom", "zoom")}
+          </View>
+          <Text style={small}>{t("Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.")}</Text>
+        </>
+      )}
     </View>
   );
 
@@ -525,13 +576,38 @@ export function App() {
               setHeights((h) => ({ ...h, stage: height }));
             }}
           >
-            <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} {...drag.panHandlers}>
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                opacity: appMode === "text-to-sign" ? 1 : 0,
+                pointerEvents: appMode === "text-to-sign" ? "auto" : "none",
+              }}
+              {...drag.panHandlers}
+            >
               {canvas}
             </View>
-            {!scene && <Text style={[label, { position: "absolute", alignSelf: "center", top: "45%" }]}>{t(failed || "Cargando…")}</Text>}
-            <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "space-between" }}>
+            {appMode === "sign-to-text" && (
+              <SignReaderView
+                bind={scene?.bind}
+                lang={lang}
+                topOffset={headerHeight}
+                onUseText={(value) => {
+                  setAppMode("text-to-sign");
+                  setText(value);
+                  say(value);
+                }}
+              />
+            )}
+            {appMode === "text-to-sign" && !scene && (
+              <Text style={[label, { position: "absolute", alignSelf: "center", top: "45%" }]}>{t(failed || "Cargando…")}</Text>
+            )}
+            <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "space-between", zIndex: 20 }}>
               {top}
-              {bottom}
+              {appMode === "text-to-sign" ? bottom : null}
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -580,17 +656,11 @@ export function App() {
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                 {chip(t("Voz alta"), aloud, () => {
-                  if (aloud) void Voice.stop();
+                  if (aloud) stopOwned("app");
                   setAloud(!aloud);
                 })}
                 {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}
                 {chip(sharing.trim() ? `${t("Compartir")} «${shared(sharing, lang).word}»` : t("Compartir"), false, () => void share().finally(() => setSettings(false)))}
-                {web && scene &&
-                  chip(t("Señas a texto y voz · Beta"), false, () => {
-                    setSettings(false);
-                    stop.current?.();
-                    openReader.current?.();
-                  })}
               </View>
             </View>
           </View>
@@ -602,6 +672,7 @@ export function App() {
           palette={c}
           onClose={() => setDictionary(false)}
           onPick={(picked) => {
+            setAppMode("text-to-sign");
             if (typeof picked === "string") setText(picked);
             say(picked);
           }}
