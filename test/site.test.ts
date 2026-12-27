@@ -38,31 +38,56 @@ test("wrangler.jsonc points assets to ./dist and configures custom production do
   expect(domains).toContain("texttosign.cesargdm.com");
 });
 
-test("optimized 3D models stay within size budgets, require no WebAssembly decoder, and keep matching mesh names", async () => {
+test("optimized 3D models stay within size budgets, require no WebAssembly decoder, have valid normals, and keep matching mesh names", async () => {
   const { Mesh } = await import("three");
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const compBytes: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+  const typeComps: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
   const budgets: [string, number][] = [
     ["src/render/signer.glb", 660_000],
     ["src/render/signer-lite.glb", 400_000],
     ["src/render/right.glb", 220_000],
     ["src/render/right-lite.glb", 120_000],
   ];
+  const loader = new GLTFLoader();
+  const meshNamesByPath: Record<string, string[]> = {};
   for (const [path, maxBytes] of budgets) {
-    const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+    const ab = await Bun.file(path).arrayBuffer();
+    const bytes = new Uint8Array(ab);
     expect(bytes.byteLength).toBeLessThan(maxBytes);
     const jsonLen = new DataView(bytes.buffer).getUint32(12, true);
     const json = JSON.parse(new TextDecoder().decode(bytes.slice(20, 20 + jsonLen)));
     expect(json.extensionsRequired ?? []).not.toContain("EXT_meshopt_compression");
-  }
-  const loader = new GLTFLoader();
-  const meshNames = async (path: string) => {
-    const scene = (await loader.parseAsync(await Bun.file(path).arrayBuffer(), "")).scene;
+
+    // Every padded bufferView must declare a matching 4-byte aligned byteStride
+    for (const acc of json.accessors as { bufferView: number; componentType: number; type: string; count: number }[]) {
+      const bv = json.bufferViews[acc.bufferView];
+      const elemSize = compBytes[acc.componentType]! * typeComps[acc.type]!;
+      if (!bv.byteStride) {
+        expect(bv.byteLength).toBe(elemSize * acc.count);
+      } else {
+        expect(bv.byteStride).toBeGreaterThanOrEqual(elemSize);
+        expect(bv.byteStride % 4).toBe(0);
+      }
+    }
+
+    // Every loaded vertex normal must be finite and unit-length (catches misaligned INT8 normal strides)
+    const scene = (await loader.parseAsync(ab, "")).scene;
     const names: string[] = [];
+    let badNormals = 0;
     scene.traverse((n) => {
-      if (n instanceof Mesh) names.push(n.name);
+      if (!(n instanceof Mesh)) return;
+      names.push(n.name);
+      const norm = n.geometry.getAttribute("normal");
+      if (!norm) return;
+      for (let i = 0; i < norm.count; i++) {
+        const len = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+        if (!Number.isFinite(len) || len < 0.9 || len > 1.1) badNormals++;
+      }
     });
-    return names.sort();
-  };
-  expect(await meshNames("src/render/signer-lite.glb")).toEqual(await meshNames("src/render/signer.glb"));
-  expect(await meshNames("src/render/right-lite.glb")).toEqual(await meshNames("src/render/right.glb"));
+    expect(badNormals).toBe(0);
+    meshNamesByPath[path] = names.sort();
+  }
+  expect(meshNamesByPath["src/render/signer-lite.glb"]).toEqual(meshNamesByPath["src/render/signer.glb"]);
+  expect(meshNamesByPath["src/render/right-lite.glb"]).toEqual(meshNamesByPath["src/render/right.glb"]);
 });
