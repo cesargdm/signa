@@ -58,20 +58,20 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xffffff, 0xbaafae, 1.25));
-  const sun = new DirectionalLight(0xfff6ef, 2.24);
-  sun.position.set(-0.65, 0.85, 1);
+  scene.add(new HemisphereLight(0xfffaff, 0xe8cbbf, 1.18));
+  const sun = new DirectionalLight(0xfffaf7, 2.46);
+  sun.position.set(-0.82, 0.79, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
   sun.shadow.normalBias = 0.0018;
-  sun.shadow.intensity = 0.52;
-  sun.shadow.radius = 3;
+  sun.shadow.intensity = 0.42;
+  sun.shadow.radius = 4;
   scene.add(sun);
-  const fill = new DirectionalLight(0xe7efff, 0.72);
+  const fill = new DirectionalLight(0xddeaff, 0.64);
   fill.position.set(0.8, 0.1, 0.6);
-  const rim = new DirectionalLight(0xfff4e8, 1.75);
-  rim.position.set(0.5, 0.7, -1);
+  const rim = new DirectionalLight(0xe5edff, 2.08);
+  rim.position.set(0.65, 0.58, -1);
   scene.add(fill, rim);
 
   const loader = new GLTFLoader();
@@ -90,7 +90,7 @@ export async function createSignerScene(
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const figure = createFigure(body.scene);
-  const skin = new MeshStandardMaterial({ color: 0xc88866, emissive: 0x341b12, roughness: 0.6 });
+  const skin = new MeshStandardMaterial({ color: 0xc88866, emissive: 0x341b12, roughness: 0.58, vertexColors: true });
 
   const bind = {} as Skeleton;
   gltf.scene.traverse((node) => {
