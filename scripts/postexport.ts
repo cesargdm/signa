@@ -1,11 +1,12 @@
 /** Finishes the web export: license notices and a service worker that keeps every file for offline use. */
 import { Glob } from "bun";
 
-const licenses = ["three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition"];
+const licenses = ["three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
 const notices = await Promise.all(
   licenses.map(async (name) => {
-    const [file] = new Glob("LICENSE*").scanSync(`node_modules/${name}`);
-    return file ? `==> ${name} <==\n${await Bun.file(`node_modules/${name}/${file}`).text()}` : "";
+    const found = [...new Glob("{LICENSE,NOTICE}*").scanSync(`node_modules/${name}`)];
+    const texts = await Promise.all(found.map((file) => Bun.file(`node_modules/${name}/${file}`).text()));
+    return texts.length ? `==> ${name} <==\n${texts.join("\n")}` : "";
   }),
 );
 await Bun.write("dist/third-party-licenses.txt", notices.join("\n"));
@@ -13,8 +14,9 @@ await Bun.write("dist/third-party-licenses.txt", notices.join("\n"));
 const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js" && f !== "_headers").sort();
 const hasher = new Bun.CryptoHasher("sha1");
 for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuffer());
+// The camera reader is large and fetches its model online anyway, so it isn't kept for offline use.
 // The server redirects /index.html to /, and a cached redirect cannot answer a navigation.
-const urls = files.filter((f) => f !== "index.html").map((f) => `/${f}`);
+const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/")).map((f) => `/${f}`);
 
 await Bun.write(
   "dist/sw.js",

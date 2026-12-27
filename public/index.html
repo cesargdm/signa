@@ -27,10 +27,53 @@
       body { overflow: hidden; font-family: Inter, -apple-system, Helvetica, Arial, sans-serif; }
       #root { display: flex; height: 100%; flex: 1; }
       canvas { touch-action: none; }
-    </style>
+    
+:root { color-scheme: light dark; }
+#reader h2, #reader p { margin: 0; }
+#reader button, .sources label { border: 0; border-radius: 10px; padding: 0.5rem 0.75rem; min-height: 44px; font: inherit; font-weight: 700; background: light-dark(#edf2f7, #172033); color: inherit; cursor: pointer; }
+#reader button.primary { background: light-dark(#1d4ed8, #f59e0b); color: light-dark(#fff, #0b0f17); }
+#reader .bar { display: flex; justify-content: space-between; align-items: center; }
+#reader [hidden] { display: none; }
+#reader { width: min(94vw, 32rem); border: 0; border-radius: 18px; padding: 1rem; background: light-dark(#fff, #0b0f17); color: light-dark(#0f172a, #f1f5f9); }
+#reader[open] { display: grid; gap: 0.75rem; }
+#reader::backdrop { background: rgb(0 0 0 / 0.6); }
+#reader h2 { font-size: 1.1rem; }
+#reader video { width: 100%; max-height: 35dvh; background: #101622; border-radius: 12px; }
+#reader output { text-align: center; font-size: 1.25rem; font-weight: 700; }
+#reader output:empty { display: none; }
+#reader textarea { resize: vertical; border: 0; padding: 0.75rem; border-radius: 12px; background: light-dark(#edf2f7, #172033); color: inherit; font: inherit; }
+#reader small, #reader .support { color: light-dark(#475569, #a8b4c7); font-size: 0.8rem; }
+#reader a { color: inherit; }
+#supported { color: light-dark(#0f172a, #f1f5f9); font-weight: 600; word-spacing: 0.15rem; }
+.sources { display: flex; gap: 0.5rem; }
+.sources > * { flex: 1; padding: 0.5rem; }
+.sources label { display: grid; place-items: center; position: relative; overflow: hidden; min-height: 44px; background: light-dark(#edf2f7, #172033); font-weight: 700; border-radius: 10px; }
+.sources input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.sources label:focus-within { outline: 2px solid light-dark(#1d4ed8, #f59e0b); }
+.sources button:disabled, .sources label:has(:disabled) { display: none; }
+</style>
   </head>
   <body>
     <noscript>Activa JavaScript para usar En Señas.</noscript>
     <div id="root"></div>
+          <dialog id="reader" aria-labelledby="reader-title">
+          <div class="bar">
+            <h2 id="reader-title">Señas a texto</h2>
+            <form method="dialog"><button>Cerrar</button></form>
+          </div>
+          <p>Deletrea con una mano y revisa las letras detectadas. Mantén cada letra medio segundo y baja la mano para repetirla.</p>
+          <p class="support">Letras compatibles<br /><span id="supported"></span></p>
+          <video playsinline muted hidden></video>
+          <output aria-live="polite" aria-label="Letra detectada"></output>
+          <div class="sources">
+            <button id="camera" class="primary">Usar cámara</button>
+            <label>Elegir video<input type="file" accept="video/*" id="clip" /></label>
+            <button id="stop" hidden>Detener</button>
+          </div>
+          <small>El video se procesa en tu dispositivo. <a href="https://ai.google.dev/edge/mediapipe/solutions/guide#privacy" target="_blank" rel="noopener">MediaPipe</a> envía métricas de uso a Google.</small>
+          <textarea rows="3" placeholder="Texto reconocido" aria-label="Texto reconocido" spellcheck="false"></textarea>
+          <button class="primary" id="use-text">Usar texto</button>
+        </dialog>
+  <script type="module">window.vision = () => import("/mediapipe/vision_bundle.mjs");</script>
   </body>
 </html>

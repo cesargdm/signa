@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "mkdir -p public/mediapipe && cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm public/mediapipe/",
     "dev": "expo start --web",
     "ios": "expo run:ios",
     "android": "expo run:android",
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
+    "@mediapipe/tasks-vision": "1.5.0",
     "@webxr-input-profiles/assets": "^1.0.20",
     "expo": "^58",
     "expo-asset": "~58.0.21",

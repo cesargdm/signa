@@ -6,3 +6,4 @@ ios/
 android/
 expo-env.d.ts
 .wrangler/
+public/mediapipe/

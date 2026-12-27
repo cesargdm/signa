@@ -25,6 +25,7 @@ import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { clearBody, sampleFigure } from "./render/figure";
+import { setupReader } from "./reader/dialog";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
 import { Stage } from "./stage";
@@ -93,6 +94,7 @@ export function App() {
   const player = useRef({ steps: [] as Step[], time: 0 });
   const live = useRef({ speed, closeUp, aloud, lang });
   live.current = { speed, closeUp, aloud, lang };
+  const openReader = useRef<() => void>(undefined);
   const stop = useRef<() => void>(undefined);
   const count = useRef(0);
   const strip = useRef<ScrollViewInstance>(null);
@@ -161,6 +163,17 @@ export function App() {
     stop.current = end;
   };
 
+  useEffect(() => {
+    if (!web || !scene || params.has("sheet")) return;
+    openReader.current = setupReader(
+      () => live.current.lang,
+      (value) => {
+        setText(value);
+        say(value);
+      },
+    );
+  }, [scene]);
+
   const onSurface = (surface: Surface) => {
     loadModels()
       .then((models) => createSignerScene(surface, models))
@@ -182,6 +195,12 @@ export function App() {
     say(params.get("text") ?? "hola");
     let last = performance.now();
     let frame = requestAnimationFrame(function draw(at: number) {
+      // Nothing to draw behind the camera reader.
+      if (web && document.querySelector("dialog[open]")) {
+        last = at;
+        frame = requestAnimationFrame(draw);
+        return;
+      }
       const playing = player.current;
       playing.time += Math.max(0, at - last) * live.current.speed;
       last = at;
@@ -334,6 +353,11 @@ export function App() {
         })}
         {dropdown("Rostro", FACES, face, setFace)}
         {dropdown("Velocidad", SPEEDS, speed, setSpeed)}
+        {web && scene &&
+          chip("Señas a texto · Beta", false, () => {
+            stop.current?.();
+            openReader.current?.();
+          })}
         {chip("Acercar mano", closeUp, () => setCloseUp(!closeUp))}
         {chip("Voz alta", aloud, () => {
           if (aloud) void Voice.stop();
