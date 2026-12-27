@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cardSvg, fit } from "../worker/card";
+import { cardSvg, fit, width } from "../worker/card";
 import { withCard } from "../worker/meta";
 
 test("a shared word gets its own social card", async () => {
@@ -12,9 +12,9 @@ test("a shared word gets its own social card", async () => {
 });
 
 test("any text stays inside the safe column", () => {
-  for (const text of ["SÍ", "BUENOS DÍAS A TODOS", "M".repeat(60), "UNA FRASE BASTANTE LARGA QUE ALGUIEN ESCRIBIÓ COMPLETA AQUÍ"]) {
+  for (const text of ["SÍ", "BUENOS DÍAS A TODOS", "M".repeat(60), "WWWWW", "UNA FRASE BASTANTE LARGA QUE ALGUIEN ESCRIBIÓ COMPLETA AQUÍ"]) {
     const { lines, size } = fit(text);
     expect(lines.length).toBeLessThanOrEqual(3);
-    for (const line of lines) expect(line.length * size * 0.76).toBeLessThanOrEqual(726);
+    for (const line of lines) expect(width(line) * size).toBeLessThanOrEqual(726);
   }
 });

@@ -12,7 +12,12 @@ let ready: Promise<void> | undefined;
 async function card(text: string, lang: string) {
   // Loaded on the first card, so opening the page never pays for the renderer.
   // @ts-expect-error a WebAssembly module
-  ready ??= import("@cf-wasm/resvg/resvg.wasm").then((wasm) => initResvg(wasm.default));
+  ready ??= import("@cf-wasm/resvg/resvg.wasm")
+    .then((wasm) => initResvg(wasm.default))
+    .catch((error) => {
+      ready = undefined;
+      throw error;
+    });
   await ready;
   const resvg = await Resvg.async(cardSvg(text, lang), {
     font: { defaultFontFamily: "Inter", fontBuffers: [new Uint8Array(inter)], loadSystemFonts: false },

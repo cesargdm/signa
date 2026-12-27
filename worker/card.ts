@@ -8,14 +8,14 @@ const MAX_LINES = 3;
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Inter Black capitals average under this many em, so an estimate is enough to fit them. */
-const EM = 0.76;
+/** Rough Inter Black advances in em, erring wide, so an estimate is enough to fit capitals. */
+export const width = (text: string) => [...text].reduce((em, c) => em + (/[MW@]/i.test(c) ? 1.05 : 0.76), 0);
 
-function wrap(text: string, perLine: number) {
+function wrap(text: string, max: number) {
   const lines: string[] = [];
   for (const word of text.split(/\s+/)) {
     const last = lines.at(-1);
-    if (last !== undefined && last.length + 1 + word.length <= perLine) lines[lines.length - 1] = `${last} ${word}`;
+    if (last !== undefined && width(`${last} ${word}`) <= max) lines[lines.length - 1] = `${last} ${word}`;
     else lines.push(word);
   }
   return lines;
@@ -23,15 +23,18 @@ function wrap(text: string, perLine: number) {
 
 export function fit(text: string) {
   for (let size = 170; size >= 60; size -= 10) {
-    const perLine = Math.floor(SAFE_WIDTH / (size * EM));
-    const lines = wrap(text, perLine);
-    if (lines.length <= MAX_LINES && lines.every((l) => l.length <= perLine) && lines.length * size <= 340) {
+    const max = SAFE_WIDTH / size;
+    const lines = wrap(text, max);
+    if (lines.length <= MAX_LINES && lines.every((l) => width(l) <= max) && lines.length * size <= 340) {
       return { lines, size };
     }
   }
   // One unbroken run of letters: cut it into rows.
-  const perLine = Math.floor(SAFE_WIDTH / (60 * EM));
-  const rows = text.match(new RegExp(`.{1,${perLine}}`, "gu")) ?? [];
+  const rows = [""];
+  for (const c of text) {
+    if (width(rows.at(-1)! + c) * 60 > SAFE_WIDTH) rows.push("");
+    rows[rows.length - 1] += c;
+  }
   return { lines: rows.slice(0, MAX_LINES), size: 60 };
 }
 

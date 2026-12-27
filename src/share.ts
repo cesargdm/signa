@@ -2,7 +2,7 @@
 export const SHARE_LIMIT = 60;
 
 export function shared(text: string, lang: string) {
-  const word = text.trim().slice(0, SHARE_LIMIT).trim();
+  const word = Array.from(text.trim()).slice(0, SHARE_LIMIT).join("").trim();
   const asl = lang === "asl";
   const language = asl ? "American Sign Language" : "Lengua de Señas Mexicana";
   return {
