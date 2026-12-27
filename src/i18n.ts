@@ -16,7 +16,7 @@ export const ENGLISH: Record<string, string> = {
   "Enlace copiado": "Link copied", "No se pudo mostrar la persona 3D en este dispositivo.": "This device cannot show the 3D signer.",
   Lengua: "Language", Señas: "Signs", Ajustes: "Settings", Vista: "View", Velocidad: "Speed", "Acercar mano": "Zoom on hand",
   "Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.": "No sign has been reviewed by Deaf people. It does not replace an interpreter.",
-  "Escribe una frase": "Type a sentence", Texto: "Text", Señar: "Sign", Hablar: "Speak", Detener: "Stop",
+  "Escribe una frase": "Type a sentence", Texto: "Text", Señar: "Sign", Hablar: "Speak", Detener: "Stop", Pronunciar: "Say aloud",
   "Al hablar, tu navegador puede enviar el audio a sus servidores.": "When you speak, your browser may send the audio to its servers.",
   "Cargando…": "Loading…", Cerrar: "Close", "Cerrar ajustes": "Close settings", "Voz alta": "Read aloud", Compartir: "Share",
   "Señas a texto y voz · Beta": "Signs to text and speech · Beta", "Señas disponibles": "Available signs", Buscar: "Search", "Sin resultados": "No results",
