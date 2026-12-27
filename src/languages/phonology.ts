@@ -222,19 +222,6 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
 
   // Build single-hand frames first, then apply two-handed symmetry/base.
   const makeSteps = (): Partial<Keyframe>[] => {
-    if (spec.el && spec.el !== spec.l) {
-      const target = ANCHORS[spec.el];
-      const endStep: Partial<Keyframe> = {
-        at: target.place ? { place: target.place, touch: target.touch! } : undefined,
-        offset: target.offset,
-        shape: endShape ?? start.shape,
-        palm: endAim(start.palm, spec.ep),
-        fingers: endAim(start.fingers, spec.ef),
-        ms: 360,
-      };
-      return spec.r ? [endStep, { at: start.at, offset: home, shape: start.shape, palm: start.palm, fingers: start.fingers, ms: 260 }, endStep] : [endStep];
-    }
-
     const withEnd = (extra: Partial<Keyframe>): Partial<Keyframe> => {
       const f = endAim(start.fingers, extra.fingers ?? spec.ef);
       const rawP = extra.palm ?? spec.ep;
@@ -251,7 +238,8 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
     const repeatPair = (a: Partial<Keyframe>, b: Partial<Keyframe>, n = reps) =>
       Array.from({ length: n }, () => [a, b]).flat();
 
-    switch (spec.m) {
+    const rawSteps = (): Partial<Keyframe>[] => {
+      switch (spec.m) {
       case "still":
         if (endShape || spec.ep || spec.ef) return [withEnd({ ms: 340 })];
         return [];
@@ -330,14 +318,16 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
         const preferred: Aim =
           spec.ep ??
           (start.palm === "front" ? "self" : start.palm === "self" ? "front" : start.palm === "up" ? "down" : start.palm === "down" ? "up" : "down");
-        const p1 = nonCollinear(preferred, start.fingers, ["up", "down", "out", "in", "front", "self"]);
+        const fallbacks = (["down", "up", "out", "in", "front", "self"] as Direction[]).filter((d) => d !== start.palm);
+        const p1 = nonCollinear(preferred, start.fingers, fallbacks);
         return spec.r
           ? repeatPair({ palm: p1, ms: 200 }, { palm: start.palm, ms: 200 }, 2)
           : [withEnd({ palm: p1, ms: 320 })];
       }
       case "nod": {
         const preferred: Aim = spec.ef ?? (start.fingers === "up" ? ["up", "front"] : ["front", "down"]);
-        const f1 = nonCollinear(preferred, start.palm, ["up", "down", "front", "in"]);
+        const fallbacks = (["up", "down", "front", "in"] as Direction[]).filter((d) => d !== start.fingers);
+        const f1 = nonCollinear(preferred, start.palm, fallbacks);
         return repeatPair({ fingers: f1, ms: 180 }, { fingers: start.fingers, ms: 180 }, 2);
       }
       case "vibrate":
@@ -390,7 +380,27 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
         const altShape = endShape ?? handshapes.curved_5;
         return repeatPair({ shape: altShape, ms: 140 }, { shape: start.shape, ms: 140 }, 2);
       }
+      }
+    };
+
+    const baseSteps = rawSteps();
+    if (!spec.el || spec.el === spec.l) return baseSteps;
+
+    const target = ANCHORS[spec.el];
+    const endLoc: Partial<Keyframe> = {
+      at: target.place ? { place: target.place, touch: target.touch! } : undefined,
+      offset: target.offset,
+    };
+    const startLoc: Partial<Keyframe> = { at: start.at, offset: home };
+    if (!baseSteps.length) {
+      const endStep = withEnd({ ...endLoc, ms: 360 });
+      return spec.r ? [endStep, { ...startLoc, shape: start.shape, palm: start.palm, fingers: start.fingers, ms: 260 }, endStep] : [endStep];
     }
+    if (baseSteps.length === 1) return [{ ...baseSteps[0], ...endLoc }];
+    if (spec.r && baseSteps.length % 2 === 0) {
+      return baseSteps.map((step, i) => ({ ...step, ...(i % 2 === 0 ? endLoc : startLoc) }));
+    }
+    return baseSteps.map((step, i) => (i === baseSteps.length - 1 ? { ...step, ...endLoc } : step));
   };
 
   const steps = makeSteps();
@@ -403,16 +413,46 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
   }
 
   if (spec.y === "alt") {
-    const hi: HandPose = { ...start, offset: shift(home, [0, 4, 2]) };
-    const lo: HandPose = { ...start, offset: shift(home, [0, -4, -1]) };
+    if (oneHand.frames.length === 1) {
+      const hi: HandPose = { ...start, offset: shift(home, [0, 4, 2]) };
+      const lo: HandPose = { ...start, offset: shift(home, [0, -4, -1]) };
+      return {
+        gloss,
+        frames: [
+          { ...hi, other: lo },
+          { ...lo, other: hi, ms: 200 },
+          { ...hi, other: lo, ms: 200 },
+          { ...lo, other: hi, ms: 200 },
+        ],
+      };
+    }
+    const poses: HandPose[] = oneHand.frames.map(({ shape, palm, fingers, at, offset }) => ({
+      shape,
+      palm,
+      fingers,
+      at,
+      offset,
+    }));
+    if (poses.length === 2) {
+      const ms = oneHand.frames[1]!.ms ?? 220;
+      const [a, b] = [poses[0]!, poses[1]!];
+      return {
+        gloss,
+        frames: [
+          { ...a, other: b },
+          { ...b, other: a, ms },
+          { ...a, other: b, ms },
+          { ...b, other: a, ms },
+        ],
+      };
+    }
+    const shiftBy = poses.length === 5 ? 1 : Math.floor(poses.length / 2);
     return {
       gloss,
-      frames: [
-        { ...hi, other: lo },
-        { ...lo, other: hi, ms: 200 },
-        { ...hi, other: lo, ms: 200 },
-        { ...lo, other: hi, ms: 200 },
-      ],
+      frames: oneHand.frames.map((frame, i) => ({
+        ...frame,
+        other: poses[(i + shiftBy) % poses.length]!,
+      })) as Sign["frames"],
     };
   }
 

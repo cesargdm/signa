@@ -225,10 +225,10 @@ describe("translate & normalize", () => {
     expect(lsmGlosses.slice(0, 4)).toEqual(["PERRO", "ABOFETEAR", "ABIERTO", "5"]);
     expect(lsmGlosses.slice(4)).toEqual(["X", "Y", "Z", "Z", "Y"]);
 
-    const aslTokens = translate("hello thanks tree 7 seven qzx", languages.asl);
+    const aslTokens = translate("hello thanks tree 7 seven five eight qzx", languages.asl);
     const aslGlosses = aslTokens.filter((t) => t.kind === "sign").map((t) => t.sign.gloss);
-    expect(aslGlosses.slice(0, 5)).toEqual(["HELLO", "GRATEFUL", "TREE", "7", "SEVEN"]);
-    expect(aslGlosses.slice(5)).toEqual(["Q", "Z", "X"]);
+    expect(aslGlosses.slice(0, 7)).toEqual(["HELLO", "GRATEFUL", "TREE", "7", "7", "5", "8"]);
+    expect(aslGlosses.slice(7)).toEqual(["Q", "Z", "X"]);
   });
 
   test("translate handles empty strings, punctuation-only strings, and non-Latin scripts", () => {
@@ -271,6 +271,29 @@ describe("build & phonology helpers", () => {
     expect(transition.frames).toHaveLength(2);
     expect(transition.frames[0].at?.place).toBe("temple");
     expect(transition.frames[1]!.at?.place).toBe("chin");
+
+    // Location transitions compose with movement patterns (e.g. twist on ASL DOOR).
+    const twistTransition = decodeSign({ g: "DOOR_T", c: "test", s: "b", l: "palm", el: "handAway", p: "down", f: "in", y: "base", m: "twist" });
+    expect(twistTransition.frames).toHaveLength(2);
+    expect(twistTransition.frames[1]!.palm).not.toEqual(twistTransition.frames[0].palm);
+    expect(twistTransition.frames[1]!.offset).not.toEqual(twistTransition.frames[0].offset);
+
+    // Alternating signs preserve encoded movements, rotations and shape changes on both hands.
+    const altSign = decodeSign({ g: "RUN_T", c: "test", s: "l", es: "s", l: "space", p: "in", f: "front", y: "alt", m: "front" });
+    expect(altSign.frames.length).toBeGreaterThanOrEqual(4);
+    expect(altSign.frames[0].shape).toEqual(handshapes.l);
+    expect(altSign.frames[1]!.shape).toEqual(handshapes.s);
+    expect(altSign.frames[0].other?.shape).toEqual(handshapes.s);
+    expect(altSign.frames[1]!.other?.shape).toEqual(handshapes.l);
+    expect(altSign.frames[1]!.offset![2]).toBeGreaterThan(altSign.frames[0].offset![2]);
+
+    // Real dictionary signs: ASL DOOR twists while transitioning, LSM ALGÚN counter-twists out of phase.
+    const door = languages.asl.words.door!;
+    expect(door.frames[1]!.palm).not.toEqual(door.frames[0].palm);
+    expect(door.frames[1]!.offset).not.toEqual(door.frames[0].offset);
+    const algun = languages.lsm.words.algun!;
+    expect(algun.frames[1]!.palm).not.toEqual(algun.frames[0].palm);
+    expect(algun.frames[0].other?.palm).toEqual(algun.frames[1]!.palm);
 
     const compound = decodeSign({
       g: "CMP",

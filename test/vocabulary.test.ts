@@ -88,11 +88,11 @@ describe("vocabulary metadata, citations and coverage", () => {
     }
   });
 
-  test("ASL numbers 0-10 and English number words resolve to number signs", () => {
+  test("ASL numbers 0-10 and English number words resolve consistently to cardinal number signs", () => {
     const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
     words.forEach((w, i) => {
       expect(languages.asl.words[String(i)]?.gloss).toBe(String(i));
-      expect(languages.asl.words[w]).toBeDefined();
+      expect(languages.asl.words[w]).toBe(languages.asl.words[String(i)]);
     });
   });
 

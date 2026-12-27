@@ -76,4 +76,4 @@ for (const [alias, target] of Object.entries(aslLexAliases)) {
 }
 
 const ASL_NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-ASL_NUMBER_WORDS.forEach((word, index) => (asl.words[word] ??= asl.words[String(index)]!));
+ASL_NUMBER_WORDS.forEach((word, index) => (asl.words[word] = asl.words[String(index)]!));
