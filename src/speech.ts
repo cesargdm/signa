@@ -63,6 +63,7 @@ export function listen(
 
   const start = () => {
     began = Date.now();
+    written = false;
     on.status?.("connecting");
     on.log?.(`start ${lang}${session.processLocally ? " on device" : ""}`);
     session.start();
