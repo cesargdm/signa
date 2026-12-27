@@ -94,3 +94,21 @@ footer a { color: var(--muted); }
 #sheet figure { margin: 0; position: relative; }
 #sheet img { display: block; width: 100%; }
 #sheet figcaption { position: absolute; top: 4px; left: 8px; font-weight: 700; font-size: 1.25rem; }
+
+#reader { width: min(94vw, 32rem); border: 0; border-radius: 18px; padding: 1rem; background: var(--bg); color: var(--ink); }
+#reader[open] { display: grid; gap: 0.75rem; }
+#reader::backdrop { background: rgb(0 0 0 / 0.6); }
+#reader h2 { font-size: 1.1rem; }
+#reader video { width: 100%; max-height: 35dvh; background: #101622; border-radius: 12px; }
+#reader output { text-align: center; font-size: 1.25rem; font-weight: 700; }
+#reader output:empty { display: none; }
+#reader textarea { resize: vertical; border: 0; padding: 0.75rem; border-radius: 12px; background: var(--surface); color: inherit; font: inherit; }
+#reader small, #reader .support { color: var(--muted); font-size: 0.8rem; }
+#reader a { color: inherit; }
+#supported { color: var(--ink); font-weight: 600; word-spacing: 0.15rem; }
+.sources { display: flex; gap: 0.5rem; }
+.sources > * { flex: 1; padding: 0.5rem; }
+.sources label { display: grid; place-items: center; position: relative; overflow: hidden; min-height: 44px; background: var(--surface); font-weight: 700; border-radius: 10px; }
+.sources input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.sources label:focus-within { outline: 2px solid var(--accent); }
+.sources button:disabled, .sources label:has(:disabled) { display: none; }

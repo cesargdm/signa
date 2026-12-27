@@ -1,3 +1,4 @@
+import { setupReader } from "./reader/dialog";
 import { signStates, timeline, duration, type Step } from "./core/timeline";
 import { translate } from "./core/translate";
 import { canListen, listen } from "./speech";
@@ -184,6 +185,15 @@ else {
       say(input.value || "a");
     };
   }
+  const reader = $<HTMLDialogElement>("#reader");
+  const openReader = setupReader(chosen, (value) => {
+    input.value = value;
+    say(value);
+  });
+  $<HTMLButtonElement>("#read-signs").onclick = () => {
+    stopListening?.();
+    openReader();
+  };
   speed.oninput = () => ($<HTMLOutputElement>("#rate").value = `${speed.value}×`);
   form.onsubmit = (event) => {
     event.preventDefault();
@@ -194,6 +204,11 @@ else {
 
   let last = performance.now();
   requestAnimationFrame(function frame(at) {
+    if (reader.open) {
+      last = at;
+      requestAnimationFrame(frame);
+      return;
+    }
     time += Math.max(0, at - last) * Number(speed.value);
     last = at;
     const current = sampleFigure(steps, Math.min(time, duration(steps)));
