@@ -9,12 +9,15 @@ test("a shared word gets its own social card", async () => {
   expect(html).not.toContain('agua"<b>');
   expect(html).not.toContain("/og.png");
   expect(cardSvg("<script>", "asl")).not.toContain("<script>");
+  expect(cardSvg("a\u0001b\nc", "asl")).not.toContain("\u0001");
 });
 
 test("any text stays inside the safe column", () => {
   for (const text of ["SÍ", "BUENOS DÍAS A TODOS", "M".repeat(60), "WWWWW", "UNA FRASE BASTANTE LARGA QUE ALGUIEN ESCRIBIÓ COMPLETA AQUÍ"]) {
     const { lines, size } = fit(text);
-    expect(lines.length).toBeLessThanOrEqual(3);
-    for (const line of lines) expect(width(line) * size).toBeLessThanOrEqual(726);
+    expect(lines.length).toBeLessThanOrEqual(5);
+    // Nothing is dropped.
+    expect(lines.join("").replaceAll(" ", "")).toBe(text.replaceAll(" ", ""));
+    for (const line of lines) expect(width(line) * size).toBeLessThanOrEqual(580);
   }
 });

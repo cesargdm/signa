@@ -2,9 +2,9 @@ import { shared } from "../src/share";
 
 const WIDTH = 1200;
 const HEIGHT = 630;
-// Feeds crop to square or 4:5. The centre 790px column survives both; text keeps 32px inside it.
-const SAFE_WIDTH = 726;
-const MAX_LINES = 3;
+// Chat previews and grids crop to the centre square, 630px; text keeps inside it.
+const SAFE_WIDTH = 580;
+const MAX_LINES = 5;
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -22,7 +22,7 @@ function wrap(text: string, max: number) {
 }
 
 export function fit(text: string) {
-  for (let size = 170; size >= 60; size -= 10) {
+  for (let size = 170; size >= 40; size -= 10) {
     const max = SAFE_WIDTH / size;
     const lines = wrap(text, max);
     if (lines.length <= MAX_LINES && lines.every((l) => width(l) <= max) && lines.length * size <= 340) {
@@ -32,10 +32,10 @@ export function fit(text: string) {
   // One unbroken run of letters: cut it into rows.
   const rows = [""];
   for (const c of text) {
-    if (width(rows.at(-1)! + c) * 60 > SAFE_WIDTH) rows.push("");
+    if (width(rows.at(-1)! + c) * 40 > SAFE_WIDTH) rows.push("");
     rows[rows.length - 1] += c;
   }
-  return { lines: rows.slice(0, MAX_LINES), size: 60 };
+  return { lines: rows, size: 40 };
 }
 
 export function cardSvg(text: string, lang: string) {
