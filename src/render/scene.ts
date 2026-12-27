@@ -5,6 +5,7 @@ import {
   MathUtils,
   Mesh,
   MeshStandardMaterial,
+  PCFShadowMap,
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
@@ -35,6 +36,8 @@ export type View = keyof typeof VIEWS;
 
 export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolean) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.setPixelRatio(devicePixelRatio);
   // The page draws the background, so it follows light and dark mode.
@@ -49,11 +52,17 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
   controls.enableZoom = false;
   controls.enablePan = false;
   controls.update();
-  scene.add(new HemisphereLight(0xffffff, 0xb1a3a6, 1.35));
-  const sun = new DirectionalLight(0xfff4eb, 2.1);
+  scene.add(new HemisphereLight(0xffffff, 0xbaafae, 1.25));
+  const sun = new DirectionalLight(0xfff6ef, 2.24);
   sun.position.set(-0.65, 0.85, 1);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
+  sun.shadow.normalBias = 0.0014;
+  sun.shadow.intensity = 0.52;
+  sun.shadow.radius = 3;
   scene.add(sun);
-  const fill = new DirectionalLight(0xe7efff, 0.64);
+  const fill = new DirectionalLight(0xe7efff, 0.72);
   fill.position.set(0.8, 0.1, 0.6);
   const rim = new DirectionalLight(0xfff4e8, 1.75);
   rim.position.set(0.5, 0.7, -1);
@@ -70,7 +79,6 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
     bind[node.name as JointName] = { position: node.position.clone(), quaternion: node.quaternion.clone() };
   });
 
-  const down = new Vector3(0, -1, 0);
   const trail = createTrail();
   const signer = new Group();
   signer.add(figure.scene);
@@ -82,16 +90,16 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
     const hand = new Group();
     hand.add(mesh);
     const forearm = createForearm(skin);
-    const upper = figure.sleeve.clone();
+    const sleeve = body.getObjectByName(mirrored ? "LeftSleeve" : "RightSleeve")!;
+    const rest = new Vector3(mirrored ? 0.568 : -0.568, -0.823, 0).normalize();
     const side = new Group();
-    side.add(hand, forearm.mesh, upper);
+    side.add(hand, forearm.mesh);
     if (mirrored) side.scale.x = -1;
     signer.add(side);
     const bones = (Object.keys(bind) as JointName[]).map((name) => [name, mesh.getObjectByName(name)!] as const);
 
     return {
       hand,
-      sleeve: upper,
       update(state: HandState) {
         for (const [name, bone] of bones) {
           bone.position.copy(state.joints[name].position);
@@ -102,14 +110,19 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
         hand.position.copy(state.position).sub(bind.wrist.position.clone().applyQuaternion(state.rotation));
         const along = FOREARM.clone().applyQuaternion(state.rotation);
         const elbow = solveElbow(state.position, along);
-        forearm.update(state.position, along, elbow, state.rotation, upper.visible);
-        upper.quaternion.setFromUnitVectors(down, elbow.clone().sub(SHOULDER).normalize());
+        forearm.update(state.position, along, elbow, state.rotation, body.visible);
+        const axis = elbow.sub(SHOULDER).normalize();
+        if (mirrored) axis.x *= -1;
+        sleeve.quaternion.setFromUnitVectors(rest, axis);
       },
     };
   }
 
   const dominant = createArm(false);
   const other = createArm(true);
+  signer.traverse((node) => {
+    if (node instanceof Mesh) node.castShadow = node.receiveShadow = !node.material.transparent;
+  });
   if (upgrade) requestAnimationFrame(() => requestAnimationFrame(() => upgrade(signer)));
 
   return {
@@ -118,7 +131,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
     look(view: View) {
       // From inside the signer the body would be in the way, and the light comes from behind them.
       const own = view === "own";
-      figure.scene.visible = dominant.sleeve.visible = other.sleeve.visible = !own;
+      body.visible = !own;
       sun.position.z = own ? -1 : 1;
       rim.position.z = -sun.position.z;
       const length = camera.position.distanceTo(controls.target);
