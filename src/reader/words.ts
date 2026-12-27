@@ -6,7 +6,7 @@ import { languages, type LanguageId } from "../languages";
 // One-handed signs with movement visible without face or body tracking.
 const supported = {
   lsm: ["adios", "lunes", "pizza", "noche", "elefante"],
-  asl: ["hello", "goodbye", "thanks", "yes", "where", "hungry", "pizza", "sorry", "please"],
+  asl: ["hello", "goodbye", "thankyou", "yes", "where", "hungry", "pizza", "sorry", "please"],
 };
 
 export function wordSigns(language: LanguageId) {
