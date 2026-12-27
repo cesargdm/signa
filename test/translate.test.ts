@@ -130,3 +130,13 @@ test("the wrist stays in front of the chin during PÁJARO without mutating the t
   expect(rotation.angleTo(steps[0]!.state.hand.rotation)).toBeLessThan(1e-6);
   expect(steps[0]!.state.hand.position).toEqual(original);
 });
+
+test("TORO keeps its mirrored hands together through the turn", () => {
+  const steps = timeline(bind, translate("toro", languages.lsm));
+  let time = duration(steps.slice(0, 1));
+  for (const step of steps.slice(1)) {
+    const { hand, other } = sampleFigure(steps, time + step.travel / 2)!.state;
+    expect(hand.position).toEqual(other.position);
+    time += step.travel + step.hold;
+  }
+});

@@ -33,9 +33,12 @@ export function sampleFigure(steps: Step[], time: number) {
         previous && time > 0 && time < step.travel &&
         Math.max(previous.state.focus.y, step.state.focus.y) > 0.19
       ) {
-        const travel = previous.state.hand.position.distanceTo(step.state.hand.position);
-        const arc = previous.label !== step.label ? 0.062 : Math.min(0.02, travel * 0.13);
-        current.state.hand.position.z += arc * Math.sin(Math.PI * time / step.travel);
+        const lift = Math.sin(Math.PI * time / step.travel);
+        for (const side of ["hand", "other"] as const) {
+          const travel = previous.state[side].position.distanceTo(step.state[side].position);
+          const arc = previous.label !== step.label && side === "hand" ? 0.062 : Math.min(0.02, travel * 0.13);
+          current.state[side].position.z += arc * lift;
+        }
       }
       break;
     }
