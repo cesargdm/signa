@@ -9,7 +9,14 @@ const notices = await Promise.all(
     return texts.length ? `==> ${name} <==\n${texts.join("\n")}` : "";
   }),
 );
-await Bun.write("dist/third-party-licenses.txt", notices.join("\n"));
+const aslLexNotice = `==> ASL-LEX 2.0 (CC BY 4.0) <==
+ASL phonological word data adapted from ASL-LEX 2.0:
+Sehyr, Z. S., Caselli, N., Cohen-Goldberg, A. M., & Emmorey, K. (2021).
+The ASL-LEX 2.0 Project: A Database of Lexical and Phonological Properties for 2,723 Signs in American Sign Language.
+Behavior Research Methods. https://osf.io/zpha4/
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/`;
+
+await Bun.write("dist/third-party-licenses.txt", [...notices.filter(Boolean), aslLexNotice].join("\n\n"));
 
 const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js" && f !== "_headers").sort();
 const hasher = new Bun.CryptoHasher("sha1");

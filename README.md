@@ -10,8 +10,8 @@ One Expo app for the web, iOS and Android. Signing works offline: on the web aft
 
 ## What it covers
 
-- LSM: the alphabet, numbers 1–10 and about 240 words (food, animals, house, family, calendar, colours, body, pronouns and common verbs). Everything else is fingerspelled.
-- ASL: the alphabet, written from general knowledge and not checked against a source.
+- LSM: the alphabet, numbers 1–10 and over 1,500 cited words (from *Manos con voz* and the CDMX LSM dictionary). Everything else is fingerspelled.
+- ASL: the alphabet, numbers 0–10 and over 2,100 cited words (with 4,300+ English word mappings from ASL-LEX 2.0). Everything else is fingerspelled.
 - Speech to sign: the system recognizer on iOS and Android, on the device when the language is installed; the Web Speech API in browsers (Chrome, Edge, Safari), which may send the audio to its servers and needs a connection. Signing is slower than speech, so phrases queue.
 - Text can be read aloud with the system voice.
 - Not yet: facial expression, sign language grammar (text is signed word by word).
@@ -48,7 +48,8 @@ A sign is data: a handshape, where the palm and fingers face, a place on the bod
 
 ## Sources
 
-- LSM signs were transcribed from *Manos con voz. Diccionario de Lengua de Señas Mexicana* (Libre Acceso / CONAPRED, 2011). The dictionary is not included here and this repository's license does not cover it.
+- LSM signs were transcribed from *Manos con voz. Diccionario de Lengua de Señas Mexicana* (Libre Acceso / CONAPRED, 2011) and *Diccionario de Lengua de Señas Mexicana de la Ciudad de México* (Gobierno de la Ciudad de México / Cruz Aldrete et al., 2017). The dictionaries are not included here and this repository's license does not cover them.
+- ASL word signs were transcribed from [ASL-LEX 2.0](https://osf.io/zpha4/) (Sehyr, Z. S., Caselli, N., Cohen-Goldberg, A. M., & Emmorey, K., 2021, *Behavior Research Methods*, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with numbers 0–10 from [ASL University / Lifeprint](https://www.lifeprint.com/asl101/pages-signs/n/numbers.htm). Phonological codes were adapted into 3D keyframes for this rig.
 - `src/render/signer.glb` uses the [MakeHuman base mesh and young male and female morph targets](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data) for the head and neck ([CC0 1.0](https://www.makehumancommunity.org/about/license.html)). The [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) (CC0 1.0) supply the adapted face textures (young_caucasian_male and young_caucasian_female2), brown iris, eyebrow008 and eyebrow002, eyelashes01, short02 and long01 hair and the shirt mesh, ambient occlusion and normal map from male_casualsuit06. Only the shirt is included from the outfit. Both heads, hairstyles, shirt weights, collar and fit were adapted for the signer.
 - `src/render/right.glb` adapts `dist/profiles/generic-hand/right.glb` from [WebXR Input Profiles assets 1.0.20](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20) (MIT, copyright 2019 Amazon). Subdivision, wrist shaping, skin weights and vertex colors preserve the original skeleton. The hand file embeds the MIT notice.
 - `signer-lite.glb` and `right-lite.glb` are reduced meshes of the same assets, generated with [meshoptimizer 1.1.1](https://github.com/zeux/meshoptimizer) (MIT). Their respective source licenses and credits above apply.
