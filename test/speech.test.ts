@@ -82,3 +82,29 @@ test("asks for another tap when downloading the language pack needs one", async 
   await Bun.sleep(1);
   expect([starts, installs]).toEqual([2, 2]);
 });
+
+test("gives up on a recognizer that hears speech and writes nothing, or ends as soon as it starts", async () => {
+  let ends = false;
+  class Speech {
+    static available = async () => "unavailable";
+    processLocally = false;
+    onspeechstart!: () => void;
+    onend!: () => void;
+    start() {
+      queueMicrotask(() => (ends ? this.onend() : this.onspeechstart()));
+    }
+    abort() {
+      this.onend();
+    }
+  }
+  Object.assign(globalThis, { SpeechRecognition: Speech });
+  const stopped: (string | undefined)[] = [];
+  const on = { heard: () => {}, stopped: (error?: string) => stopped.push(error) };
+
+  listen("es-MX", on, 1);
+  await Bun.sleep(10);
+  ends = true;
+  listen("es-MX", on, 1);
+  await Bun.sleep(10);
+  expect(stopped).toEqual(["deaf", "aborted"]);
+});

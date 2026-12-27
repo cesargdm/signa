@@ -44,7 +44,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #words li { padding: 0.2rem 0.625rem; border-radius: 6px; background: var(--surface); color: var(--muted); font-weight: 600; white-space: nowrap; }
 #words li[aria-current] { background: var(--accent); color: var(--on-accent); }
 #heard { font-size: 0.85rem; color: var(--muted); }
-#heard:empty { display: none; }
+#heard:empty, #debug:empty { display: none; }
+#debug { max-height: 8rem; margin: 0; overflow-y: auto; font-size: 0.7rem; color: var(--muted); }
 
 aside { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem 0.875rem 1rem; }
 form { display: flex; gap: 0.5rem; }
