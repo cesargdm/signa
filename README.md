@@ -4,13 +4,16 @@ Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or Americ
 
 **Demo:** https://ensenas.cesargdm.com
 
+One Expo app for the web, iOS and Android. Signing works offline: on the web after the first visit.
+
 > Experimental. No sign has been reviewed by Deaf signers. It is not a substitute for a human interpreter.
 
 ## What it covers
 
 - LSM: the alphabet, numbers 1–10 and about 240 words (food, animals, house, family, calendar, colours, body, pronouns and common verbs). Everything else is fingerspelled.
 - ASL: the alphabet, written from general knowledge and not checked against a source.
-- Speech: in browsers with the Web Speech API (Chrome, Edge, Safari). The browser may send the audio to its own servers. Signing is slower than speech, so phrases queue.
+- Speech to sign: the system recognizer on iOS and Android, on the device when the language is installed; the Web Speech API in browsers (Chrome, Edge, Safari), which may send the audio to its servers and needs a connection. Signing is slower than speech, so phrases queue.
+- Text can be read aloud with the system voice.
 - Not yet: facial expression, sign language grammar (text is signed word by word).
 
 ## Run it
@@ -19,10 +22,12 @@ Needs [Bun](https://bun.sh).
 
 ```sh
 bun install
-bun run dev
+bun run dev       # web
+bun run ios       # development build, needs Xcode
+bun run android   # development build, needs the Android SDK
 ```
 
-URL parameters: `text`, `lang=asl`, `view=quarter|side|own`, `close` (zoom on the signing hand), `sheet` (every sign side by side, for review; add `only=food`, `animals`, `house`, `family`, `school` or `other` for one group).
+URL parameters: `text`, `lang=asl`, `view=quarter|side|own`, `close` (zoom on the signing hand), `sheet` (every sign side by side, for review; add `only=food`, `animals`, `house`, `family`, `school` or `other` for one group), `debug` (show what the recognizer reports). Web only; `sheet` renders in the browser.
 
 ```sh
 bun test
@@ -36,7 +41,8 @@ bun run deploy   # Cloudflare Workers, maintainer only
 |---|---|
 | `src/core/` | Sign model, hand posing, arm reach, text to timeline |
 | `src/languages/` | One file of signs per language |
-| `src/render/` | three.js signer |
+| `src/render/` | three.js signer (WebGPU, WebGL 2 in browsers without it) |
+| `src/app.tsx` | The screen, shared by the three platforms |
 
 A sign is data: a handshape, where the palm and fingers face, a place on the body and a movement. See `src/languages/lsm.ts`.
 

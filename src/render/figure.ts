@@ -1,12 +1,9 @@
-import { Vector3 } from "three";
-import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { Vector3, type Object3D } from "three";
 import { FOREARM } from "../core/rig";
 import { SHOULDER, solveElbow } from "../core/body";
 import { sample, type HandState, type SignerState, type Step } from "../core/timeline";
-import figureUrl from "./signer.glb" with { type: "file" };
 
-export async function createFigure(loader: GLTFLoader) {
-  const { scene } = await loader.loadAsync(figureUrl);
+export function createFigure(scene: Object3D) {
   const sleeve = scene.getObjectByName("Sleeve")!;
   sleeve.removeFromParent();
   sleeve.position.copy(SHOULDER);

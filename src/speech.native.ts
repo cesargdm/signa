@@ -1,0 +1,83 @@
+import { Platform } from "react-native";
+import { ExpoSpeechRecognitionModule as Speech } from "expo-speech-recognition";
+import type { Status } from "./speech";
+
+export const canListen = () => Speech.isRecognitionAvailable();
+
+/** Whether this phone can write down `lang` without a connection. */
+async function onDevice(lang: string, log?: (line: string) => void) {
+  if (!Speech.supportsOnDeviceRecognition()) return false;
+  if (Platform.OS !== "android") return true;
+  const { installedLocales } = await Speech.getSupportedLocales({});
+  if (installedLocales.includes(lang)) return true;
+  // Asks the system to fetch the language for next time; this session still uses the network.
+  void Speech.androidTriggerOfflineModelDownload({ locale: lang }).catch((error) => log?.(`download ${error}`));
+  return false;
+}
+
+/** Listens until stopped. Returns how to stop. */
+export function listen(
+  lang: string,
+  on: {
+    heard(text: string, final: boolean): void;
+    stopped(error?: string): void;
+    status?(status: Status): void;
+    log?(line: string): void;
+  },
+): () => void {
+  let wanted = true;
+  let failed: string | undefined;
+  let local = false;
+  let began = 0;
+  let quickEnds = 0;
+
+  const start = () => {
+    began = Date.now();
+    on.status?.("connecting");
+    on.log?.(`start ${lang}${local ? " on device" : ""}`);
+    Speech.start({
+      lang,
+      interimResults: true,
+      continuous: true,
+      addsPunctuation: false,
+      requiresOnDeviceRecognition: local,
+    });
+  };
+  const finish = () => {
+    for (const listener of listeners) listener.remove();
+    on.stopped(failed);
+  };
+  const listeners = [
+    Speech.addListener("audiostart", () => on.status?.("ready")),
+    Speech.addListener("speechstart", () => on.status?.("speech")),
+    Speech.addListener("result", ({ results, isFinal }) => on.heard(results[0]?.transcript.trim() ?? "", isFinal)),
+    Speech.addListener("error", ({ error, message }) => {
+      on.log?.(`error ${error} ${message}`);
+      if (error !== "no-speech" && error !== "speech-timeout" && error !== "aborted") failed = error;
+    }),
+    Speech.addListener("end", () => {
+      on.log?.("end");
+      quickEnds = Date.now() - began < 1000 ? quickEnds + 1 : 0;
+      if (!failed && quickEnds >= 3) failed = "aborted";
+      if (wanted && !failed) start();
+      else finish();
+    }),
+  ];
+
+  void (async () => {
+    const { granted } = await Speech.requestPermissionsAsync();
+    if (!granted) failed = "not-allowed";
+    else local = await onDevice(lang, on.log);
+    if (wanted && !failed) start();
+    else finish();
+  })().catch((error) => {
+    on.log?.(String(error));
+    failed = "unknown";
+    finish();
+  });
+
+  return () => {
+    wanted = false;
+    Speech.abort();
+  };
+}
