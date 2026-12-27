@@ -8,7 +8,10 @@ export const canListen = () => Speech.isRecognitionAvailable();
 async function onDevice(lang: string, log?: (line: string) => void) {
   if (!Speech.supportsOnDeviceRecognition()) return false;
   if (Platform.OS !== "android") return true;
-  const { installedLocales } = await Speech.getSupportedLocales({});
+  // Some Android phones can't answer this. The network recognizer still works on them.
+  const supported = await Speech.getSupportedLocales({}).catch((error) => log?.(`locales ${error}`));
+  if (!supported) return false;
+  const { installedLocales } = supported;
   if (installedLocales.includes(lang)) return true;
   // Asks the system to fetch the language for next time; this session still uses the network.
   void Speech.androidTriggerOfflineModelDownload({ locale: lang }).catch((error) => log?.(`download ${error}`));

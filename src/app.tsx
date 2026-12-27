@@ -142,7 +142,7 @@ export function App() {
     void Voice.stop();
     setCaption("");
     setStatus("connecting");
-    stop.current = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
+    const end = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
       heard(phrase, final) {
         setCaption(phrase);
         if (final) queue(phrase);
@@ -151,11 +151,14 @@ export function App() {
       // ?debug shows what the recognizer reports.
       log: params.has("debug") ? (line) => setLog((lines) => [...lines.slice(-20), line]) : undefined,
       stopped(error) {
+        // A session that was replaced reports late.
+        if (stop.current !== end) return;
         stop.current = undefined;
         setStatus(undefined);
         if (error) setCaption(PROBLEMS[error] ?? "No se pudo usar el micrófono.");
       },
     });
+    stop.current = end;
   };
 
   const onSurface = (surface: Surface) => {
@@ -313,6 +316,9 @@ export function App() {
         <View style={{ flexDirection: "row", gap: 6 }}>
           {dropdown("Lengua", LANGUAGES, lang, (id) => {
             stop.current?.();
+            // Cleared now so the phrase below can be read aloud.
+            stop.current = undefined;
+            setStatus(undefined);
             live.current.lang = id;
             setLang(id);
             say(text || "a");
@@ -391,7 +397,7 @@ export function App() {
             <Text style={[label, { color: c.onAccent }]}>Señar</Text>
           </Pressable>
         </View>
-        {canListen() && (
+        {canListen() && scene && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={status ? "Detener" : "Hablar"}
