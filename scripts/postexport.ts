@@ -35,7 +35,7 @@ for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuff
 // The camera reader is large and fetches its model online anyway, so it isn't kept for offline use.
 // Full-detail models are kept once a page has asked for them, so a slow link only installs the light ones.
 // The server redirects /index.html to /, and a cached redirect cannot answer a navigation.
-const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/") && (!f.endsWith(".glb") || f.includes("-lite."))).map((f) => `/${f}`);
+const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/") && !f.startsWith("screenshot-") && (!f.endsWith(".glb") || f.includes("-lite."))).map((f) => `/${f}`);
 
 await Bun.write(
   "dist/sw.js",

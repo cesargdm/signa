@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   type ScrollViewInstance,
+  Share,
   type GestureResponderEvent,
   Text,
   TextInput,
@@ -35,6 +36,14 @@ import { Stage } from "./stage";
 const SITE = "https://ensenas.cesargdm.com";
 const web = Platform.OS === "web";
 const params = new URLSearchParams(web ? location.search : "");
+/** Choices kept between visits. The address still wins over them. */
+const saved: { lang?: string; face?: string; speed?: number } = (() => {
+  try {
+    return JSON.parse((web && localStorage.getItem("ensenas")) || "{}") ?? {};
+  } catch {
+    return {};
+  }
+})();
 
 const palettes = {
   light: { bg: "#fff", surface: "#edf2f7", ink: "#0f172a", muted: "#475569", accent: "#1d4ed8", onAccent: "#fff", mic: "#0f766e" },
@@ -70,13 +79,13 @@ export function App() {
   const c = palettes[useColorScheme() === "dark" ? "dark" : "light"];
   const window = useWindowDimensions();
 
-  const [lang, setLang] = useState<LanguageId>(params.get("lang") === "asl" ? "asl" : "lsm");
-  const [face, setFace] = useState(params.get("face") === "female" ? "female" : "male");
+  const [lang, setLang] = useState<LanguageId>((params.get("lang") ?? saved.lang) === "asl" ? "asl" : "lsm");
+  const [face, setFace] = useState((params.get("face") ?? saved.face) === "female" ? "female" : "male");
   const [angle, setAngle] = useState<Angle>((params.get("view") ?? "") in VIEWS ? (params.get("view") as Angle) : "front");
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState(SPEEDS.find(([s]) => s === saved.speed)?.[0] ?? 1);
   const [closeUp, setCloseUp] = useState(params.has("close"));
   const [aloud, setAloud] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(params.get("text") ?? "");
   const [words, setWords] = useState<string[]>([]);
   const [now, setNow] = useState("");
   const [word, setWord] = useState(-1);
@@ -146,6 +155,20 @@ export function App() {
     setWords((shown) => [...shown.slice(0, offset), ...plan.words]);
   };
 
+  const share = async () => {
+    const url = `${SITE}/?${new URLSearchParams({ lang, ...(text.trim() && { text: text.trim() }) })}`;
+    try {
+      await Share.share(web ? { url, title: "En Señas" } : { message: url });
+    } catch (error) {
+      // Closing the share sheet is not a failure.
+      if (!web || (error as Error).name === "AbortError") return;
+      await navigator.clipboard?.writeText(url).then(
+        () => setCaption("Enlace copiado"),
+        () => setCaption(url),
+      );
+    }
+  };
+
   const dictate = () => {
     if (stop.current) return stop.current();
     void Voice.stop();
@@ -201,7 +224,41 @@ export function App() {
   useEffect(() => {
     // Everything is kept on the device after the first visit. The dev server has no worker.
     if (web && !__DEV__) void navigator.serviceWorker?.register("/sw.js");
+    // An installed app asks the browser not to evict what it works offline with.
+    if (web && matchMedia("(display-mode: standalone)").matches) void navigator.storage?.persist?.();
   }, []);
+
+  useEffect(() => {
+    if (!web) return;
+    try {
+      localStorage.setItem("ensenas", JSON.stringify({ lang, face, speed }));
+    } catch {
+      // Storage can be blocked; the choices just don't stick.
+    }
+  }, [lang, face, speed]);
+
+  // The screen stays on while someone is dictating to it.
+  const listening = !!status;
+  useEffect(() => {
+    if (!web || !listening || !navigator.wakeLock) return;
+    let lock: WakeLockSentinel | undefined;
+    let done = false;
+    // The browser drops the lock whenever the page is hidden.
+    const hold = () => {
+      if (document.visibilityState !== "visible") return;
+      void navigator.wakeLock.request("screen").then(
+        (next) => (done ? void next.release() : (lock = next)),
+        () => {},
+      );
+    };
+    hold();
+    document.addEventListener("visibilitychange", hold);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", hold);
+      void lock?.release();
+    };
+  }, [listening]);
 
   useEffect(() => {
     if (!scene) return;
@@ -378,6 +435,7 @@ export function App() {
             say(text || "a");
           })}
           {chip("Señas", false, () => setDictionary(true))}
+          {chip("Compartir", false, () => void share())}
         </View>
       </View>
       <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -529,18 +587,20 @@ export function App() {
           </Pressable>
         </Modal>
         <Modal visible={dictionary} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDictionary(false)}>
-          <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={[column, { gap: 12, paddingVertical: 16 }]}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Text style={[label, { fontSize: 16 }]}>Señas disponibles</Text>
-              {chip("Cerrar", false, () => setDictionary(false))}
-            </View>
-            {keys}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 8 }}>
-              {link("Código en GitHub", "https://github.com/cesargdm/text-to-sign")}
-              {link("Solo uso no comercial", "https://polyformproject.org/licenses/noncommercial/1.0.0")}
-              {link("Licencias de terceros", `${SITE}/third-party-licenses.txt`)}
-            </View>
-          </ScrollView>
+          <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
+            <ScrollView contentContainerStyle={[column, { gap: 12, paddingVertical: 16 }]}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={[label, { fontSize: 16 }]}>Señas disponibles</Text>
+                {chip("Cerrar", false, () => setDictionary(false))}
+              </View>
+              {keys}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 8 }}>
+                {link("Código en GitHub", "https://github.com/cesargdm/text-to-sign")}
+                {link("Solo uso no comercial", "https://polyformproject.org/licenses/noncommercial/1.0.0")}
+                {link("Licencias de terceros", `${SITE}/third-party-licenses.txt`)}
+              </View>
+            </ScrollView>
+          </SafeAreaView>
         </Modal>
       </SafeAreaView>
     </SafeAreaProvider>
