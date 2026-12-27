@@ -270,7 +270,7 @@ describe("build & phonology helpers", () => {
 
     const transition = decodeSign({ g: "TR", c: "test", s: "a", es: "5", l: "forehead", el: "chin", p: "self", f: ["up", "in"], y: "one", m: "down" });
     expect(transition.frames).toHaveLength(2);
-    expect(transition.frames[0].at?.place).toBe("temple");
+    expect(transition.frames[0].at?.place).toBe("forehead");
     expect(transition.frames[1]!.at?.place).toBe("chin");
 
     // Location transitions compose with movement patterns (e.g. twist on ASL DOOR).

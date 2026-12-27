@@ -1,5 +1,6 @@
 // Unified real-time sign-to-text/speech recognizer merging words (1-hand motion + 1/2-hand recorded sequences),
 // alphabet letters (static + dynamic J/Z/Ñ/K), and disjoint numbers without losing recognition accuracy.
+import { handInBodySpace, type BodyCue, type BodyLandmarks } from "../core/cues";
 import type { Skeleton } from "../core/rig";
 import type { LanguageId } from "../languages";
 import { analyzeHand, type Point3 } from "./features";
@@ -12,7 +13,7 @@ import {
   type RecognizeMode,
 } from "./recognize";
 import { validHand } from "./sequence";
-import { supportedWords, wordReader } from "./words";
+import { createWordReader, supportedWords } from "./words";
 
 export type ReaderScope = "all" | "words" | "letters" | "numbers";
 
@@ -32,6 +33,8 @@ export type UnifiedStep = {
   hasHand: boolean;
   /** Non-empty when a word sign just matched and the user can lower hands or continue. */
   wordDetected: string;
+  /** Active canonical head/shoulder/chest/space cue when upper-body landmarks are tracked. */
+  bodyCue?: BodyCue;
 };
 
 export function scopeSymbols(language: LanguageId, scope: ReaderScope): { symbols: string[]; words: string[] } {
@@ -46,7 +49,7 @@ export function scopeSymbols(language: LanguageId, scope: ReaderScope): { symbol
  * in a single real-time pipeline with zero cross-channel interference.
  */
 export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope: ReaderScope = "all") {
-  let words = scope === "all" || scope === "words" ? wordReader(bind, language) : undefined;
+  let words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
   const speller = createSmoothSpeller(350, language);
   const staticMode: RecognizeMode | undefined =
     scope === "words" ? undefined : scope === "all" ? "unified" : scope;
@@ -70,14 +73,14 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
       speller.reset();
       motion.reset();
       temporal?.reset();
-      words = scope === "all" || scope === "words" ? wordReader(bind, language) : undefined;
+      words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
       suppressStaticUntil = 0;
       lastHandTime = -Infinity;
       clearSegment();
     },
     flush(time = Infinity): CommitEvent | undefined {
       if (!words) return undefined;
-      const word = words([], time);
+      const { word } = words([], time);
       const accept = Boolean(word && (scope === "words" || usedTwoHands || !committedStaticInSegment));
       clearSegment();
       return accept ? { text: word, kind: "word" } : undefined;
@@ -87,11 +90,20 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
       other: Point3[],
       reportedLeft: boolean,
       time: number,
+      body?: BodyLandmarks,
       worldPoints?: readonly Point3[],
     ): UnifiedStep {
       const hasPrimary = validHand(points);
       const hasOther = validHand(other);
       const twoHanded = hasPrimary && hasOther;
+      const bodySpace =
+        body && hasPrimary
+          ? handInBodySpace(
+              { x: (points[8]!.x + points[9]!.x) * 0.5, y: (points[8]!.y + points[9]!.y) * 0.5 },
+              body,
+            )
+          : undefined;
+      const bodyCue = bodySpace?.cue;
 
       if (hasPrimary && (time < lastHandTime || time - lastHandTime > 480)) {
         clearSegment();
@@ -104,7 +116,9 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
         temporal?.reset();
       }
 
-      const wordHit = words ? words(hasPrimary ? points : [], time, hasOther ? other : []) : "";
+      const wordMatch = words
+        ? words(hasPrimary ? points : [], time, hasOther ? other : [], body)
+        : { word: "", source: "" as const };
 
       // 1. Hand left the frame: keep segment flags intact until wordReader's 480ms flush window fires.
       if (!hasPrimary) {
@@ -119,21 +133,21 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
         temporal?.step(undefined, reportedLeft, time);
 
         const flushElapsed = Number.isFinite(lastHandTime) && (time < lastHandTime || time - lastHandTime > 480);
-        if (wordHit) {
+        if (wordMatch.word) {
           const accept = scope === "words" || usedTwoHands || !committedStaticInSegment;
           clearSegment();
           if (accept) {
             speller.reset();
             return {
-              commit: { text: wordHit, kind: "word" },
-              displayLabel: wordHit,
+              commit: { text: wordMatch.word, kind: "word" },
+              displayLabel: wordMatch.word,
               confidence: 95,
               progress: 1,
-              recognition: { ...emptyRec, label: wordHit, confidence: 95 },
+              recognition: { ...emptyRec, label: wordMatch.word, confidence: 95 },
               trail: [],
               twoHanded: false,
               hasHand: false,
-              wordDetected: wordHit,
+              wordDetected: wordMatch.word,
             };
           }
         } else if (flushElapsed) {
@@ -171,7 +185,12 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
 
       lastHandTime = time;
 
-      // 2. Real-time mid-gesture or pause-segmented word match: wins immediately over static letters.
+      // 2. Direct motion matches win immediately; pause-segmented recorded words obey the fingerspelling guard.
+      const wordHit =
+        wordMatch.word &&
+        (wordMatch.source === "motion" || scope === "words" || usedTwoHands || !committedStaticInSegment)
+          ? wordMatch.word
+          : "";
       if (wordHit) {
         const analysis = analyzeHand(points, worldPoints);
         speller.reset();
@@ -198,6 +217,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
           twoHanded,
           hasHand: true,
           wordDetected: wordHit,
+          bodyCue,
         };
       }
 
@@ -219,6 +239,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
           twoHanded,
           hasHand: true,
           wordDetected: lastWord,
+          bodyCue,
         };
       }
 
@@ -232,6 +253,24 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
         rec.confidence = 95;
       }
 
+      // In unified mode, hands anchored directly on the head/face are head-cued word signs, not fingerspelling.
+      if (scope === "all" && bodySpace?.onHead) {
+        speller.reset();
+        motion.reset();
+        temporal?.reset();
+        return {
+          displayLabel: lastWord,
+          confidence: lastWord ? 95 : 0,
+          progress: 0,
+          recognition: rec,
+          trail: [],
+          twoHanded: false,
+          hasHand: true,
+          wordDetected: lastWord,
+          bodyCue,
+        };
+      }
+
       if (time < suppressStaticUntil) {
         return {
           displayLabel: lastWord || rec.label,
@@ -242,6 +281,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
           twoHanded: false,
           hasHand: true,
           wordDetected: lastWord,
+          bodyCue,
         };
       }
 
@@ -263,6 +303,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
         twoHanded: false,
         hasHand: true,
         wordDetected: "",
+        bodyCue,
       };
     },
   };

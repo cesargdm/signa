@@ -5,15 +5,22 @@ import type { HandPose, Place } from "./types";
 // Metres. The signer faces +z, so their right side is -x.
 export const PLACES: Record<Place, Vector3> = {
   space: new Vector3(-0.19, 0.07, 0.26),
+  forehead: new Vector3(0, 0.345, 0.098),
   temple: new Vector3(-0.066, 0.318, 0.054),
+  eye: new Vector3(-0.032, 0.306, 0.087),
+  ear: new Vector3(-0.081, 0.292, 0.015),
+  nose: new Vector3(0, 0.275, 0.112),
   cheek: new Vector3(-0.05, 0.265, 0.081),
   mouth: new Vector3(0, 0.248, 0.108),
   chin: new Vector3(0, 0.219, 0.099),
+  neck: new Vector3(0, 0.168, 0.055),
+  shoulder: new Vector3(-0.14, 0.135, 0.12),
   chest: new Vector3(0, 0.02, 0.13),
   rest: new Vector3(-0.231, -0.419, 0.082),
 };
 
 export const SHOULDER = new Vector3(-0.181, 0.115, -0.005);
+export const LEFT_SHOULDER = new Vector3(-SHOULDER.x, SHOULDER.y, SHOULDER.z);
 export const UPPER_ARM = 0.29;
 export const FOREARM_LENGTH = 0.26;
 

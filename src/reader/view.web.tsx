@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import type { HandLandmarker } from "@mediapipe/tasks-vision";
+import type { HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
+import { bodyFrameFromPose, smoothBodyFrame, type BodyLandmarks } from "../core/cues";
 import type { Skeleton } from "../core/rig";
 import { localize, translator } from "../i18n";
 import { languages, type LanguageId } from "../languages";
@@ -63,6 +64,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const frameRef = useRef(0);
   const seekTimerRef = useRef(0);
   const detectorRef = useRef<HandLandmarker | undefined>(undefined);
+  const poseDetectorRef = useRef<PoseLandmarker | undefined>(undefined);
+  const bodyRef = useRef<BodyLandmarks | undefined>(undefined);
   const urlRef = useRef("");
   const readerRef = useRef<ReturnType<typeof createUnifiedReader> | undefined>(undefined);
   const speechStateRef = useRef(createTranscriptSpeech());
@@ -182,6 +185,9 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       }
       detectorRef.current?.close();
       detectorRef.current = undefined;
+      poseDetectorRef.current?.close();
+      poseDetectorRef.current = undefined;
+      bodyRef.current = undefined;
       sessionNoticeRef.current = message;
       setStatusText(message ? translator(liveRef.current.lang)(message) : "");
       setProgress(0);
@@ -232,7 +238,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     const frameData = { rawLandmarks: rawPts, result, mirror: false, showLabels: true, inferenceMs };
     drawHandOverlay(canvas, frameData);
     if (panel) {
-      renderDebuggerPanel(panel, frameData);
+      renderDebuggerPanel(panel, frameData, curLang);
       localize(panel, curLang);
     }
     if (!preserveNotice) {
@@ -264,29 +270,72 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       setProgress(0);
 
       try {
-        const { HandLandmarker } = await window.vision();
-        const model = await HandLandmarker.createFromOptions(
-          {
-            wasmLoaderPath: "/mediapipe/vision_wasm_internal.js",
-            wasmBinaryPath: "/mediapipe/vision_wasm_internal.wasm",
+        const { HandLandmarker, PoseLandmarker } = await window.vision();
+        const wasmFiles = {
+          wasmLoaderPath: "/mediapipe/vision_wasm_internal.js",
+          wasmBinaryPath: "/mediapipe/vision_wasm_internal.wasm",
+        };
+        const handPromise = HandLandmarker.createFromOptions(wasmFiles, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
           },
-          {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-            },
-            runningMode: "VIDEO",
-            numHands: 2,
-            minHandDetectionConfidence: 0.45,
-            minHandPresenceConfidence: 0.45,
-            minTrackingConfidence: 0.45,
+          runningMode: "VIDEO",
+          numHands: 2,
+          minHandDetectionConfidence: 0.45,
+          minHandPresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
+        }).then((hand) => {
+          if (id !== sessionRef.current) {
+            hand.close();
+            return undefined;
+          }
+          detectorRef.current = hand;
+          return hand;
+        });
+
+        const posePromise = PoseLandmarker.createFromOptions(wasmFiles, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
           },
-        );
-        if (id !== sessionRef.current) return model.close();
-        detectorRef.current = model;
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.45,
+          minPosePresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
+        })
+          .then((pose) => {
+            if (id !== sessionRef.current) {
+              pose.close();
+              return undefined;
+            }
+            poseDetectorRef.current = pose;
+            return pose;
+          })
+          .catch(() => undefined);
+
+        const [handModel, poseModel] = await Promise.all([handPromise, posePromise]);
+        if (!handModel || id !== sessionRef.current) {
+          if (handModel && detectorRef.current === handModel) {
+            handModel.close();
+            detectorRef.current = undefined;
+          }
+          if (poseModel && poseDetectorRef.current === poseModel) {
+            poseModel.close();
+            poseDetectorRef.current = undefined;
+          }
+          return;
+        }
+        const model = handModel;
+        bodyRef.current = undefined;
 
         const video = videoRef.current;
-        if (!video) return model.close();
+        if (!video) {
+          model.close();
+          poseModel?.close();
+          return;
+        }
         if (clip) {
           urlRef.current = URL.createObjectURL(clip);
           video.src = urlRef.current;
@@ -337,16 +386,26 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             try {
               const t0 = performance.now();
               const result = model.detectForVideo(video, mpTs);
+              const aspect = video.videoHeight / video.videoWidth;
+              if (poseModel) {
+                try {
+                  const poseRes = poseModel.detectForVideo(video, mpTs);
+                  const rawPose = poseRes.landmarks[0];
+                  const nextBody = rawPose ? bodyFrameFromPose(rawPose, aspect) : undefined;
+                  bodyRef.current = nextBody ? smoothBodyFrame(bodyRef.current, nextBody) : undefined;
+                } catch {
+                  // Pose tracking is additive; keep hand recognition running on pose hiccups.
+                }
+              }
               const hand = result.landmarks[0];
               const otherRaw = result.landmarks[1];
-              const aspect = video.videoHeight / video.videoWidth;
               const reportedLeft = result.handedness[0]?.[0]?.categoryName === "Left";
               const scale = (p: Point3) => ({ x: p.x, y: p.y * aspect, z: p.z });
               const pts = hand ? hand.map(scale) : [];
               const otherPts = otherRaw ? otherRaw.map(scale) : [];
               const worldPts = result.worldLandmarks?.[0];
 
-              const out = reader.step(pts, otherPts, reportedLeft, time, worldPts);
+              const out = reader.step(pts, otherPts, reportedLeft, time, bodyRef.current, worldPts);
               const inferenceMs = performance.now() - t0;
 
               syncCanvasSize(video.videoWidth, video.videoHeight);
@@ -354,6 +413,9 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               const debugFrame = {
                 rawLandmarks: hand,
                 other: otherRaw,
+                body: bodyRef.current,
+                bodyAspect: aspect,
+                bodyCue: out.bodyCue,
                 result: out.recognition,
                 reportedLeft,
                 mirror: liveRef.current.mirror,
@@ -363,7 +425,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               };
               if (overlayRef.current) drawHandOverlay(overlayRef.current, debugFrame);
               if (liveRef.current.debugOpen && debugPanelRef.current) {
-                renderDebuggerPanel(debugPanelRef.current, debugFrame);
+                renderDebuggerPanel(debugPanelRef.current, debugFrame, activeLang);
                 localize(debugPanelRef.current, activeLang);
               }
 

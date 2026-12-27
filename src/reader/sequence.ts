@@ -1,6 +1,14 @@
+import {
+  bodyMismatchPenalty,
+  handInBodySpace,
+  summarizeObservedBody,
+  type BodyLandmarks,
+  type BodySpacePoint,
+  type SignBodyProfile,
+} from "../core/cues";
 import type { Point3 } from "./features";
 
-export type Observation = { time: number; hands: Point3[][] };
+export type Observation = { time: number; hands: Point3[][]; body?: BodyLandmarks };
 
 export type SequenceCandidate = {
   label: string;
@@ -13,7 +21,6 @@ export type SequenceResult = {
   confidence: number;
   candidates: SequenceCandidate[];
 };
-
 const bins = 8;
 // Each hand contributes a wrist offset and six wrist-relative 3D landmarks per bin.
 const width = 20;
@@ -35,7 +42,7 @@ export function validHand(points: Point3[]) {
 // Bridge brief 1–3 frame tracking dropouts (plus 1-frame boundary dropouts) in two-hand segments
 // without altering genuine one-hand signs or transitions.
 function bridgeDropouts(frames: Observation[]): Observation[] {
-  const out = frames.map((f) => ({ time: f.time, hands: f.hands }));
+  const out = frames.map((f) => ({ time: f.time, hands: f.hands, body: f.body }));
   const lerpHand = (a: Point3[], b: Point3[], t: number): Point3[] =>
     a.map((p, k) => ({
       x: p.x + (b[k]!.x - p.x) * t,
@@ -146,6 +153,8 @@ type SeqFeatures = {
   disp: Float32Array;
   vNorm: Float32Array;
   dNorm: Float32Array;
+  wristMotion: number;
+  poseMotion: number;
 };
 
 const featureCache = new WeakMap<Float32Array, SeqFeatures>();
@@ -162,6 +171,8 @@ function featuresOf(raw: Float32Array): SeqFeatures {
   const startX = [0, 0];
   const startY = [0, 0];
   const hasStart = [false, false];
+  let wristMotion = 0;
+  let poseMotion = 0;
 
   for (let b = 0; b < bins; b++) {
     for (let s = 0; s < 2; s++) {
@@ -170,6 +181,13 @@ function featuresOf(raw: Float32Array): SeqFeatures {
       for (let k = 2; k < width; k++) energy += Math.abs(raw[off + k]!);
       if (energy < 0.2) continue;
       active[b * 2 + s] = 1;
+      if (b > 0 && active[(b - 1) * 2 + s]) {
+        const poff = (b - 1) * stride + s * width;
+        wristMotion += Math.hypot(raw[off]! - raw[poff]!, raw[off + 1]! - raw[poff + 1]!);
+        let lmDiff2 = 0;
+        for (let k = 2; k < width; k++) lmDiff2 += (raw[off + k]! - raw[poff + k]!) ** 2;
+        poseMotion += Math.sqrt(lmDiff2);
+      }
       if (!hasStart[s]) {
         startX[s] = raw[off]!;
         startY[s] = raw[off + 1]!;
@@ -220,9 +238,29 @@ function featuresOf(raw: Float32Array): SeqFeatures {
   vNorm[1] = Math.sqrt(vNorm[1]!);
   dNorm[0] = Math.sqrt(dNorm[0]!);
   dNorm[1] = Math.sqrt(dNorm[1]!);
-  const result = { shapes, vel, disp, vNorm, dNorm };
+  const result = { shapes, vel, disp, vNorm, dNorm, wristMotion, poseMotion };
   featureCache.set(raw, result);
   return result;
+}
+
+// Reject stationary or tiny-jitter holds when the matched reference relies on real movement.
+function motionConsistent(inputFeat: SeqFeatures, bestRef: Float32Array, primaryRef: Float32Array): boolean {
+  const refFeat = featuresOf(bestRef);
+  const primFeat = featuresOf(primaryRef);
+  const refWrist = Math.max(refFeat.wristMotion, primFeat.wristMotion * 0.5);
+  const refPose = Math.max(refFeat.poseMotion, primFeat.poseMotion * 0.5);
+  const refTotal = refWrist + refPose;
+  if (refTotal < 0.6) return true;
+  const inTotal = inputFeat.wristMotion + inputFeat.poseMotion;
+  if (inTotal < Math.max(0.42, refTotal * 0.22)) return false;
+  if (
+    refWrist >= 0.85 &&
+    inputFeat.wristMotion < Math.min(0.28, refWrist * 0.16) &&
+    inputFeat.poseMotion < refPose * 0.35
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function rotateView(raw: Float32Array, yaw: number, pitch: number): Float32Array {
@@ -514,18 +552,52 @@ function seqConfidence(ratio: number): number {
 }
 
 /** Matches a recorded sequence of 1- or 2-hand observations against reference word models. */
-export function analyzeSequence(frames: Observation[], models: Map<string, Float32Array[]>): SequenceResult {
+export function analyzeSequence(
+  frames: Observation[],
+  models: Map<string, Float32Array[]>,
+  bodyProfiles?: Map<string, SignBodyProfile>,
+): SequenceResult {
   if (frames.length < 5 || frames.at(-1)!.time - frames[0]!.time < 220 || models.size === 0) {
     return { word: "", confidence: 0, candidates: [] };
   }
   const input = describeSequence(frames, false);
   const mirrored = describeSequence(frames, true);
+
+  // When head/shoulder landmarks are available on enough frames, extract body-space cues to disambiguate candidates.
+  let observedBody: ReturnType<typeof summarizeObservedBody>;
+  if (bodyProfiles && bodyProfiles.size > 0) {
+    const bodySamples: BodySpacePoint[] = [];
+    for (const f of frames) {
+      if (!f.body || !f.hands.length) continue;
+      // Pick the highest hand in frame (dominant active hand for head/shoulder contact signs).
+      let bestHand = f.hands[0]!;
+      for (let i = 1; i < f.hands.length; i++) {
+        if (f.hands[i]![9]!.y < bestHand[9]!.y) bestHand = f.hands[i]!;
+      }
+      const palmPt = bestHand[9]!;
+      const tipPt = bestHand[8]!;
+      bodySamples.push(handInBodySpace({ x: (palmPt.x + tipPt.x) * 0.5, y: (palmPt.y + tipPt.y) * 0.5 }, f.body));
+    }
+    if (bodySamples.length >= Math.max(3, frames.length * 0.3)) {
+      observedBody = summarizeObservedBody(bodySamples);
+    }
+  }
+
   const two = frames.filter((f) => f.hands.length === 2).length >= frames.length * 0.3;
+  const bodyWeight = two ? 0.042 : 0.032;
   const swapped = two ? swapSlots(input) : undefined;
   const swappedMirrored = two ? swapSlots(mirrored) : undefined;
 
   // Stage 1: coarse alignment across all labels (including slot-swapped views for crossed-start 2-hand signs).
-  const ranked: { label: string; d: number; scaled: number; rR: number; bestRef: Float32Array; refs: Float32Array[] }[] = [];
+  const ranked: {
+    label: string;
+    d: number;
+    scaled: number;
+    rR: number;
+    bodyPen: number;
+    bestRef: Float32Array;
+    refs: Float32Array[];
+  }[] = [];
   for (const [label, refs] of models) {
     if (refs.length === 0) continue;
     let d = Infinity;
@@ -544,7 +616,10 @@ export function analyzeSequence(frames: Observation[], models: Map<string, Float
         bestRef = ref;
       }
     }
-    if (Number.isFinite(d)) ranked.push({ label, d, scaled: d, rR: 0.05, bestRef, refs });
+    const expectedBody = observedBody ? bodyProfiles?.get(label) : undefined;
+    const bodyPen = observedBody && expectedBody ? bodyMismatchPenalty(observedBody, expectedBody) * bodyWeight : 0;
+    const totalD = d + bodyPen;
+    if (Number.isFinite(totalD)) ranked.push({ label, d: totalD, scaled: totalD, rR: 0.05, bodyPen, bestRef, refs });
   }
   ranked.sort((a, b) => a.d - b.d);
 
@@ -566,7 +641,7 @@ export function analyzeSequence(frames: Observation[], models: Map<string, Float
     for (let r = 0; r < item.refs.length; r++) {
       const ref = item.refs[r]!;
       for (let v = 0; v < views.length; v++) {
-        const cand = distance(views[v]!.v, ref) + views[v]!.pen;
+        const cand = distance(views[v]!.v, ref) + views[v]!.pen + item.bodyPen;
         if (cand < item.d) {
           item.d = cand;
           item.bestRef = ref;
@@ -582,6 +657,7 @@ export function analyzeSequence(frames: Observation[], models: Map<string, Float
 
   let word = "";
   let confRatio = bestRaw.d / (two ? 0.145 : 0.048);
+  const inputFeat = featuresOf(input);
 
   if (ranked.length >= 8) {
     // Local-scaling CSLS: normalize each shortlisted label by its matched recording's 5-NN neighborhood radius
@@ -611,14 +687,21 @@ export function analyzeSequence(frames: Observation[], models: Map<string, Float
       rQuery < 0.83 &&
       rSelf * rQuery < 0.64 &&
       best.scaled < next.scaled * (0.98 - 0.12 * rSelf) &&
-      best.scaled < bgS * (0.83 - 0.08 * rSelf);
+      best.scaled < bgS * (0.83 - 0.08 * rSelf) &&
+      motionConsistent(inputFeat, best.bestRef, best.refs[0]!);
     if (accepted) word = best.label;
     confRatio = Math.sqrt(Math.max(0, rSelf * rQuery));
   } else {
     const next = ranked[1];
     const limit = two ? 0.145 : 0.048;
     const loss = bestRaw.d / limit;
-    if (loss < 1 && (!next || bestRaw.d < next.d * (0.93 - 0.24 * loss))) word = bestRaw.label;
+    if (
+      loss < 1 &&
+      (!next || bestRaw.d < next.d * (0.93 - 0.24 * loss)) &&
+      motionConsistent(inputFeat, bestRaw.bestRef, bestRaw.refs[0]!)
+    ) {
+      word = bestRaw.label;
+    }
     confRatio = loss;
   }
 
@@ -633,6 +716,10 @@ export function analyzeSequence(frames: Observation[], models: Map<string, Float
   };
 }
 
-export function matchSequence(frames: Observation[], models: Map<string, Float32Array[]>) {
-  return analyzeSequence(frames, models).word;
+export function matchSequence(
+  frames: Observation[],
+  models: Map<string, Float32Array[]>,
+  bodyProfiles?: Map<string, SignBodyProfile>,
+) {
+  return analyzeSequence(frames, models, bodyProfiles).word;
 }

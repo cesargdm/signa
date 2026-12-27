@@ -80,6 +80,9 @@ export const ENGLISH: Record<string, string> = {
   "Punta índice": "Index tip", "Punta medio": "Middle tip", "Punta anular": "Ring tip", "Punta meñique": "Pinky tip",
   "Entre índice/medio": "Between index and middle", "Sobre palma": "Across palm", "Sobre puño": "Over fist",
   Palma: "Palm", Dirección: "Direction", Mano: "Hand", Izquierda: "Left", Derecha: "Right",
+  Zona: "Zone", "Cruce Í-M": "I-M Cross", Inferencia: "Inference", Cruzados: "Crossed",
+  Sien: "Temple", Ojo: "Eye", Oreja: "Ear", Nariz: "Nose", Mejilla: "Cheek",
+  Boca: "Mouth", Barbilla: "Chin", Cuello: "Neck", Hombro: "Shoulder", Pecho: "Chest",
 };
 
 export const translator = (lang: LanguageId) => (es: string) => (lang === "asl" ? (ENGLISH[es] ?? es) : es);
