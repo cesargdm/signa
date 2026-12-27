@@ -92,7 +92,9 @@ mic.onclick = () => {
           ? ""
           : error === "not-allowed"
             ? "Permite el micrófono para hablar."
-            : "No se pudo usar el micrófono.";
+            : error === "network"
+              ? "Este navegador no permite dictado. Prueba en Chrome o Safari."
+              : "No se pudo usar el micrófono.";
       },
     }),
   );
