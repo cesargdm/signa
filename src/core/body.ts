@@ -37,6 +37,7 @@ export function solveElbow(wrist: Vector3, along: Vector3): Vector3 {
   const pole = new Vector3(-0.27 + 0.18 * along.x * (1 - lift), -0.65 + lift, 0.08 + 0.2 * along.z);
   pole.lerp(new Vector3(-0.26, -0.3, 0), forward);
   pole.x -= across;
+  pole.z += 0.23 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   pole.addScaledVector(axis, -pole.dot(axis)).normalize();
   return SHOULDER.clone()
     .addScaledVector(axis, near)

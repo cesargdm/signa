@@ -3,7 +3,7 @@ import { translate } from "./core/translate";
 import { canListen, listen } from "./speech";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
-import { sampleFigure } from "./render/figure";
+import { clearBody, sampleFigure } from "./render/figure";
 import { createSignerScene, VIEWS, type View } from "./render/scene";
 
 const $ = <E extends Element>(selector: string) => document.querySelector<E>(selector)!;
@@ -151,7 +151,7 @@ function renderSheet() {
   for (const sign of signs) {
     const states = signStates(scene.bind, sign);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(states[0]!, /^(.|\d+)$/u.test(sign.gloss));
+    scene.render(clearBody(states[0]!), /^(.|\d+)$/u.test(sign.gloss));
     const figure = document.createElement("figure");
     figure.innerHTML = `<img src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption>${sign.gloss}${states.length > 1 ? " ↝" : ""}</figcaption>`;
     sheet.append(figure);

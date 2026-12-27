@@ -119,3 +119,14 @@ test("the wrist roll in LSM 10 keeps the elbow steady and the forearm straight",
   }
   expect(radius).toBeLessThan(0.042);
 });
+
+test("the wrist stays in front of the chin during PÁJARO without mutating the timeline", async () => {
+  const steps = timeline(bind, translate("pájaro", languages.lsm));
+  const original = steps[0]!.state.hand.position.clone();
+  const { position, rotation } = sampleFigure(steps, 0)!.state.hand;
+  const ray = new Raycaster(new Vector3(position.x, position.y, 1), new Vector3(0, 0, -1));
+  const face = (await model("src/render/signer.glb")).getObjectByName("Face")!;
+  expect(position.z - ray.intersectObject(face)[0]!.point.z).toBeGreaterThan(0.018);
+  expect(rotation.angleTo(steps[0]!.state.hand.rotation)).toBeLessThan(1e-6);
+  expect(steps[0]!.state.hand.position).toEqual(original);
+});
