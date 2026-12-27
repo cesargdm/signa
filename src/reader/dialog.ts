@@ -43,6 +43,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
   let words: ReturnType<typeof wordReader> | undefined;
   let session = 0;
   let frame = 0;
+  let seekTimer = 0;
   let detector: HandLandmarker | undefined;
   let url = "";
   let mode: RecognizeMode | "words" = "letters";
@@ -235,6 +236,8 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     running = false;
     resetLiveTracking = undefined;
     cancelAnimationFrame(frame);
+    clearTimeout(seekTimer);
+    video.onseeked = null;
     if (video.srcObject instanceof MediaStream) video.srcObject.getTracks().forEach((track) => track.stop());
     video.onended = null;
     video.pause();
@@ -321,16 +324,16 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
         detected = "";
         progressBar.style.width = "0%";
       };
+      const stepThrough = clip && words && Number.isFinite(video.duration) && video.seekable.length > 0;
       let lastVideoMs = -1;
       let lastMpTs = 0;
 
-      function read() {
+      function read(time: number) {
         if (id !== session) return;
-        const time = video.currentTime * 1000;
         if (video.readyState >= 2 && video.videoWidth > 0 && (lastVideoMs < 0 || Math.abs(time - lastVideoMs) >= 45)) {
           lastVideoMs = time;
           // MediaPipe VIDEO mode requires strictly increasing integer timestamps.
-          const mpTs = Math.max(lastMpTs + 1, Math.round(performance.now()));
+          const mpTs = Math.max(lastMpTs + 1, Math.round(stepThrough ? time : performance.now()));
           lastMpTs = mpTs;
           try {
             const t0 = performance.now();
@@ -378,7 +381,6 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
               }
               if (!hand) detected = word ?? "";
               status.textContent = detected || t(hand ? "Haz una seña" : "Muestra una mano");
-              frame = requestAnimationFrame(read);
               return;
             }
             const step = speller.step(rec.label, Boolean(hand), time, mot.letter, mot.moving);
@@ -396,9 +398,35 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
             return finish("No se pudo leer el video.");
           }
         }
-        frame = requestAnimationFrame(read);
       }
-      read();
+
+      function live() {
+        if (id !== session) return;
+        frame = requestAnimationFrame(live);
+        read(video.currentTime * 1000);
+      }
+
+      if (!stepThrough) return live();
+
+      // The same clip must reach the tracker on the same frames regardless of display refresh or inference speed.
+      video.pause();
+      const interval = 62;
+      let sample = 5;
+      let started = 0;
+      function seek() {
+        if (id !== session) return;
+        started = performance.now();
+        video.currentTime = sample / 1000;
+      }
+      video.onseeked = () => {
+        if (id !== session) return;
+        read(sample);
+        if (id !== session) return;
+        sample += interval;
+        if (sample >= video.duration * 1000) return finish("Video terminado", true);
+        seekTimer = window.setTimeout(seek, interval / video.playbackRate - (performance.now() - started));
+      };
+      seek();
     } catch {
       if (id === session) {
         finish(
