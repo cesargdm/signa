@@ -51,6 +51,8 @@ export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3()):
   _pole.lerp(FORWARD_POLE, forward);
   _pole.x -= across * 0.75;
   _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
+  // When reaching across the torso, bring the elbow in front of the rib cage.
+  _pole.z += 1.05 * (1 - forward) * MathUtils.smoothstep(wrist.x, -0.015, 0.11) * (1 - MathUtils.smoothstep(wrist.y, 0.015, 0.1));
   _pole.addScaledVector(_reach, -_pole.dot(_reach)).normalize();
   const perp = Math.sqrt(Math.max(0, UPPER_ARM_SQ - near * near));
   return out
