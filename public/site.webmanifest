@@ -1,12 +1,70 @@
 {
+  "id": "/",
   "name": "En Señas",
   "short_name": "En Señas",
+  "description": "Escribe o habla y una persona 3D lo seña en Lengua de Señas Mexicana o ASL.",
+  "lang": "es-MX",
+  "dir": "ltr",
+  "categories": [
+    "education",
+    "accessibility"
+  ],
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#edf2f7",
+  "theme_color": "#edf2f7",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
-  ]
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot-narrow.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Una persona 3D señando"
+    },
+    {
+      "src": "/screenshot-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Una persona 3D señando"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Lengua de Señas Mexicana",
+      "short_name": "LSM",
+      "url": "/?lang=lsm"
+    },
+    {
+      "name": "American Sign Language",
+      "short_name": "ASL",
+      "url": "/?lang=asl"
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "text": "text"
+    }
+  }
 }
