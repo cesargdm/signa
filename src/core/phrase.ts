@@ -1,4 +1,4 @@
-import type { SignLanguage } from "./types";
+import type { Sign, SignLanguage } from "./types";
 import { normalize, translate, type Token } from "./translate";
 import { englishClause } from "./english";
 import { spanishClause } from "./spanish";
@@ -14,7 +14,11 @@ function introduction(raw: string[], asl: boolean) {
 }
 
 // The player indexes words by pauses. Build the strip and playback together.
-export function planPhrase(text: string, language: SignLanguage, previous = "") {
+export function planPhrase(text: string | Sign, language: SignLanguage, previous = "") {
+  // A dictionary selection already identifies the sign, including homonyms like ONE and 1.
+  if (typeof text !== "string") {
+    return { words: [text.gloss], tokens: [{ kind: "sign", text: text.gloss, sign: text } satisfies Token] };
+  }
   const words: string[] = [];
   const tokens: Token[] = [];
   const spelling = { ...language, words: {} };
@@ -38,7 +42,9 @@ export function planPhrase(text: string, language: SignLanguage, previous = "") 
       const inherited = !Object.hasOwn(language.words, key) && key in language.words;
       const spell = (intro && j >= 2) || ambiguous || inherited;
       words.push(word);
-      tokens.push(...translate(word, spell ? spelling : language));
+      // The raw ASL-LEX alias for thanks points to GRATEFUL. The phrase player has a specific THANKS movement.
+      const lookup = asl && key === "thanks" && !spell ? "thankyou" : word;
+      tokens.push(...translate(lookup, spell ? spelling : language));
     }
   }
   return { words, tokens };

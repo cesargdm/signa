@@ -57,7 +57,7 @@ function verb(words: string[], i: number, expected: number | undefined, lang: Si
   const key = normalize(raw);
   if (sizes.has(key.replace(/s$/, "")) || modifiers.has(key)) return;
   const signed = Object.hasOwn(lang.words, key);
-  if (signed && (words.length === 1 || !/^(como|bebe|cocina|desayuno|desayunó|cena|cenó|baño|bañó|tomo|tomó)$/.test(raw))) return;
+  if (signed && (words.length === 1 || expected === undefined && !/^(como|bebe|cocina|desayuno|desayunó|cena|cenó|baño|bañó|tomo|tomó)$/.test(raw))) return;
   if (raw === "ven" && i === 0 && (!next || /^(a|al|aquí|conmigo)$/.test(next))) return;
   if (raw === "bebe" && expected !== 2 && next !== "agua" && next !== "leche") return;
   if (raw === "como" && expected !== 0 && (!next || person.has(next) || !Object.hasOwn(lang.words, normalize(next)))) return;

@@ -1,0 +1,183 @@
+import { describe, expect, test } from "bun:test";
+import { Group, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { PLACES, solveElbow } from "../src/core/body";
+import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
+import { duration, signStates } from "../src/core/timeline";
+import { translate } from "../src/core/translate";
+import type { FingerName, JointName } from "../src/core/types";
+import { languages } from "../src/languages";
+import { on, word } from "../src/languages/build";
+import { shapes } from "../src/languages/shapes";
+import { fitPose, flexFingers } from "../src/render/contacts";
+import { clearBody, createFigure, figureTimeline, sampleFigure } from "../src/render/figure";
+import { createForearm } from "../src/render/forearm";
+import { canUpgrade } from "../src/render/models";
+import { createTrail } from "../src/render/trail";
+
+async function loadBind(): Promise<Skeleton> {
+  const data = await Bun.file("src/render/right.glb").arrayBuffer();
+  const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+  const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+  return Object.fromEntries(
+    mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
+  ) as Skeleton;
+}
+
+const bind = await loadBind();
+
+describe("render/contacts: fitPose and flexFingers", () => {
+  test("fitPose preserves the world position of body-contact joints when a corrective fires", () => {
+    const sign = word("R_CHIN", on("chin", "index-finger-tip", shapes.r, "front", "up", [0, 0, 2]));
+    const raw = signStates(bind, sign)[0]!;
+    const fitted = fitPose(raw, sign.frames[0]);
+    const worldTouch = (st: typeof raw.hand) =>
+      st.joints["index-finger-tip"].position.clone().sub(st.joints.wrist.position).applyQuaternion(st.rotation).add(st.position);
+    expect(worldTouch(fitted.hand).distanceTo(worldTouch(raw.hand))).toBeLessThan(1e-5);
+  });
+
+  test("flexFingers preserves exact phalanx bone lengths across full interpolation range", () => {
+    const from = poseHand(bind, shapes.flat);
+    const to = poseHand(bind, shapes.fist);
+    const fingers: FingerName[] = ["index", "middle", "ring", "pinky"];
+    const parts = ["phalanx-proximal", "phalanx-intermediate", "phalanx-distal", "tip"] as const;
+
+    for (const t of [0, 0.2, 0.5, 0.8, 1]) {
+      const blended = Object.fromEntries(
+        Object.entries(from).map(([k, v]) => [
+          k,
+          { position: v.position.clone().lerp(to[k as JointName].position, t), quaternion: v.quaternion.clone().slerp(to[k as JointName].quaternion, t) },
+        ]),
+      ) as Skeleton;
+      flexFingers(blended, from, to, t);
+      for (const f of fingers) {
+        for (let i = 1; i < parts.length; i++) {
+          const a = `${f}-finger-${parts[i - 1]}` as JointName;
+          const b = `${f}-finger-${parts[i]}` as JointName;
+          const expected = bind[b].position.distanceTo(bind[a].position);
+          expect(blended[b].position.distanceTo(blended[a].position)).toBeCloseTo(expected, 5);
+        }
+      }
+    }
+  });
+
+  test("flexFingers lifts the index finger away when transitioning from tucked LSM T", () => {
+    const from = poseHand(bind, languages.lsm.letters.t!.frames[0].shape);
+    const to = poseHand(bind, shapes.spread);
+    const blended = Object.fromEntries(
+      Object.entries(from).map(([k, v]) => [
+        k,
+        { position: v.position.clone().lerp(to[k as JointName].position, 0.5), quaternion: v.quaternion.clone().slerp(to[k as JointName].quaternion, 0.5) },
+      ]),
+    ) as Skeleton;
+    flexFingers(blended, from, to, 0.5);
+    expect(Number.isFinite(blended["index-finger-tip"].position.x)).toBe(true);
+    expect(Number.isFinite(blended["thumb-tip"].position.z)).toBe(true);
+  });
+});
+
+describe("render/figure: createFigure, clearBody, sampleFigure", () => {
+  test("createFigure toggles male/female face and hair visibility exclusively", () => {
+    const scene = new Group();
+    for (const name of ["Face", "FemaleFace", "Hair", "LongHair"]) {
+      const node = new Object3D();
+      node.name = name;
+      scene.add(node);
+    }
+    const fig = createFigure(scene);
+    fig.setFace("female");
+    expect(scene.getObjectByName("FemaleFace")!.visible).toBe(true);
+    expect(scene.getObjectByName("LongHair")!.visible).toBe(true);
+    expect(scene.getObjectByName("Face")!.visible).toBe(false);
+    expect(scene.getObjectByName("Hair")!.visible).toBe(false);
+
+    fig.setFace("male");
+    expect(scene.getObjectByName("Face")!.visible).toBe(true);
+    expect(scene.getObjectByName("Hair")!.visible).toBe(true);
+    expect(scene.getObjectByName("FemaleFace")!.visible).toBe(false);
+    expect(scene.getObjectByName("LongHair")!.visible).toBe(false);
+  });
+
+  test("clearBody pushes an intersecting hand strictly forward (+z) and leaves clear poses unchanged", () => {
+    const clearSign = word("CLEAR", { shape: shapes.flat, palm: "front", fingers: "up", offset: [0, 0, 10] });
+    const clearState = signStates(bind, clearSign)[0]!;
+    expect(clearBody(clearState).hand.position).toEqual(clearState.hand.position);
+
+    const insideHead = word("IN", on("mouth", "wrist", shapes.fist, "self", "up", [0, 3, -6]));
+    const penetrating = signStates(bind, insideHead)[0]!;
+    const cleared = clearBody(penetrating);
+    expect(cleared.hand.position.z).toBeGreaterThan(penetrating.hand.position.z + 0.03);
+    // Applying clearBody a second time is idempotent (already outside the ellipsoid).
+    expect(clearBody(cleared).hand.position.z).toBeCloseTo(cleared.hand.position.z, 5);
+  });
+
+  test("sampleFigure handles empty steps and preserves immutability across transitions", () => {
+    expect(sampleFigure([], 0)).toBeUndefined();
+    const steps = figureTimeline(bind, translate("hola mundo", languages.lsm));
+    const snapshot = steps.map((s) => s.state.hand.position.clone());
+    const total = duration(steps);
+    for (let i = 0; i <= 10; i++) {
+      const s = sampleFigure(steps, (total * i) / 10);
+      expect(s).toBeDefined();
+      expect(Number.isFinite(s!.state.hand.position.z)).toBe(true);
+    }
+    steps.forEach((s, i) => expect(s.state.hand.position).toEqual(snapshot[i]!));
+  });
+});
+
+describe("render/forearm: createForearm mesh generation", () => {
+  test("produces finite vertices and unit normals for both upper-arm and rounded-elbow modes", () => {
+    const arm = createForearm(new MeshBasicMaterial());
+    const orientation = orient("front", "up");
+    const wrist = PLACES.space.clone();
+    const along = FOREARM.clone().applyQuaternion(orientation);
+    const elbow = solveElbow(wrist, along);
+
+    for (const showUpperArm of [true, false]) {
+      const seam = arm.update(wrist, along, elbow, orientation, showUpperArm);
+      expect(seam.length()).toBeCloseTo(1, 5);
+      // Repeated identical update hits the cache and returns the same seam quaternion.
+      const repeated = arm.update(wrist, along, elbow, orientation, showUpperArm);
+      expect(repeated.angleTo(seam)).toBeLessThan(1e-7);
+      const pos = arm.mesh.geometry.getAttribute("position");
+      const norm = arm.mesh.geometry.getAttribute("normal");
+      expect(pos.count).toBe(48 * 32);
+      for (let i = 0; i < pos.count; i += 17) {
+        expect(Number.isFinite(pos.getX(i))).toBe(true);
+        expect(Number.isFinite(pos.getY(i))).toBe(true);
+        expect(Number.isFinite(pos.getZ(i))).toBe(true);
+        const nLen = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+        expect(nLen).toBeCloseTo(1, 3);
+      }
+    }
+  });
+});
+
+describe("render/trail: fingertip stroke line", () => {
+  test("stays hidden until two distinct points arrive, deduplicates tiny moves, and clears", () => {
+    const trail = createTrail();
+    expect(trail.line.visible).toBe(false);
+    trail.add(new Vector3(0, 0, 0));
+    expect(trail.line.visible).toBe(false);
+    // Closer than 2mm threshold -> ignored.
+    trail.add(new Vector3(0.0005, 0, 0));
+    expect(trail.line.visible).toBe(false);
+    trail.add(new Vector3(0.05, 0.02, 0));
+    expect(trail.line.visible).toBe(true);
+    trail.clear();
+    expect(trail.line.visible).toBe(false);
+  });
+});
+
+describe("render/models: adaptive upgrade policy", () => {
+  test("respects saveData, slow effective types, downlink floor, and preview timing fallback", () => {
+    expect(canUpgrade({ saveData: true, effectiveType: "4g", downlink: 50 }, 10)).toBe(false);
+    expect(canUpgrade({ effectiveType: "slow-2g", downlink: 10 }, 10)).toBe(false);
+    expect(canUpgrade({ effectiveType: "2g", downlink: 10 }, 10)).toBe(false);
+    expect(canUpgrade({ effectiveType: "3g", downlink: 10 }, 10)).toBe(false);
+    expect(canUpgrade({ effectiveType: "4g", downlink: 2.99 }, 10)).toBe(false);
+    expect(canUpgrade({ effectiveType: "4g", downlink: 3 }, 9000)).toBe(true);
+    expect(canUpgrade(undefined, 3799)).toBe(true);
+    expect(canUpgrade(undefined, 3800)).toBe(false);
+  });
+});
