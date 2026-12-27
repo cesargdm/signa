@@ -162,11 +162,12 @@ describe("body: solveElbow two-bone IK", () => {
     expect(elbow.distanceTo(SHOULDER)).toBeCloseTo(UPPER_ARM, 3);
   });
 
-  test("pointing fingers downward lifts the elbow compared to pointing upward", () => {
+  test("pointing fingers downward raises the elbow slightly while keeping it relaxed below the shoulder", () => {
     const wrist = PLACES.space.clone();
     const elbowUp = solveElbow(wrist, new Vector3(0, -1, 0));
     const elbowDown = solveElbow(wrist, new Vector3(0, 1, 0));
     expect(elbowDown.y).toBeGreaterThan(elbowUp.y);
+    expect(elbowDown.y).toBeLessThan(SHOULDER.y - 0.05);
   });
 });
 
