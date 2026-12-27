@@ -83,10 +83,12 @@ test("PAPÁ to CAMA clears the face without shifting the contact poses", async (
   const at = (t: number) => sampleFigure(steps, start + t * last.travel)!.state.hand;
   const { joints, position, rotation } = at(0.5);
   const tip = joints["index-finger-tip"].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
-  const face = (await model("src/render/signer.glb")).getObjectByName("Face")!;
+  const signer = await model("src/render/signer.glb");
   const ray = new Raycaster(new Vector3(tip.x, tip.y, 1), new Vector3(0, 0, -1));
-  const surface = ray.intersectObject(face)[0]!;
-  expect(tip.z - surface.point.z).toBeGreaterThan(0.01);
+  for (const name of ["Face", "FemaleFace"]) {
+    const surface = ray.intersectObject(signer.getObjectByName(name)!)[0]!;
+    expect(tip.z - surface.point.z).toBeGreaterThan(0.01);
+  }
   expect(at(0).position).toEqual(steps.at(-2)!.state.hand.position);
   expect(at(1).position).toEqual(last.state.hand.position);
 });

@@ -8,7 +8,16 @@ export async function createFigure(loader: GLTFLoader) {
   const sleeve = scene.getObjectByName("Sleeve")!;
   sleeve.removeFromParent();
   sleeve.position.copy(SHOULDER);
-  return { scene, sleeve };
+  const male = scene.getObjectByName("Face")!;
+  const female = scene.getObjectByName("FemaleFace")!;
+  return {
+    scene,
+    sleeve,
+    setFace(face: string) {
+      female.visible = face === "female";
+      male.visible = !female.visible;
+    },
+  };
 }
 
 /** Straight interpolation can take a fingertip through the cheek between two signs. */
