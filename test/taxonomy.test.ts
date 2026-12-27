@@ -100,4 +100,18 @@ describe("nested lexical pictogram taxonomy", () => {
     const coconut = searchLexicalTree(aslTree, "coconut", translator("asl")).items.find((i) => i.title === "COCONUT");
     expect(coconut?.pictogram).toEqual({ kind: "icon", id: "coconut" });
   });
+
+  test("multicolor SVG pictograms use semantic color tokens and valid stroke modes on lines", () => {
+    const strokeModes = new Set(["s", "m", "red_s", "ora_s", "yel_s", "grn_s", "blu_s", "sky_s", "pur_s", "pnk_s", "brn_s", "w_s", "ink_s"]);
+    const multiColorCount = Object.values(PICTOGRAMS).filter((shapes) => {
+      const modes = new Set(shapes.map((sh) => sh[sh.length - 1]));
+      return modes.size >= 2;
+    }).length;
+    expect(multiColorCount).toBeGreaterThan(250);
+    for (const [id, shapes] of Object.entries(PICTOGRAMS)) {
+      for (const sh of shapes) {
+        if (sh[0] === "l") expect(strokeModes.has(sh[5] ?? "s"), `${id} line mode`).toBe(true);
+      }
+    }
+  });
 });

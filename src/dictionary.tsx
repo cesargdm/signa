@@ -167,7 +167,7 @@ export function DictionaryModal({
           pressed && { opacity: 0.65 },
         ]}
       >
-        <Pictogram spec={match.node.pictogram} size={28} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} />
+        <Pictogram spec={match.node.pictogram} size={30} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} dark={dark} />
         <View style={{ gap: 1 }}>
           <Text style={[label, { fontSize: 13 }]}>{t(match.node.title)}</Text>
           <Text style={[small, { fontSize: 11 }]}>
@@ -214,7 +214,7 @@ export function DictionaryModal({
               justifyContent: "center",
             }}
           >
-            <Pictogram spec={entry.node.pictogram} size={46} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} />
+            <Pictogram spec={entry.node.pictogram} size={50} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} dark={dark} />
           </View>
           <Text numberOfLines={2} style={{ color: c.ink, fontSize: 13, fontWeight: "700", textAlign: "center", lineHeight: 17 }}>
             {t(entry.node.title)}
@@ -249,7 +249,7 @@ export function DictionaryModal({
           pressed && { opacity: 0.65 },
         ]}
       >
-        <Pictogram spec={item.pictogram} size={46} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} />
+        <Pictogram spec={item.pictogram} size={48} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} dark={dark} />
         <Text numberOfLines={2} style={{ color: c.ink, fontSize: 13, fontWeight: "600", textAlign: "center", lineHeight: 16 }}>
           {item.title}
         </Text>
