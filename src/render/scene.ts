@@ -9,12 +9,13 @@ import {
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
+  Texture,
   Vector3,
-  WebGLRenderer,
-} from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+  Spherical,
+  WebGPURenderer,
+} from "three/webgpu";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { loadModels } from "./models";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { SHOULDER, solveElbow } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
 import type { HandState, SignerState } from "../core/timeline";
@@ -24,6 +25,8 @@ import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
 
 const BODY = new Vector3(0, 0.08, 0);
+/** The narrowest frame, as width over height, that still holds the signing space. */
+const MIN_ASPECT = 0.85;
 
 /** Where the camera looks from. "own" is what signers see of their own hands. */
 export const VIEWS = {
@@ -34,24 +37,27 @@ export const VIEWS = {
 } satisfies Record<string, [number, number, number]>;
 export type View = keyof typeof VIEWS;
 
-export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolean) {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+/** A canvas to draw on. Native canvases come with their context and must be presented. */
+export type Surface = { canvas: any; context?: any; pixelRatio: number };
+
+export async function createSignerScene(
+  { canvas, context, pixelRatio }: Surface,
+  models: { hand: ArrayBuffer; figure: ArrayBuffer },
+) {
+  const renderer = new WebGPURenderer({ canvas, context, antialias: true, alpha: true });
+  await renderer.init();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.setPixelRatio(devicePixelRatio);
-  // The page draws the background, so it follows light and dark mode.
+  renderer.setPixelRatio(pixelRatio);
+  // The app draws the background, so it follows light and dark mode.
   renderer.setClearColor(0, 0);
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(26, 1, 0.01, 10);
   camera.position.set(0, 0.1, 1.75);
-  // Drag to look around a handshape.
-  const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(BODY);
-  controls.enableZoom = false;
-  controls.enablePan = false;
-  controls.update();
+  const centre = BODY.clone();
+  camera.lookAt(centre);
   scene.add(new HemisphereLight(0xffffff, 0xbaafae, 1.25));
   const sun = new DirectionalLight(0xfff6ef, 2.24);
   sun.position.set(-0.65, 0.85, 1);
@@ -68,12 +74,26 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
   rim.position.set(0.5, 0.7, -1);
   scene.add(fill, rim);
 
-  const { models: [handModel, body], upgrade } = await loadModels(sheet);
-  const figure = createFigure(body);
+  const loader = new GLTFLoader();
+  // React Native can't build a Blob from bytes, so GLTFLoader can't read the embedded images there.
+  // react-native-webgpu decodes the bytes directly. Only native canvases come with a context.
+  if (context) {
+    loader.register((parser) => {
+      parser.loadImageSource = async (index: number) => {
+        const bytes = await parser.getDependency("bufferView", parser.json.images[index].bufferView);
+        const texture = new Texture(await createImageBitmap(bytes));
+        texture.needsUpdate = true;
+        return texture;
+      };
+      return { name: "embedded-images" };
+    });
+  }
+  const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
+  const figure = createFigure(body.scene);
   const skin = new MeshStandardMaterial({ color: 0xc88866, roughness: 0.65 });
 
   const bind = {} as Skeleton;
-  handModel.traverse((node) => {
+  gltf.scene.traverse((node) => {
     if (node instanceof Mesh) node.frustumCulled = false;
     if (node.type !== "Bone") return;
     bind[node.name as JointName] = { position: node.position.clone(), quaternion: node.quaternion.clone() };
@@ -86,11 +106,11 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
 
   // Both arms are built as right arms; mirroring the group makes the left one.
   function createArm(mirrored: boolean) {
-    const mesh = clone(handModel);
+    const mesh = clone(gltf.scene);
     const hand = new Group();
     hand.add(mesh);
     const forearm = createForearm(skin);
-    const sleeve = body.getObjectByName(mirrored ? "LeftSleeve" : "RightSleeve")!;
+    const sleeve = body.scene.getObjectByName(mirrored ? "LeftSleeve" : "RightSleeve")!;
     const rest = new Vector3(mirrored ? 0.568 : -0.568, -0.823, 0).normalize();
     const side = new Group();
     side.add(hand, forearm.mesh);
@@ -110,7 +130,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
         hand.position.copy(state.position).sub(bind.wrist.position.clone().applyQuaternion(state.rotation));
         const along = FOREARM.clone().applyQuaternion(state.rotation);
         const elbow = solveElbow(state.position, along);
-        forearm.update(state.position, along, elbow, state.rotation, body.visible);
+        forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
         const axis = elbow.sub(SHOULDER).normalize();
         if (mirrored) axis.x *= -1;
         sleeve.quaternion.setFromUnitVectors(rest, axis);
@@ -118,24 +138,61 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
     };
   }
 
+  // Shares of the canvas that controls cover at the top and bottom.
+  let covered = { top: 0, bottom: 0 };
   const dominant = createArm(false);
   const other = createArm(true);
   signer.traverse((node) => {
     if (node instanceof Mesh) node.castShadow = node.receiveShadow = !node.material.transparent;
   });
-  if (upgrade) requestAnimationFrame(() => requestAnimationFrame(() => upgrade(signer)));
 
   return {
     bind,
     setFace: figure.setFace,
+    /** Swaps in finer meshes, keeping the live bones, visibility and camera. */
+    async refine(finer: { hand: ArrayBuffer; figure: ArrayBuffer }) {
+      const [a, b] = await Promise.all([loader.parseAsync(finer.hand, ""), loader.parseAsync(finer.figure, "")]);
+      // Clones share geometry.
+      const retired = new Set<Mesh["geometry"]>();
+      const materials = new Set<MeshStandardMaterial>();
+      signer.traverse((node) => {
+        if (!(node instanceof Mesh) || !node.name) return;
+        const replacement = a.scene.getObjectByName(node.name) ?? b.scene.getObjectByName(node.name);
+        if (replacement instanceof Mesh) {
+          retired.add(node.geometry);
+          node.geometry = replacement.geometry;
+          materials.add(node.material);
+          node.material = replacement.material;
+        }
+      });
+      retired.forEach(geometry => geometry.dispose());
+      for (const material of materials) {
+        material.map?.dispose();
+        material.normalMap?.dispose();
+        material.dispose();
+      }
+    },
+    /** Frames the signer in what the controls floating over the canvas leave free. */
+    cover(top: number, bottom: number) {
+      covered = { top, bottom };
+    },
     look(view: View) {
       // From inside the signer the body would be in the way, and the light comes from behind them.
       const own = view === "own";
-      body.visible = !own;
+      body.scene.visible = !own;
       sun.position.z = own ? -1 : 1;
       rim.position.z = -sun.position.z;
-      const length = camera.position.distanceTo(controls.target);
-      camera.position.set(...VIEWS[view]).setLength(length).add(controls.target);
+      const length = camera.position.distanceTo(centre);
+      camera.position.set(...VIEWS[view]).setLength(length).add(centre);
+    },
+    /** Drag to look around a handshape; a full height turns once around. */
+    orbit(dx: number, dy: number) {
+      const around = new Spherical().setFromVector3(camera.position.clone().sub(centre));
+      const turn = (2 * Math.PI) / canvas.clientHeight;
+      around.theta -= dx * turn;
+      around.phi -= dy * turn;
+      around.makeSafe();
+      camera.position.setFromSpherical(around).add(centre);
     },
     render(state: SignerState, closeUp = false) {
       dominant.update(state.hand);
@@ -144,19 +201,22 @@ export async function createSignerScene(canvas: HTMLCanvasElement, sheet: boolea
       signer.updateMatrixWorld(true);
 
       const target = closeUp ? state.focus.clone().applyQuaternion(signer.quaternion) : BODY;
-      const offset = camera.position.clone().sub(controls.target).setLength(closeUp ? 0.72 : 1.75);
-      controls.target.copy(target);
+      const offset = camera.position.clone().sub(centre).setLength(closeUp ? 0.72 : 1.75);
+      centre.copy(target);
       camera.position.copy(target).add(offset);
       camera.lookAt(target);
 
       const { clientWidth: w, clientHeight: h } = canvas;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      const free = Math.max(0.3, 1 - covered.top - covered.bottom);
+      camera.zoom = Math.min(free, camera.aspect / MIN_ASPECT);
+      camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
       if (state.trail) {
-        trail.add(state.hand.joints[state.trail].position.clone().applyMatrix4(dominant.hand.matrixWorld), w, h);
+        trail.add(state.hand.joints[state.trail].position.clone().applyMatrix4(dominant.hand.matrixWorld));
       } else trail.clear();
       renderer.render(scene, camera);
+      context?.present?.();
     },
   };
 }

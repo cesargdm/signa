@@ -1,4 +1,4 @@
 declare module "*.glb" {
-  const url: string;
-  export default url;
+  const asset: number;
+  export default asset;
 }

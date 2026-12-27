@@ -1,9 +1,9 @@
-import { Vector3, type Group } from "three";
+import { Vector3, type Object3D } from "three";
 import { FOREARM } from "../core/rig";
 import { solveElbow } from "../core/body";
 import { sample, type HandState, type SignerState, type Step } from "../core/timeline";
 
-export function createFigure(scene: Group) {
+export function createFigure(scene: Object3D) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
   const shortHair = scene.getObjectByName("Hair")!;

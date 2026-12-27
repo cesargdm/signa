@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "En Señas",
+    "slug": "ensenas",
+    "scheme": "ensenas",
+    "version": "1.0.0",
+    "icon": "./public/icon-512.png",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "com.cesargdm.ensenas", "supportsTablet": true },
+    "android": { "package": "com.cesargdm.ensenas" },
+    "web": { "output": "single", "bundler": "metro" },
+    "plugins": [
+      "expo-asset",
+      "expo-status-bar",
+      "react-native-webgpu",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "El micrófono se usa para convertir tu voz en señas.",
+          "speechRecognitionPermission": "El dictado se usa para convertir tu voz en señas."
+        }
+      ]
+    ]
+  }
+}

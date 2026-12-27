@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { canUpgrade } from "../src/render/models";
 
-const html = await Bun.file("index.html").text();
+const html = await Bun.file("public/index.html").text();
 
 test("every file the page and manifest point to on our domain exists", async () => {
   const manifest = await Bun.file("public/site.webmanifest").json();

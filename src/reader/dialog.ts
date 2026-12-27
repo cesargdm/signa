@@ -1,9 +1,10 @@
-import { HandLandmarker } from "@mediapipe/tasks-vision";
-import loader from "@mediapipe/tasks-vision/vision_wasm_internal.js" with { type: "file" };
-import wasm from "@mediapipe/tasks-vision/vision_wasm_internal.wasm" with { type: "file" };
+import type { HandLandmarker } from "@mediapipe/tasks-vision";
 import type { LanguageId } from "../languages";
 import poses from "./poses.json";
 import { recognize, spelling } from "./recognize";
+
+// Metro can't bundle MediaPipe's loader, so the page imports the copy in public/.
+declare const window: Window & { vision(): Promise<typeof import("@mediapipe/tasks-vision")> };
 
 export function setupReader(language: () => LanguageId, use: (text: string) => void) {
   const dialog = document.querySelector<HTMLDialogElement>("#reader")!;
@@ -44,8 +45,9 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
     stop.focus();
     status.textContent = "Preparando el lector…";
     try {
+      const { HandLandmarker } = await window.vision();
       const model = await HandLandmarker.createFromOptions(
-        { wasmLoaderPath: loader, wasmBinaryPath: wasm },
+        { wasmLoaderPath: "/mediapipe/vision_wasm_internal.js", wasmBinaryPath: "/mediapipe/vision_wasm_internal.wasm" },
         { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" } },
       );
       if (id !== session) return model.close();

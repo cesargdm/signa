@@ -1,0 +1,47 @@
+/** Finishes the web export: license notices and a service worker that keeps every file for offline use. */
+import { Glob } from "bun";
+
+const licenses = ["three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
+const notices = await Promise.all(
+  licenses.map(async (name) => {
+    const found = [...new Glob("{LICENSE,NOTICE}*").scanSync(`node_modules/${name}`)];
+    const texts = await Promise.all(found.map((file) => Bun.file(`node_modules/${name}/${file}`).text()));
+    return texts.length ? `==> ${name} <==\n${texts.join("\n")}` : "";
+  }),
+);
+await Bun.write("dist/third-party-licenses.txt", notices.join("\n"));
+
+const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js" && f !== "_headers").sort();
+const hasher = new Bun.CryptoHasher("sha1");
+for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuffer());
+// The camera reader is large and fetches its model online anyway, so it isn't kept for offline use.
+// Full-detail models are kept once a page has asked for them, so a slow link only installs the light ones.
+// The server redirects /index.html to /, and a cached redirect cannot answer a navigation.
+const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/") && (!f.endsWith(".glb") || f.includes("-lite."))).map((f) => `/${f}`);
+
+await Bun.write(
+  "dist/sw.js",
+  `const CACHE = "ensenas-${hasher.digest("hex").slice(0, 12)}";
+const FILES = ${JSON.stringify(urls)};
+// The page itself, kept as "/".
+addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", ...FILES])).then(() => skipWaiting())));
+addEventListener("activate", (e) =>
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => clients.claim())),
+);
+addEventListener("fetch", (e) => {
+  const { request } = e;
+  if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
+  // Any address of the page opens the app; a file asked for by name is that file.
+  const key = request.mode === "navigate" && !FILES.includes(new URL(request.url).pathname) ? "/" : request;
+  const get = () =>
+    fetch(request).then((response) => {
+      if (response.ok && request.url.includes(".glb")) {
+        const copy = response.clone();
+        e.waitUntil(caches.open(CACHE).then((c) => c.put(request, copy)));
+      }
+      return response;
+    });
+  e.respondWith(caches.match(key, { ignoreVary: true }).then((hit) => hit ?? get()));
+});
+`,
+);
