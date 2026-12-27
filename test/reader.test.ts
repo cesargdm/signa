@@ -37,6 +37,21 @@ test("two-hand recognition handles a mirrored, tilted, faster performance but re
   expect(matchSequence(input, models)).toBe("");
 });
 
+test("a delayed change in handshape still distinguishes a movement from a held pose", () => {
+  const fist = getTemplateLandmarks("asl", "letters", "A")!;
+  const flat = getTemplateLandmarks("asl", "letters", "B")!;
+  const openAfter = (delay: number) => Array.from({ length: 24 }, (_, i) => ({
+    time: i * 60,
+    hands: [i < delay ? fist : flat],
+  }));
+  const models = new Map([
+    ["open", [describeSequence(openAfter(12))]],
+    ["hold", [describeSequence(openAfter(24))]],
+  ]);
+  expect(matchSequence(openAfter(19), models)).toBe("open");
+  expect(matchSequence(openAfter(24), models)).toBe("hold");
+});
+
 test("a stable shape may settle during a reach, but a possible J must wait", () => {
   const reader = createSmoothSpeller(350, "asl");
   for (const time of [0, 200, 400]) expect(reader.step("B", true, time, "", true).commit).toBe("");

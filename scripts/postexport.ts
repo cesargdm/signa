@@ -2,6 +2,7 @@
 import { Glob } from "bun";
 import postures from "../src/reader/postures.json";
 import recordings from "../src/reader/recordings.json";
+import variants from "../src/reader/variants.json";
 
 const licenses = ["@jirimracek/conjugate-esp", "compromise", "efrt", "suffix-thumb", "three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
 const notices = await Promise.all(
@@ -22,6 +23,10 @@ including mirrored and rotated pose comparisons. The original videos are not inc
 LSM word samples by Carlos Gonzalez, CC BY, https://creativecommons.org/licenses/by/3.0/
 ${Object.entries(recordings.lsm).map(([word, source]) =>
   `${word} — ${source.title} https://www.youtube.com/watch?v=${source.id}`).join("\n")}
+
+Additional word samples, CC BY, https://creativecommons.org/licenses/by/3.0/
+${Object.entries(variants).flatMap(([lang, rows]) => rows.map(({ label, author, title, id }) =>
+  `${lang.toUpperCase()} ${label} — ${author}, ${title} https://www.youtube.com/watch?v=${id}`)).join("\n")}
 
 LSM alphabet by Manos Conectadas, CC BY, https://creativecommons.org/licenses/by/3.0/
 Alfabeto en LSM, A–J https://www.youtube.com/watch?v=_2CzOezakFM
