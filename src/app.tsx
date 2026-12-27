@@ -612,7 +612,7 @@ export function App() {
                 {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}
                 {chip(sharing.trim() ? `${t("Compartir")} «${shared(sharing, lang).word}»` : t("Compartir"), false, () => void share().finally(() => setSettings(false)))}
                 {web && scene &&
-                  chip(t("Señas a texto · Beta"), false, () => {
+                  chip(t("Señas a texto y voz · Beta"), false, () => {
                     setSettings(false);
                     stop.current?.();
                     openReader.current?.();

@@ -95,15 +95,23 @@ function score(input: Frame[], model: ReturnType<typeof template>) {
 }
 
 export function wordReader(bind: Skeleton, language: LanguageId) {
-  const models = wordSigns(language).map(sign => ({
-    word: sign.gloss,
-    ...template(signStates(bind, sign).map(state => features(project(state.hand)))),
-  }));
+  const models = wordSigns(language).map(sign => {
+    const poses = signStates(bind, sign).map(state => project(state.hand));
+    // One complete cycle is enough when the signer repeats a long path.
+    const period = (poses.length - 1) / 2;
+    if (Number.isInteger(period) && period >= 4 && poses.slice(period).every((pose, i) =>
+      pose.every(({ x, y, z }, j) => {
+        const p = poses[i]![j]!;
+        return Math.hypot(x - p.x, y - p.y, z - p.z) < 1e-5;
+      }))) poses.length = period + 1;
+    const direct = template(poses.map(p => features(p)));
+    const mirrored = template(poses.map(p => features(p, true)));
+    return { word: sign.gloss, direct, mirrored };
+  });
   const history: { frame: Frame; time: number }[] = [];
   let written = "";
   let lastSeen = -Infinity;
-  let mirrored = false;
-  return (points: Point[], left: boolean, time: number) => {
+  return (points: Point[], time: number) => {
     if (time - lastSeen > 300 || time < lastSeen) {
       written = "";
       history.length = 0;
@@ -111,15 +119,14 @@ export function wordReader(bind: Skeleton, language: LanguageId) {
     if (points.length !== 21 || time === lastSeen) return "";
     lastSeen = time;
     if (written) return "";
-    if (left !== mirrored) history.length = 0;
-    mirrored = left;
-    const frame = features(landmarks.map(i => points[i]!), left);
+    const frame = features(landmarks.map(i => points[i]!));
     if (!frame.values.every(Number.isFinite)) return "";
     history.push({ frame, time });
     while (time - history[0]!.time > 3200) history.shift();
     let best = Infinity, next = Infinity, word = "";
     for (const model of models) {
-      const { word: label, frames } = model;
+      const { word: label, direct, mirrored } = model;
+      const { frames } = direct;
       let error = Infinity;
       for (let start = 0; start <= history.length - Math.max(4, frames.length); start++) {
         const duration = time - history[start]!.time;
@@ -130,7 +137,7 @@ export function wordReader(bind: Skeleton, language: LanguageId) {
           while (cursor + 1 < history.length && history[cursor]!.time + history[cursor + 1]!.time < 2 * at) cursor++;
           return history[cursor]!.frame;
         });
-        error = Math.min(error, score(sample, model));
+        error = Math.min(error, score(sample, direct), score(sample, mirrored));
       }
       // A single stroke gives less evidence than a sequence of turns.
       if (frames.length === 2 && error > 0.13) continue;

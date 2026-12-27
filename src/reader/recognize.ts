@@ -237,6 +237,12 @@ type MotionSample = {
  * - K (LSM): K handshape flicking upward
  */
 export function createMotionTracker(language: LanguageId) {
+  const isJShape = (a: HandAnalysis) =>
+    a.fingers.pinky.extension > 0.6 &&
+    a.fingers.index.curl > 0.55 &&
+    a.fingers.middle.curl > 0.55 &&
+    a.fingers.ring.curl > 0.55;
+
   let samples: MotionSample[] = [];
   let cooldownUntil = 0;
 
@@ -247,10 +253,11 @@ export function createMotionTracker(language: LanguageId) {
     },
     push(points: readonly Point3[], analysis: HandAnalysis | undefined, time: number): { letter: string; trail: Point3[]; moving: boolean } {
       if (!analysis || points.length !== 21) {
-        samples = [];
+        if (samples.length && time - samples.at(-1)!.time >= 100) samples = [];
         return { letter: "", trail: [], moving: false };
       }
-      if (samples.length && time < samples.at(-1)!.time) samples = [];
+      const previous = samples.at(-1);
+      if (previous && (time < previous.time || time - previous.time > 250)) samples = [];
       samples.push({
         time,
         wrist: points[0]!,
@@ -262,14 +269,12 @@ export function createMotionTracker(language: LanguageId) {
       const cutoff = time - 1100;
       while (samples.length > 0 && samples[0]!.time < cutoff) samples.shift();
 
-      const activeTrail =
-        analysis.fingers.pinky.extension > 0.6 && analysis.fingers.index.curl > 0.55
-          ? samples.map((s) => s.pinkyTip)
-          : samples.map((s) => s.indexTip);
+      const pinkyUp = isJShape(analysis);
+      const activeTrail = samples.map(s => pinkyUp ? s.pinkyTip : s.indexTip);
 
-      // Detect active hand/tip translation over the last 350ms so static holds defer while a motion gesture is underway.
+      // Ignore the approach to a hold, but give a slow J time to separate from I.
       const pw = Math.max(0.03, analysis.palmWidth);
-      const win = samples.filter((s) => time - s.time <= 350);
+      const win = samples.filter(s => time - s.time <= (pinkyUp ? 350 : 180));
       let moving = false;
       if (win.length >= 2) {
         const a = win[0]!;
@@ -279,7 +284,7 @@ export function createMotionTracker(language: LanguageId) {
           Math.hypot(b.pinkyTip.x - a.pinkyTip.x, b.pinkyTip.y - a.pinkyTip.y),
           Math.hypot(b.wrist.x - a.wrist.x, b.wrist.y - a.wrist.y),
         );
-        moving = moveTip > pw * 0.16;
+        moving = moveTip > pw * (pinkyUp ? 0.16 : 0.32);
       }
 
       if (samples.length < 5 || time < cooldownUntil) return { letter: "", trail: activeTrail, moving };
@@ -312,7 +317,7 @@ export function createMotionTracker(language: LanguageId) {
           }
         }
         const totalDrop = recent.at(-1)!.indexTip.y - recent[0]!.indexTip.y;
-        if (reversals >= 2 && maxX - minX > pw * 0.55 && maxY - minY > pw * 0.35 && totalDrop > pw * 0.2) {
+        if (reversals >= 2 && maxX - minX > pw * 0.55 && maxY - minY > pw * 0.35 && totalDrop > (maxY - minY) * 0.65) {
           cooldownUntil = time + 700;
           samples = [];
           return { letter: "Z", trail: activeTrail, moving: true };
@@ -320,11 +325,6 @@ export function createMotionTracker(language: LanguageId) {
       }
 
       // 2. J (LSM & ASL): pinky extended, index/middle/ring curled, sweeping downward then curving sideways/up
-      const isJShape = (a: HandAnalysis) =>
-        a.fingers.pinky.extension > 0.6 &&
-        a.fingers.index.curl > 0.55 &&
-        a.fingers.middle.curl > 0.55 &&
-        a.fingers.ring.curl > 0.55;
       if (recent.filter((s) => isJShape(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
         const first = recent[0]!.pinkyTip;
         const last = recent.at(-1)!.pinkyTip;
