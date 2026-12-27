@@ -20,7 +20,20 @@ export type Direction = "up" | "down" | "front" | "self" | "in" | "out";
 export type Aim = Direction | Direction[];
 
 /** Where on or around the signer. The non-dominant hand uses the mirrored place. */
-export type Place = "space" | "temple" | "cheek" | "mouth" | "chin" | "chest" | "rest";
+export type Place =
+  | "space"
+  | "forehead"
+  | "temple"
+  | "eye"
+  | "ear"
+  | "nose"
+  | "cheek"
+  | "mouth"
+  | "chin"
+  | "neck"
+  | "shoulder"
+  | "chest"
+  | "rest";
 
 export type HandPose = {
   shape: HandShape;

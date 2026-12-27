@@ -1,4 +1,6 @@
-// Real-time visual hand-finger debugger overlay and telemetry renderer for Sign-to-Text.
+// Real-time visual hand-finger and head/shoulder body-cue debugger overlay for Sign-to-Text.
+import { BODY_CUE_LABELS, type BodyCue, type BodyLandmarks, type Point2 } from "../core/cues";
+import type { LanguageId } from "../languages";
 import {
   FINGER_CHAINS,
   FINGER_COLORS,
@@ -43,6 +45,11 @@ export type DebugFrame = {
   /** Normalized 0..1 image-space 21 landmarks for drawing on the overlay canvas. */
   rawLandmarks?: readonly Point3[];
   other?: readonly Point3[];
+  /** Aspect-scaled upper-body landmarks (shoulders + head) from PoseLandmarker. */
+  body?: BodyLandmarks;
+  /** Video height / width ratio used to unscale body y-coordinates back into 0..1 image space. */
+  bodyAspect?: number;
+  bodyCue?: BodyCue;
   result: RecognitionResult;
   reportedLeft?: boolean;
   mirror: boolean;
@@ -51,13 +58,104 @@ export type DebugFrame = {
   inferenceMs?: number;
 };
 
-/** Draws the color-coded 21-landmark hand skeleton, per-finger posture rings, thumb contact link, and motion trail. */
+function drawBodyCues(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  body: BodyLandmarks,
+  aspect: number,
+  mirror: boolean,
+  activeCue?: BodyCue,
+) {
+  const toXY = (p: Point2): [number, number] => [(mirror ? 1 - p.x : p.x) * w, (p.y / aspect) * h];
+  const line = (a: Point2, b: Point2) => {
+    const [x0, y0] = toXY(a);
+    const [x1, y1] = toXY(b);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  };
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+  ctx.lineWidth = 2;
+  line(body.leftShoulder, body.rightShoulder);
+  line(body.chest, body.midShoulder);
+  line(body.midShoulder, body.neck);
+  line(body.neck, body.chin);
+  line(body.chin, body.mouth);
+  line(body.mouth, body.nose);
+  line(body.nose, body.forehead);
+  line(body.leftEar, body.leftEye);
+  line(body.rightEar, body.rightEye);
+
+  const leftTemple: Point2 = {
+    x: (body.leftEye.x + body.leftEar.x) * 0.5,
+    y: (body.forehead.y + body.leftEye.y) * 0.5,
+  };
+  const rightTemple: Point2 = {
+    x: (body.rightEye.x + body.rightEar.x) * 0.5,
+    y: (body.forehead.y + body.rightEye.y) * 0.5,
+  };
+  const leftCheek: Point2 = {
+    x: (body.leftEye.x + body.leftEar.x) * 0.5,
+    y: (body.nose.y + body.mouth.y) * 0.5,
+  };
+  const rightCheek: Point2 = {
+    x: (body.rightEye.x + body.rightEar.x) * 0.5,
+    y: (body.nose.y + body.mouth.y) * 0.5,
+  };
+
+  const cues: readonly [BodyCue, Point2][] = [
+    ["forehead", body.forehead],
+    ["temple", leftTemple],
+    ["temple", rightTemple],
+    ["eye", body.leftEye],
+    ["eye", body.rightEye],
+    ["ear", body.leftEar],
+    ["ear", body.rightEar],
+    ["nose", body.nose],
+    ["cheek", leftCheek],
+    ["cheek", rightCheek],
+    ["mouth", body.mouth],
+    ["chin", body.chin],
+    ["neck", body.neck],
+    ["shoulder", body.leftShoulder],
+    ["shoulder", body.rightShoulder],
+    ["chest", body.chest],
+  ];
+
+  for (const [cue, pt] of cues) {
+    const [x, y] = toXY(pt);
+    const active = activeCue === cue;
+    ctx.beginPath();
+    ctx.arc(x, y, active ? 7.5 : 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = active ? "rgba(245, 158, 11, 0.9)" : "rgba(56, 189, 248, 0.72)";
+    ctx.fill();
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** Draws the color-coded 21-landmark hand skeleton, head/shoulder cues, posture rings, and motion trail. */
 export function drawHandOverlay(canvas: HTMLCanvasElement, frame: DebugFrame) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+
+  if (frame.body && (frame.showLabels || (frame.bodyCue && frame.bodyCue !== "space"))) {
+    drawBodyCues(ctx, w, h, frame.body, frame.bodyAspect ?? h / w, frame.mirror, frame.bodyCue);
+  }
 
   const pts = frame.rawLandmarks;
   if (!pts || pts.length !== 21) return;
@@ -163,7 +261,7 @@ export function drawHandOverlay(canvas: HTMLCanvasElement, frame: DebugFrame) {
 }
 
 /** Updates the structured Hand-Finger Debugger DOM panel without innerHTML on untrusted text. */
-export function renderDebuggerPanel(panel: HTMLElement, frame: DebugFrame) {
+export function renderDebuggerPanel(panel: HTMLElement, frame: DebugFrame, lang: LanguageId = "lsm") {
   const fingersEl = panel.querySelector<HTMLElement>("[data-debug-fingers]");
   const metaEl = panel.querySelector<HTMLElement>("[data-debug-meta]");
   const candsEl = panel.querySelector<HTMLElement>("[data-debug-candidates]");
@@ -222,13 +320,14 @@ export function renderDebuggerPanel(panel: HTMLElement, frame: DebugFrame) {
         ["Mano", usedLeft ? "Izquierda" : "Derecha"],
         ["Cruce Í-M", analysis.spreads.indexCrossMiddle < 0 ? "Cruzados" : analysis.spreads.indexCrossMiddle.toFixed(2)],
       ];
+      if (frame.bodyCue) items.push(["Zona", BODY_CUE_LABELS[lang][frame.bodyCue]]);
       if (frame.inferenceMs !== undefined) items.push(["Inferencia", `${frame.inferenceMs.toFixed(1)} ms`]);
       for (const [k, v] of items) {
         const chip = document.createElement("span");
         chip.className = "dbg-chip";
         const b = document.createElement("strong");
-        b.textContent = `${k}: `;
-        chip.append(b, document.createTextNode(v));
+        b.textContent = k;
+        chip.append(b, document.createTextNode(": "), document.createTextNode(v));
         metaEl.appendChild(chip);
       }
     }
