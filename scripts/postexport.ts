@@ -14,20 +14,22 @@ const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js"
 const hasher = new Bun.CryptoHasher("sha1");
 for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuffer());
 // The server redirects /index.html to /, and a cached redirect cannot answer a navigation.
-const urls = files.map((f) => (f === "index.html" ? "/" : `/${f}`));
+const urls = files.filter((f) => f !== "index.html").map((f) => `/${f}`);
 
 await Bun.write(
   "dist/sw.js",
   `const CACHE = "ensenas-${hasher.digest("hex").slice(0, 12)}";
 const FILES = ${JSON.stringify(urls)};
-addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => skipWaiting())));
+// The page itself, kept as "/".
+addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", ...FILES])).then(() => skipWaiting())));
 addEventListener("activate", (e) =>
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => clients.claim())),
 );
 addEventListener("fetch", (e) => {
   const { request } = e;
   if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
-  const key = request.mode === "navigate" ? "/" : request;
+  // Any address of the page opens the app; a file asked for by name is that file.
+  const key = request.mode === "navigate" && !FILES.includes(new URL(request.url).pathname) ? "/" : request;
   e.respondWith(caches.match(key, { ignoreVary: true }).then((hit) => hit ?? fetch(request)));
 });
 `,

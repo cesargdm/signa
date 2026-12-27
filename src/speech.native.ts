@@ -53,7 +53,9 @@ export function listen(
     Speech.addListener("result", ({ results, isFinal }) => on.heard(results[0]?.transcript.trim() ?? "", isFinal)),
     Speech.addListener("error", ({ error, message }) => {
       on.log?.(`error ${error} ${message}`);
-      if (error !== "no-speech" && error !== "speech-timeout" && error !== "aborted") failed = error;
+      // The phone may offer on-device dictation but not for this language: use the network instead.
+      if (local && (error === "language-not-supported" || error === "service-not-allowed")) local = false;
+      else if (error !== "no-speech" && error !== "speech-timeout" && error !== "aborted") failed = error;
     }),
     Speech.addListener("end", () => {
       on.log?.("end");

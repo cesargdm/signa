@@ -23,6 +23,8 @@ import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
 
 const BODY = new Vector3(0, 0.08, 0);
+/** The narrowest frame, as width over height, that still holds the signing space. */
+const MIN_ASPECT = 0.85;
 
 /** Where the camera looks from. "own" is what signers see of their own hands. */
 export const VIEWS = {
@@ -112,12 +114,18 @@ export async function createSignerScene(
     };
   }
 
+  // Shares of the canvas that controls cover at the top and bottom.
+  let covered = { top: 0, bottom: 0 };
   const dominant = createArm(false);
   const other = createArm(true);
 
   return {
     bind,
     setFace: figure.setFace,
+    /** Frames the signer in what the controls floating over the canvas leave free. */
+    cover(top: number, bottom: number) {
+      covered = { top, bottom };
+    },
     look(view: View) {
       // From inside the signer the body would be in the way, and the light comes from behind them.
       const own = view === "own";
@@ -151,7 +159,9 @@ export async function createSignerScene(
       const { clientWidth: w, clientHeight: h } = canvas;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      const free = Math.max(0.3, 1 - covered.top - covered.bottom);
+      camera.zoom = Math.min(free, camera.aspect / MIN_ASPECT);
+      camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
       if (state.trail) {
         trail.add(state.hand.joints[state.trail].position.clone().applyMatrix4(dominant.hand.matrixWorld));
       } else trail.clear();

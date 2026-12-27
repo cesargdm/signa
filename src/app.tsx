@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Linking,
@@ -7,6 +7,8 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
+  type GestureResponderEvent,
   Text,
   TextInput,
   useColorScheme,
@@ -36,6 +38,14 @@ const palettes = {
   dark: { bg: "#0b0f17", surface: "#172033", ink: "#f1f5f9", muted: "#a8b4c7", accent: "#f59e0b", onAccent: "#0b0f17", mic: "#34d399" },
 };
 
+const ANGLES = [["front", "De frente"], ["quarter", "Tres cuartos"], ["side", "De lado"], ["own", "Como señante"]] as const;
+const FACES = [["male", "Masculino"], ["female", "Femenino"]] as const;
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5].map((s) => [s, `${s}×`] as const);
+const LANGUAGES = [["lsm", "LSM"], ["asl", "ASL"]] as const;
+
+/** A dropdown that is open, anchored where it was pressed. */
+type Menu = { x: number; y: number; options: { title: string; on: boolean; pick(): void }[] };
+
 const STATUS: Record<Status, string> = {
   connecting: "Conectando…",
   ready: "Escuchando",
@@ -58,7 +68,7 @@ type Scene = Awaited<ReturnType<typeof createSignerScene>>;
 
 export function App() {
   const c = palettes[useColorScheme() === "dark" ? "dark" : "light"];
-  const wide = useWindowDimensions().width >= 960;
+  const window = useWindowDimensions();
 
   const [lang, setLang] = useState<LanguageId>(params.get("lang") === "asl" ? "asl" : "lsm");
   const [face, setFace] = useState(params.get("face") === "female" ? "female" : "male");
@@ -74,6 +84,8 @@ export function App() {
   const [caption, setCaption] = useState("");
   const [log, setLog] = useState<string[]>([]);
   const [dictionary, setDictionary] = useState(false);
+  const [menu, setMenu] = useState<Menu>();
+  const [heights, setHeights] = useState({ stage: 0, top: 0, bottom: 0 });
   const [scene, setScene] = useState<Scene>();
   const [failed, setFailed] = useState("");
 
@@ -83,6 +95,8 @@ export function App() {
   live.current = { speed, closeUp, aloud, lang };
   const stop = useRef<() => void>(undefined);
   const count = useRef(0);
+  const strip = useRef<ScrollViewInstance>(null);
+  const offsets = useRef<number[]>([]);
 
   const speak = (phrase: string) => {
     // Not while dictating, or the app would hear itself.
@@ -179,6 +193,11 @@ export function App() {
     return () => cancelAnimationFrame(frame);
   }, [scene]);
 
+  // Keeps the word being signed in sight.
+  useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[word] ?? 0) - 80) }), [word]);
+  useEffect(() => {
+    if (heights.stage && !params.has("sheet")) scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
+  }, [scene, heights]);
   useEffect(() => scene?.setFace(face), [scene, face]);
   useEffect(() => scene?.look(angle), [scene, angle]);
 
@@ -210,39 +229,55 @@ export function App() {
   const label: TextStyle = { color: c.ink, fontSize: 13, fontWeight: "700" };
   const small: TextStyle = { color: c.muted, fontSize: 12 };
 
-  const chip = (title: string, on: boolean, press: () => void, key = title) => (
+  const float = { backgroundColor: c.bg, boxShadow: "0 1px 6px rgba(0,0,0,0.18)" };
+
+  const chip = (title: string, on: boolean, press: (e: GestureResponderEvent) => void, key = title) => (
     <Pressable
       key={key}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       onPress={press}
-      style={{ minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: 10, borderRadius: 10, backgroundColor: on ? c.ink : c.surface }}
+      style={[float, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: 12, borderRadius: 20 }, on && { backgroundColor: c.ink }]}
     >
       <Text style={[label, on && { color: c.bg }]}>{title}</Text>
     </Pressable>
   );
 
-  const row = (title: string, children: ReactNode) => (
-    <View style={{ gap: 4 }}>
-      <Text style={small}>{title}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{children}</View>
-    </View>
-  );
+  function dropdown<T>(name: string, options: readonly (readonly [T, string])[], value: T, pick: (value: T) => void) {
+    const current = options.find(([id]) => id === value)![1];
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${name}: ${current}`}
+        onPress={({ nativeEvent }) =>
+          setMenu({
+            x: nativeEvent.pageX,
+            y: nativeEvent.pageY,
+            options: options.map(([id, title]) => ({ title, on: id === value, pick: () => pick(id) })),
+          })
+        }
+        style={[float, { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 20 }]}
+      >
+        <Text style={label}>{current}</Text>
+        <Text style={small}>▾</Text>
+      </Pressable>
+    );
+  }
 
   const keys = (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 12 }}>
       {signs.map(([title, names]) =>
         names.length ? (
-          <View key={title}>
-            {row(
-              title,
-              names.map((name) =>
+          <View key={title} style={{ gap: 6 }}>
+            <Text style={small}>{title}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {names.map((name) =>
                 chip(name.toUpperCase(), false, () => {
                   setDictionary(false);
                   say(name);
                 }, name),
-              ),
-            )}
+              )}
+            </View>
           </View>
         ) : null,
       )}
@@ -255,41 +290,64 @@ export function App() {
     </Text>
   );
 
-  const header = (
-    <View style={{ gap: 8, paddingHorizontal: 14, paddingVertical: 8 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+  const canvas = <Stage onSurface={onSurface} style={{ flex: 1 }} />;
+
+  // The sheet needs a square canvas and nothing else.
+  if (web && params.has("sheet")) return <View style={{ width: 300, height: 300 }}>{canvas}</View>;
+
+  const column = { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 12 } as const;
+
+  const top = (
+    <View
+      pointerEvents="box-none"
+      onLayout={({ nativeEvent }) => {
+        const { height } = nativeEvent.layout;
+        setHeights((h) => ({ ...h, top: height }));
+      }}
+      style={[column, { gap: 8, paddingTop: 8 }]}
+    >
+      <View pointerEvents="box-none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <Text accessibilityRole="header" style={{ color: c.ink, fontSize: 20, fontWeight: "800" }}>
           En Señas
         </Text>
-        <View style={{ flexDirection: "row", gap: 4 }}>
-          {(["lsm", "asl"] as const).map((id) =>
-            chip(id.toUpperCase(), lang === id, () => {
-              stop.current?.();
-              live.current.lang = id;
-              setLang(id);
-              say(text || "a");
-            }),
-          )}
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {dropdown("Lengua", LANGUAGES, lang, (id) => {
+            stop.current?.();
+            live.current.lang = id;
+            setLang(id);
+            say(text || "a");
+          })}
+          {chip("Señas", false, () => setDictionary(true))}
         </View>
       </View>
-      <Text style={[small, { backgroundColor: c.surface, borderLeftWidth: 3, borderLeftColor: c.accent, paddingHorizontal: 10, paddingVertical: 6 }]}>
-        Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.
-      </Text>
-    </View>
-  );
-
-  const stage = (
-    <View style={[{ backgroundColor: c.surface }, wide ? { flex: 1 } : { flex: 1, minHeight: 240 }]}>
-      <View style={{ flex: 1 }} {...drag.panHandlers}>
-        <Stage onSurface={onSurface} style={{ flex: 1 }} />
+      <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {dropdown("Vista", ANGLES, angle, (id) => {
+          setAngle(id);
+          // Picking the current view again undoes a drag.
+          scene?.look(id);
+        })}
+        {dropdown("Rostro", FACES, face, setFace)}
+        {dropdown("Velocidad", SPEEDS, speed, setSpeed)}
+        {chip("Acercar mano", closeUp, () => setCloseUp(!closeUp))}
+        {chip("Voz alta", aloud, () => {
+          if (aloud) void Voice.stop();
+          setAloud(!aloud);
+        })}
       </View>
-      {!scene && <Text style={[label, { position: "absolute", alignSelf: "center", top: "45%" }]}>{failed || "Cargando…"}</Text>}
+      <Text style={small}>Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.</Text>
     </View>
   );
 
-  const ticker = (
-    <View style={{ gap: 6, paddingHorizontal: 14, paddingTop: 8 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+  const bottom = (
+    <View
+      pointerEvents="box-none"
+      onLayout={({ nativeEvent }) => {
+        const { height } = nativeEvent.layout;
+        setHeights((h) => ({ ...h, bottom: height }));
+      }}
+      style={[column, { gap: 6, paddingBottom: 8 }]}
+    >
+      <View pointerEvents="none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
         <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 38 }}>
           {now}
         </Text>
@@ -299,11 +357,12 @@ export function App() {
           </Text>
         )}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, minHeight: 28 }} contentContainerStyle={{ gap: 6 }}>
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, minHeight: 28 }} contentContainerStyle={{ gap: 6 }}>
         {words.map((w, i) => (
           <Text
             key={`${i} ${w}`}
-            style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: i === word ? c.accent : c.surface, color: i === word ? c.onAccent : c.muted }}
+            onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
+            style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: i === word ? c.accent : c.bg, color: i === word ? c.onAccent : c.muted }}
           >
             {w}
           </Text>
@@ -314,103 +373,104 @@ export function App() {
           {caption}
         </Text>
       ) : null}
-      {log.length ? <Text selectable style={small}>{log.join("\n")}</Text> : null}
-    </View>
-  );
-
-  const form = (
-    <View style={{ flexDirection: "row", gap: 8 }}>
-      <View style={{ flex: 1, flexDirection: "row", padding: 4, borderRadius: 12, backgroundColor: c.surface }}>
-        <TextInput
-          accessibilityLabel="Texto"
-          placeholder="Escribe una palabra o número"
-          placeholderTextColor={c.muted}
-          value={text}
-          onChangeText={setText}
-          onSubmitEditing={() => say(text)}
-          returnKeyType="send"
-          autoCorrect={false}
-          style={{ flex: 1, minWidth: 0, paddingHorizontal: 10, fontSize: 16, color: c.ink }}
-        />
-        <Pressable accessibilityRole="button" onPress={() => say(text)} style={{ justifyContent: "center", paddingHorizontal: 14, minHeight: 44, borderRadius: 10, backgroundColor: c.accent }}>
-          <Text style={[label, { color: c.onAccent }]}>Señar</Text>
-        </Pressable>
+      {log.length ? <Text selectable style={small}>{log.slice(-6).join("\n")}</Text> : null}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={[float, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
+          <TextInput
+            accessibilityLabel="Texto"
+            placeholder="Palabra o número"
+            placeholderTextColor={c.muted}
+            value={text}
+            onChangeText={setText}
+            onSubmitEditing={() => say(text)}
+            returnKeyType="send"
+            autoCorrect={false}
+            style={{ flex: 1, minWidth: 0, paddingHorizontal: 10, fontSize: 16, color: c.ink }}
+          />
+          <Pressable accessibilityRole="button" onPress={() => say(text)} style={{ justifyContent: "center", paddingHorizontal: 14, minHeight: 44, borderRadius: 10, backgroundColor: c.accent }}>
+            <Text style={[label, { color: c.onAccent }]}>Señar</Text>
+          </Pressable>
+        </View>
+        {canListen() && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={status ? "Detener" : "Hablar"}
+            onPress={dictate}
+            style={{ width: 64, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: status ? "#dc2626" : c.mic }}
+          >
+            <Text style={[label, { color: status ? "#fff" : c.bg }]}>{status ? "Parar" : "Hablar"}</Text>
+          </Pressable>
+        )}
       </View>
-      {canListen() && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={status ? "Detener" : "Hablar"}
-          onPress={dictate}
-          style={{ width: 64, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: status ? "#dc2626" : c.mic }}
-        >
-          <Text style={[label, { color: status ? "#fff" : c.bg }]}>{status ? "Parar" : "Hablar"}</Text>
-        </Pressable>
-      )}
-    </View>
-  );
-
-  const controls = (
-    <>
       {web && canListen() ? <Text style={small}>Al hablar, tu navegador puede enviar el audio a sus servidores.</Text> : null}
-      {row(
-        "Vista",
-        ([["front", "De frente"], ["quarter", "Tres cuartos"], ["side", "De lado"], ["own", "Como señante"]] as const).map(([id, title]) =>
-          chip(title, angle === id, () => {
-            setAngle(id);
-            scene?.look(id);
-          }),
-        ),
-      )}
-      {row("Rostro", [chip("Masculino", face === "male", () => setFace("male")), chip("Femenino", face === "female", () => setFace("female"))])}
-      {row("Velocidad", [0.25, 0.5, 0.75, 1, 1.25, 1.5].map((s) => chip(`${s}×`, speed === s, () => setSpeed(s))))}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {chip("Acercar mano", closeUp, () => setCloseUp(!closeUp))}
-        {chip("Leer en voz alta", aloud, () => {
-          if (aloud) void Voice.stop();
-          setAloud(!aloud);
-        })}
-      </View>
-    </>
-  );
-
-  const footer = (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 8 }}>
-      {link("Código en GitHub", "https://github.com/cesargdm/text-to-sign")}
-      {link("Solo uso no comercial", "https://polyformproject.org/licenses/noncommercial/1.0.0")}
-      {link("Licencias de terceros", `${SITE}/third-party-licenses.txt`)}
     </View>
   );
-
-  // The sheet needs a square canvas and nothing else.
-  if (web && params.has("sheet")) return <View style={{ width: 300, height: 300 }}>{stage}</View>;
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: c.surface }}>
         <StatusBar style="auto" />
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, flexDirection: wide ? "row" : "column" }}>
-          {!wide && header}
-          <View style={wide ? { flex: 1.4 } : { flex: 1.3 }}>
-            {stage}
-            {ticker}
-          </View>
-          <View style={{ flex: 1 }}>
-            {wide && header}
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingHorizontal: 14, paddingVertical: 8 }}>
-              {form}
-              {controls}
-              {wide ? keys : chip("Letras, números y palabras", true, () => setDictionary(true))}
-              {footer}
-            </ScrollView>
+        <KeyboardAvoidingView behavior={web ? undefined : "padding"} style={{ flex: 1 }}>
+          <View
+            style={{ flex: 1 }}
+            onLayout={({ nativeEvent }) => {
+              const { height } = nativeEvent.layout;
+              setHeights((h) => ({ ...h, stage: height }));
+            }}
+          >
+            <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} {...drag.panHandlers}>
+              {canvas}
+            </View>
+            {!scene && <Text style={[label, { position: "absolute", alignSelf: "center", top: "45%" }]}>{failed || "Cargando…"}</Text>}
+            <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "space-between" }}>
+              {top}
+              {bottom}
+            </View>
           </View>
         </KeyboardAvoidingView>
+        <Modal visible={!!menu} transparent animationType="fade" onRequestClose={() => setMenu(undefined)}>
+          <Pressable accessibilityLabel="Cerrar" style={{ flex: 1 }} onPress={() => setMenu(undefined)}>
+            {menu && (
+              <View
+                style={[float, {
+                  position: "absolute",
+                  width: 170,
+                  left: Math.max(8, Math.min(menu.x - 85, window.width - 178)),
+                  top: Math.max(8, Math.min(menu.y + 20, window.height - menu.options.length * 44 - 24)),
+                  padding: 4,
+                  borderRadius: 14,
+                }]}
+              >
+                {menu.options.map((option) => (
+                  <Pressable
+                    key={option.title}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: option.on }}
+                    onPress={() => {
+                      option.pick();
+                      setMenu(undefined);
+                    }}
+                    style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 12, borderRadius: 10, backgroundColor: option.on ? c.surface : "transparent" }}
+                  >
+                    <Text style={label}>{option.title}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </Pressable>
+        </Modal>
         <Modal visible={dictionary} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDictionary(false)}>
-          <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ gap: 12, padding: 16 }}>
+          <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={[column, { gap: 12, paddingVertical: 16 }]}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={[label, { fontSize: 16 }]}>Señas disponibles</Text>
               {chip("Cerrar", false, () => setDictionary(false))}
             </View>
             {keys}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 8 }}>
+              {link("Código en GitHub", "https://github.com/cesargdm/text-to-sign")}
+              {link("Solo uso no comercial", "https://polyformproject.org/licenses/noncommercial/1.0.0")}
+              {link("Licencias de terceros", `${SITE}/third-party-licenses.txt`)}
+            </View>
           </ScrollView>
         </Modal>
       </SafeAreaView>
