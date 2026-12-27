@@ -1,9 +1,11 @@
 // Alphabet and numbers as described in "Manos con voz. Diccionario de Lengua de Señas Mexicana"
 // (Libre Acceso / CONAPRED, 2011), pp. 15-19 and 172-173. Not yet reviewed by Deaf signers.
 import { normalize } from "../core/translate";
-import type { SignLanguage } from "../core/types";
-import { groups } from "./words";
-import { cdmxAliases } from "./words/cdmx";
+import type { Sign, SignLanguage } from "../core/types";
+import { lazyWords } from "./phonology";
+import { eagerGroups } from "./words";
+import { cdmxAliases, cdmxSpecs } from "./words/cdmx";
+import { manosSpecs } from "./words/manos";
 import { both, drawn, moving, on, still, trace, word } from "./build";
 import { bend, claw, fist, nails, shape, shapes, straight, thumb } from "./shapes";
 
@@ -99,7 +101,8 @@ const open = on("chest", "pinky-finger-phalanx-proximal", shapes.flat, ["up", "s
 const shut = { ...open, palm: "in" as const };
 const book = both(moving(word("LIBRO", open), { ...shut, ms: 400 }, { ...open, ms: 400 }, { ...shut, ms: 400 }, { ...open, ms: 400 }));
 
-Object.assign(lsm.words, {
+const eagerWords: Record<string, Sign> = {
+  ...lsm.words,
   mama: tap(mama),
   papa: tap(papa),
   mujer: drawn(moving(woman, { offset: [-0.5, -5, 1], ms: 450 })),
@@ -112,13 +115,13 @@ Object.assign(lsm.words, {
     "middle-finger-phalanx-proximal",
   ),
   agua: moving(water, { shape: hooked }, { shape: shapes.one }, { shape: hooked }, { shape: shapes.one }),
-});
+};
 
 // A sign already defined above wins over a later one with the same spelling.
-for (const sign of Object.values(groups).flat()) lsm.words[normalize(sign.gloss)] ??= sign;
-for (const [alias, target] of Object.entries(cdmxAliases)) {
-  if (lsm.words[target]) lsm.words[alias] ??= lsm.words[target]!;
-}
+for (const sign of Object.values(eagerGroups).flat()) eagerWords[normalize(sign.gloss)] ??= sign;
 
 const NUMBER_WORDS = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
-NUMBER_WORDS.forEach((word, index) => (lsm.words[word] = lsm.words[String(index + 1)]!));
+const numberOverrides: Record<string, Sign> = {};
+NUMBER_WORDS.forEach((w, index) => (numberOverrides[w] = eagerWords[String(index + 1)]!));
+
+lsm.words = lazyWords(eagerWords, [manosSpecs, cdmxSpecs], cdmxAliases, numberOverrides);

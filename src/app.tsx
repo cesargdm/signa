@@ -92,7 +92,7 @@ export function App() {
   const [failed, setFailed] = useState("");
 
   // The frame loop and the speech callbacks outlive renders, so they read the latest values here.
-  const player = useRef({ steps: [] as Step[], time: 0 });
+  const player = useRef({ steps: [] as Step[], time: 0, total: 0, dirty: true });
   const live = useRef({ speed, closeUp, aloud, lang });
   live.current = { speed, closeUp, aloud, lang };
   const openReader = useRef<() => void>(undefined);
@@ -115,7 +115,8 @@ export function App() {
 
   const say = (phrase: string) => {
     if (!scene) return;
-    player.current = { steps: figureTimeline(scene.bind, translate(phrase, languages[live.current.lang])), time: 0 };
+    const steps = figureTimeline(scene.bind, translate(phrase, languages[live.current.lang]));
+    player.current = { steps, time: 0, total: duration(steps), dirty: true };
     setWord(-1);
     setCaption("");
     show(split(phrase));
@@ -128,14 +129,17 @@ export function App() {
     const next = figureTimeline(scene.bind, translate(phrase, languages[live.current.lang]));
     if (!next.length) return;
     const playing = player.current;
-    if (playing.time >= duration(playing.steps)) {
+    if (playing.time >= playing.total) {
       playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1 }));
-      playing.time = duration(playing.steps);
+      playing.total = duration(playing.steps);
+      playing.time = playing.total;
       count.current = 0;
       setWords([]);
     }
     const offset = count.current;
     playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset })));
+    playing.total += duration(next);
+    playing.dirty = true;
     count.current += split(phrase).length;
     setWords((shown) => [...shown.slice(0, offset), ...split(phrase)]);
   };
@@ -180,7 +184,10 @@ export function App() {
       .then(async ({ models, upgrade }) => {
         const scene = await createSignerScene(surface, models);
         setScene(scene);
-        upgrade?.(scene.refine);
+        upgrade?.(async (finer) => {
+          await scene.refine(finer);
+          player.current.dirty = true;
+        });
       })
       .catch((error) => {
         console.error(error);
@@ -206,13 +213,18 @@ export function App() {
         return;
       }
       const playing = player.current;
-      playing.time += Math.max(0, at - last) * live.current.speed;
+      const dt = Math.max(0, at - last);
       last = at;
-      const current = sampleFigure(playing.steps, Math.min(playing.time, duration(playing.steps)));
-      if (current) {
-        scene.render(current.state, live.current.closeUp);
-        setNow(current.label);
-        setWord(current.word);
+      const active = playing.time < playing.total;
+      if (active) playing.time = Math.min(playing.total, playing.time + dt * live.current.speed);
+      if (active || playing.dirty) {
+        playing.dirty = false;
+        const current = sampleFigure(playing.steps, playing.time);
+        if (current) {
+          scene.render(current.state, live.current.closeUp);
+          setNow(current.label);
+          setWord(current.word);
+        }
       }
       frame = requestAnimationFrame(draw);
     });
@@ -222,10 +234,22 @@ export function App() {
   // Keeps the word being signed in sight.
   useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[word] ?? 0) - 80) }), [word]);
   useEffect(() => {
-    if (heights.stage && !params.has("sheet")) scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
+    if (heights.stage && !params.has("sheet")) {
+      scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
+      player.current.dirty = true;
+    }
   }, [scene, heights]);
-  useEffect(() => scene?.setFace(face), [scene, face]);
-  useEffect(() => scene?.look(angle), [scene, angle]);
+  useEffect(() => {
+    scene?.setFace(face);
+    player.current.dirty = true;
+  }, [scene, face]);
+  useEffect(() => {
+    scene?.look(angle);
+    player.current.dirty = true;
+  }, [scene, angle]);
+  useEffect(() => {
+    player.current.dirty = true;
+  }, [closeUp]);
 
   const drag = useMemo(() => {
     let x = 0;
@@ -235,6 +259,7 @@ export function App() {
       onPanResponderGrant: () => (x = y = 0),
       onPanResponderMove: (_, g) => {
         scene?.orbit(g.dx - x, g.dy - y);
+        player.current.dirty = true;
         x = g.dx;
         y = g.dy;
       },
@@ -242,6 +267,7 @@ export function App() {
   }, [scene]);
 
   const signs = useMemo(() => {
+    if (!dictionary) return [] as const;
     const { letters, words } = languages[lang];
     const numbers = Object.keys(words).filter((w) => /^\d+$/.test(w));
     const spelled = new Set(Object.values(words).filter((s) => !/^\d+$/.test(s.gloss)).map((s) => s.gloss));
@@ -250,7 +276,7 @@ export function App() {
       ["Números", numbers],
       ["Letras", Object.keys(letters).sort((a, b) => a.localeCompare(b, "es"))],
     ] as const;
-  }, [lang]);
+  }, [lang, dictionary]);
 
   const label: TextStyle = { color: c.ink, fontSize: 13, fontWeight: "700" };
   const small: TextStyle = { color: c.muted, fontSize: 12 };
@@ -354,6 +380,7 @@ export function App() {
           setAngle(id);
           // Picking the current view again undoes a drag.
           scene?.look(id);
+          player.current.dirty = true;
         })}
         {dropdown("Rostro", FACES, face, setFace)}
         {dropdown("Velocidad", SPEEDS, speed, setSpeed)}

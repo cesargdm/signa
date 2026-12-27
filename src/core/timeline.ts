@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from "three";
 import { PLACES, REST } from "./body";
-import { FOREARM, orient, poseHand, type Skeleton } from "./rig";
+import { FOREARM, JOINT_NAMES, orient, orientRef, poseHand, type Skeleton } from "./rig";
 import type { Token } from "./translate";
 import type { HandPose, JointName, Sign } from "./types";
 
@@ -17,33 +17,66 @@ export type SignerState = {
 export type Step = { state: SignerState; travel: number; hold: number; label: string; word: number };
 
 const HAND_CENTER = "middle-finger-phalanx-proximal";
+const _held = new Vector3();
+const _fa = new Vector3();
+const _fb = new Vector3();
+const restCache = new WeakMap<Skeleton, HandState>();
+const signCache = new WeakMap<Skeleton, WeakMap<Sign, SignerState[]>>();
 
 function handState(bind: Skeleton, pose: HandPose, first: HandPose): HandState {
   const joints = poseHand(bind, pose.shape);
-  const rotation = orient(pose.palm, pose.fingers);
+  const rotRef = orientRef(pose.palm, pose.fingers);
+  const rotation = rotRef.clone();
   // In signing space the hand is centred once per sign, so later frames can swing around the wrist.
-  const held = pose.at
-    ? joints[pose.at.touch].position.clone().sub(joints.wrist.position).applyQuaternion(rotation)
-    : bind[HAND_CENTER].position
-        .clone()
-        .sub(bind.wrist.position)
-        .applyQuaternion(orient(first.palm, first.fingers))
-        .multiplyScalar(0.7);
-  const [x, y, z] = pose.offset ?? [0, 0, 0];
-  const position = new Vector3(x, y, z).divideScalar(100).add(PLACES[pose.at?.place ?? "space"]).sub(held);
+  if (pose.at) {
+    _held.subVectors(joints[pose.at.touch].position, joints.wrist.position).applyQuaternion(rotRef);
+  } else {
+    _held
+      .subVectors(bind[HAND_CENTER].position, bind.wrist.position)
+      .applyQuaternion(orientRef(first.palm, first.fingers))
+      .multiplyScalar(0.7);
+  }
+  const offset = pose.offset;
+  const place = PLACES[pose.at?.place ?? "space"];
+  const position = new Vector3(
+    (offset ? offset[0] * 0.01 : 0) + place.x - _held.x,
+    (offset ? offset[1] * 0.01 : 0) + place.y - _held.y,
+    (offset ? offset[2] * 0.01 : 0) + place.z - _held.z,
+  );
   return { joints, rotation, position };
 }
 
+function getRestState(bind: Skeleton): HandState {
+  let hit = restCache.get(bind);
+  if (!hit) {
+    hit = handState(bind, REST, REST);
+    restCache.set(bind, hit);
+  }
+  return hit;
+}
+
 export function signStates(bind: Skeleton, sign: Sign): SignerState[] {
-  const first = sign.frames[0];
-  const focus = PLACES[first.at?.place ?? "space"];
-  return sign.frames.map((frame, i) => ({
-    hand: handState(bind, frame, first),
-    other: handState(bind, frame.other ?? REST, first.other ?? REST),
-    focus: focus.clone(),
-    view: sign.view ?? 0,
-    trail: i > 0 ? sign.trail : undefined,
-  }));
+  let bySign = signCache.get(bind);
+  if (!bySign) {
+    bySign = new WeakMap();
+    signCache.set(bind, bySign);
+  }
+  let base = bySign.get(sign);
+  if (!base) {
+    const first = sign.frames[0];
+    const focus = PLACES[first.at?.place ?? "space"];
+    const firstOther = first.other ?? REST;
+    const rest = getRestState(bind);
+    base = sign.frames.map((frame, i) => ({
+      hand: handState(bind, frame, first),
+      other: frame.other ? handState(bind, frame.other, firstOther) : rest,
+      focus,
+      view: sign.view ?? 0,
+      trail: i > 0 ? sign.trail : undefined,
+    }));
+    bySign.set(sign, base);
+  }
+  return base;
 }
 
 export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
@@ -53,7 +86,8 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
   let gap = 0;
   let word = 0;
 
-  for (const token of tokens) {
+  for (let t = 0; t < tokens.length; t++) {
+    const token = tokens[t]!;
     if (token.kind === "pause") word++;
     if (token.kind !== "sign") {
       gap += 400;
@@ -66,29 +100,34 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
     if (gap && steps.length) steps.at(-1)!.hold += gap;
     gap = 0;
 
-    signStates(bind, token.sign).forEach((state, i, all) => {
-      state.hand.position.x -= shift;
+    const states = signStates(bind, token.sign);
+    for (let i = 0; i < states.length; i++) {
+      const base = states[i]!;
+      const state = shift
+        ? { ...base, hand: { ...base.hand, position: new Vector3(base.hand.position.x - shift, base.hand.position.y, base.hand.position.z) } }
+        : base;
       const frame = token.sign.frames[i]!;
       steps.push({
         state,
         travel: i === 0 ? 320 : (frame.ms ?? 220),
-        hold: i === all.length - 1 ? 550 : i === 0 ? 200 : 0,
+        hold: i === states.length - 1 ? 550 : i === 0 ? 200 : 0,
         label: token.sign.gloss,
         word,
       });
-    });
+    }
   }
   return steps;
 }
 
-const ease = (t: number) => t * t * (3 - 2 * t);
+export const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Pose at a point in time, in ms from the start. */
 export function sample(steps: Step[], time: number): { state: SignerState; label: string; word: number } | undefined {
   let previous = steps[0];
-  for (const step of steps) {
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]!;
     if (time < step.travel + step.hold) {
-      const t = step.travel ? ease(Math.min(1, time / step.travel)) : 1;
+      const t = step.travel ? ease(Math.min(1, Math.max(0, time) / step.travel)) : 1;
       return { state: blend(previous!.state, step.state, t), label: step.label, word: step.word };
     }
     time -= step.travel + step.hold;
@@ -97,38 +136,60 @@ export function sample(steps: Step[], time: number): { state: SignerState; label
   return previous && { state: previous.state, label: previous.label, word: previous.word };
 }
 
-export const duration = (steps: Step[]) => steps.reduce((sum, s) => sum + s.travel + s.hold, 0);
+export const duration = (steps: Step[]) => {
+  let sum = 0;
+  for (let i = 0; i < steps.length; i++) sum += steps[i]!.travel + steps[i]!.hold;
+  return sum;
+};
 
 // Tipping the hand over goes past the viewer, as a wrist does; a plain slerp may swing it behind the forearm.
 const OVER = orient("down", "front");
-const fingers = (q: Quaternion) => FOREARM.clone().negate().applyQuaternion(q);
+const NEG_FOREARM = FOREARM.clone().negate();
 
 function turn(a: Quaternion, b: Quaternion, t: number): Quaternion {
-  if (fingers(a).dot(fingers(b)) > -0.5) return a.clone().slerp(b, t);
+  if (a === b || a.equals(b)) return a.clone();
+  _fa.copy(NEG_FOREARM).applyQuaternion(a);
+  _fb.copy(NEG_FOREARM).applyQuaternion(b);
+  if (_fa.dot(_fb) > -0.5) return a.clone().slerp(b, t);
   return t < 0.5 ? a.clone().slerp(OVER, t * 2) : OVER.clone().slerp(b, t * 2 - 1);
 }
 
 function blendHand(a: HandState, b: HandState, t: number): HandState {
-  const joints = Object.fromEntries(
-    Object.entries(b.joints).map(([name, to]) => {
-      const from = a.joints[name as keyof Skeleton];
-      return [
-        name,
-        {
-          position: from.position.clone().lerp(to.position, t),
-          quaternion: from.quaternion.clone().slerp(to.quaternion, t),
-        },
-      ];
-    }),
-  ) as Skeleton;
+  if (a === b) return { joints: a.joints, rotation: a.rotation.clone(), position: a.position.clone() };
+  if (t <= 0) return { joints: a.joints, rotation: a.rotation.clone(), position: a.position.clone() };
+  if (t >= 1) return { joints: b.joints, rotation: b.rotation.clone(), position: b.position.clone() };
+  let joints: Skeleton;
+  if (a.joints === b.joints) {
+    joints = a.joints;
+  } else {
+    joints = {} as Skeleton;
+    for (let i = 0; i < JOINT_NAMES.length; i++) {
+      const name = JOINT_NAMES[i]!;
+      const from = a.joints[name];
+      const to = b.joints[name];
+      joints[name] = {
+        position: from.position.clone().lerp(to.position, t),
+        quaternion: from.quaternion.clone().slerp(to.quaternion, t),
+      };
+    }
+  }
   return { joints, rotation: turn(a.rotation, b.rotation, t), position: a.position.clone().lerp(b.position, t) };
 }
 
-function blend(a: SignerState, b: SignerState, t: number): SignerState {
+export function blend(a: SignerState, b: SignerState, t: number): SignerState {
+  if (a === b || t >= 1) {
+    return {
+      hand: { joints: b.hand.joints, rotation: b.hand.rotation.clone(), position: b.hand.position.clone() },
+      other: { joints: b.other.joints, rotation: b.other.rotation.clone(), position: b.other.position.clone() },
+      focus: b.focus.clone(),
+      view: b.view,
+      trail: b.trail,
+    };
+  }
   return {
     hand: blendHand(a.hand, b.hand, t),
     other: blendHand(a.other, b.other, t),
-    focus: a.focus.clone().lerp(b.focus, t),
+    focus: a.focus === b.focus ? a.focus : a.focus.clone().lerp(b.focus, t),
     view: a.view + (b.view - a.view) * t,
     trail: b.trail,
   };

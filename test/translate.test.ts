@@ -1,17 +1,19 @@
 import { expect, test } from "bun:test";
 import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { duration, signStates, timeline } from "../src/core/timeline";
 import { FOREARM, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { translate } from "../src/core/translate";
 import { createForearm } from "../src/render/forearm";
 import { figureTimeline, sampleFigure } from "../src/render/figure";
+import { createGLTFLoader } from "../src/render/gltf";
 import { languages } from "../src/languages";
+
+const loader = await createGLTFLoader();
 
 async function model(path: string) {
   const data = await Bun.file(path).arrayBuffer();
-  return (await new GLTFLoader().parseAsync(data, "")).scene;
+  return (await loader.parseAsync(data, "")).scene;
 }
 
 async function handAsset(path: string) {

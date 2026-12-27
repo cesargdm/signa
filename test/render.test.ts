@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { Group, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { PLACES, solveElbow } from "../src/core/body";
 import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
 import { duration, signStates } from "../src/core/timeline";
@@ -12,12 +11,14 @@ import { shapes } from "../src/languages/shapes";
 import { fitPose, flexFingers } from "../src/render/contacts";
 import { clearBody, createFigure, figureTimeline, sampleFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
+import { createGLTFLoader } from "../src/render/gltf";
 import { canUpgrade } from "../src/render/models";
 import { createTrail } from "../src/render/trail";
 
 async function loadBind(): Promise<Skeleton> {
+  const loader = await createGLTFLoader();
   const data = await Bun.file("src/render/right.glb").arrayBuffer();
-  const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+  const scene = (await loader.parseAsync(data, "")).scene;
   const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
   return Object.fromEntries(
     mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
@@ -136,6 +137,9 @@ describe("render/forearm: createForearm mesh generation", () => {
     for (const showUpperArm of [true, false]) {
       const seam = arm.update(wrist, along, elbow, orientation, showUpperArm);
       expect(seam.length()).toBeCloseTo(1, 5);
+      // Repeated identical update hits the cache and returns the same seam quaternion.
+      const repeated = arm.update(wrist, along, elbow, orientation, showUpperArm);
+      expect(repeated.angleTo(seam)).toBeLessThan(1e-7);
       const pos = arm.mesh.geometry.getAttribute("position");
       const norm = arm.mesh.geometry.getAttribute("normal");
       expect(pos.count).toBe(48 * 32);

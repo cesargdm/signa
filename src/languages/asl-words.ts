@@ -4409,4 +4409,5 @@ export const aslLexAliases: Record<string, string> = {
   "stylish": "fashion"
 };
 
-export const aslLexWords: Sign[] = aslLexSpecs.map(decodeSign);
+let cached: Sign[] | undefined;
+export const getAslLexWords = (): Sign[] => (cached ??= aslLexSpecs.map(decodeSign));

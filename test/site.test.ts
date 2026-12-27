@@ -37,3 +37,28 @@ test("wrangler.jsonc points assets to ./dist and configures custom production do
   expect(domains).toContain("ensenas.cesargdm.com");
   expect(domains).toContain("texttosign.cesargdm.com");
 });
+
+test("compressed 3D models stay within size budgets and keep matching mesh names for progressive refine()", async () => {
+  const { Mesh } = await import("three");
+  const { createGLTFLoader } = await import("../src/render/gltf");
+  const budgets: [string, number][] = [
+    ["src/render/signer.glb", 450_000],
+    ["src/render/signer-lite.glb", 260_000],
+    ["src/render/right.glb", 150_000],
+    ["src/render/right-lite.glb", 90_000],
+  ];
+  for (const [path, maxBytes] of budgets) {
+    expect(Bun.file(path).size).toBeLessThan(maxBytes);
+  }
+  const loader = await createGLTFLoader();
+  const meshNames = async (path: string) => {
+    const scene = (await loader.parseAsync(await Bun.file(path).arrayBuffer(), "")).scene;
+    const names: string[] = [];
+    scene.traverse((n) => {
+      if (n instanceof Mesh) names.push(n.name);
+    });
+    return names.sort();
+  };
+  expect(await meshNames("src/render/signer-lite.glb")).toEqual(await meshNames("src/render/signer.glb"));
+  expect(await meshNames("src/render/right-lite.glb")).toEqual(await meshNames("src/render/right.glb"));
+});
