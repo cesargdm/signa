@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SkinnedMesh } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { FOREARM, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { signStates } from "../src/core/timeline";
@@ -11,12 +12,10 @@ import { cdmxAliases, cdmxSpecs } from "../src/languages/words/cdmx";
 import { manosSpecs } from "../src/languages/words/manos";
 import { fitPose } from "../src/render/contacts";
 import { clearBody } from "../src/render/figure";
-import { createGLTFLoader } from "../src/render/gltf";
 
 async function loadBind(): Promise<Skeleton> {
-  const loader = await createGLTFLoader();
   const data = await Bun.file("src/render/right.glb").arrayBuffer();
-  const scene = (await loader.parseAsync(data, "")).scene;
+  const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
   const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
   return Object.fromEntries(
     mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),

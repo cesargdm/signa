@@ -15,13 +15,13 @@ import {
   WebGPURenderer,
 } from "three/webgpu";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { SHOULDER, solveElbow } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
 import type { HandState, SignerState } from "../core/timeline";
 import type { JointName } from "../core/types";
 import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
-import { createGLTFLoader } from "./gltf";
 import { createTrail } from "./trail";
 
 const BODY = new Vector3(0, 0.08, 0);
@@ -74,7 +74,7 @@ export async function createSignerScene(
   rim.position.set(0.5, 0.7, -1);
   scene.add(fill, rim);
 
-  const loader = await createGLTFLoader();
+  const loader = new GLTFLoader();
   // React Native can't build a Blob from bytes, so GLTFLoader can't read the embedded images there.
   // react-native-webgpu decodes the bytes directly. Only native canvases come with a context.
   if (context) {

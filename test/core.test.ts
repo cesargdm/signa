@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Matrix4, SkinnedMesh, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, PLACES, REST, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { aim, FOREARM, orient, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { duration, sample, signStates, timeline } from "../src/core/timeline";
@@ -10,12 +11,10 @@ import { both, drawn, moving, on, still, trace, word } from "../src/languages/bu
 import { handshapes, type ShapeId } from "../src/languages/handshapes";
 import { decodeSign, type LocId, type MovId, type SymId } from "../src/languages/phonology";
 import { bend, shapes, straight, thumb } from "../src/languages/shapes";
-import { createGLTFLoader } from "../src/render/gltf";
 
 async function loadBind(): Promise<Skeleton> {
-  const loader = await createGLTFLoader();
   const data = await Bun.file("src/render/right.glb").arrayBuffer();
-  const scene = (await loader.parseAsync(data, "")).scene;
+  const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
   const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
   return Object.fromEntries(
     mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
@@ -226,10 +225,10 @@ describe("translate & normalize", () => {
     expect(lsmGlosses.slice(0, 4)).toEqual(["PERRO", "ABOFETEAR", "ABIERTO", "5"]);
     expect(lsmGlosses.slice(4)).toEqual(["X", "Y", "Z", "Z", "Y"]);
 
-    const aslTokens = translate("hello thanks tree 7 seven five eight qzx", languages.asl);
+    const aslTokens = translate("hello thanks tree 7 seven five eight number qzx", languages.asl);
     const aslGlosses = aslTokens.filter((t) => t.kind === "sign").map((t) => t.sign.gloss);
-    expect(aslGlosses.slice(0, 7)).toEqual(["HELLO", "GRATEFUL", "TREE", "7", "7", "5", "8"]);
-    expect(aslGlosses.slice(7)).toEqual(["Q", "Z", "X"]);
+    expect(aslGlosses.slice(0, 8)).toEqual(["HELLO", "GRATEFUL", "TREE", "7", "7", "5", "8", "ONE"]);
+    expect(aslGlosses.slice(8)).toEqual(["Q", "Z", "X"]);
   });
 
   test("translate handles empty strings, punctuation-only strings, and non-Latin scripts", () => {

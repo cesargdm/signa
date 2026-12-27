@@ -487,6 +487,7 @@ export function lazyWords(
   overrides: Record<string, Sign> = {},
 ): Record<string, Sign> {
   const cache: Record<string, Sign> = { ...eager, ...overrides };
+  const specCache = new Map<string, Sign>();
   let specs: Map<string, SignSpec> | undefined;
   let activeAliases: Map<string, string> | undefined;
   let allKeys: string[] | undefined;
@@ -498,28 +499,41 @@ export function lazyWords(
       for (let i = 0; i < list.length; i++) {
         const sp = list[i]!;
         const key = fastNorm(sp.g);
-        if (!Object.hasOwn(cache, key) && !specs.has(key)) specs.set(key, sp);
+        if (!Object.hasOwn(eager, key) && !specs.has(key)) specs.set(key, sp);
       }
     }
     activeAliases = new Map();
     for (const [alias, target] of Object.entries(aliases)) {
       if (Object.hasOwn(cache, alias) || specs.has(alias)) continue;
-      if (Object.hasOwn(cache, target) || specs.has(target)) activeAliases.set(alias, target);
+      if (Object.hasOwn(eager, target) || specs.has(target)) activeAliases.set(alias, target);
     }
   };
 
-  const resolve = (key: string): Sign | undefined => {
-    if (Object.hasOwn(cache, key)) return cache[key];
+  const resolvePreOverride = (key: string): Sign | undefined => {
+    if (Object.hasOwn(eager, key)) return eager[key];
+    const cachedSpec = specCache.get(key);
+    if (cachedSpec) return cachedSpec;
     ensureIndex();
     const sp = specs!.get(key);
     if (sp) {
       const sign = decodeSign(sp);
-      cache[key] = sign;
+      specCache.set(key, sign);
       return sign;
     }
+    return undefined;
+  };
+
+  const resolve = (key: string): Sign | undefined => {
+    if (Object.hasOwn(cache, key)) return cache[key];
+    const direct = resolvePreOverride(key);
+    if (direct) {
+      cache[key] = direct;
+      return direct;
+    }
+    ensureIndex();
     const target = activeAliases!.get(key);
     if (target) {
-      const sign = resolve(target);
+      const sign = resolvePreOverride(target);
       if (sign) cache[key] = sign;
       return sign;
     }
