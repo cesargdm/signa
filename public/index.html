@@ -34,7 +34,7 @@
 #reader button.primary { background: light-dark(#1d4ed8, #f59e0b); color: light-dark(#fff, #0b0f17); }
 #reader button[aria-pressed="true"] { background: light-dark(#0f172a, #f1f5f9); color: light-dark(#fff, #0b0f17); }
 #reader .bar { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-#reader .bar-actions { display: flex; gap: 0.35rem; align-items: center; }
+#reader .bar-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
 #reader [hidden] { display: none; }
 #reader { width: min(96vw, 38rem); max-height: 92dvh; overflow-y: auto; border: 0; border-radius: 18px; padding: 1rem; background: light-dark(#fff, #0b0f17); color: light-dark(#0f172a, #f1f5f9); }
 #reader[open] { display: flex; flex-direction: column; gap: 0.65rem; }
@@ -92,10 +92,12 @@
             <div class="bar-actions">
               <button type="button" id="mode-letters" aria-pressed="true">Letras</button>
               <button type="button" id="mode-numbers" aria-pressed="false">Números</button>
+              <button type="button" id="mode-words" aria-pressed="false">Palabras</button>
               <button type="button" id="debug-toggle" aria-pressed="false">Depurador</button>
               <form method="dialog"><button>Cerrar</button></form>
             </div>
           </div>
+          <p class="support" id="word-hint" hidden>Experimental · Haz una seña a la vez. Retira la mano de la cámara entre palabras.</p>
           <p class="support">Compatible: <span id="supported"></span></p>
           <div class="reader-stage" hidden>
             <video playsinline muted hidden></video>

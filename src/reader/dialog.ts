@@ -1,7 +1,9 @@
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
 import type { LanguageId } from "../languages";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
-import type { Point3 } from "./features";
+import { analyzeHand, type Point3 } from "./features";
+import type { Skeleton } from "../core/rig";
+import { wordReader, wordSigns } from "./words";
 import {
   analyzeAndRecognize,
   createMotionTracker,
@@ -14,7 +16,7 @@ import {
 // Metro can't bundle MediaPipe's loader, so the page imports the copy in public/.
 declare const window: Window & { vision(): Promise<typeof import("@mediapipe/tasks-vision")> };
 
-export function setupReader(language: () => LanguageId, use: (text: string) => void) {
+export function setupReader(bind: Skeleton, language: () => LanguageId, use: (text: string) => void) {
   const dialog = document.querySelector<HTMLDialogElement>("#reader")!;
   const stage = dialog.querySelector<HTMLElement>(".reader-stage")!;
   const video = dialog.querySelector("video")!;
@@ -27,6 +29,7 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
   const text = dialog.querySelector("textarea")!;
   const modeLetters = dialog.querySelector<HTMLButtonElement>("#mode-letters")!;
   const modeNumbers = dialog.querySelector<HTMLButtonElement>("#mode-numbers")!;
+  const modeWords = dialog.querySelector<HTMLButtonElement>("#mode-words")!;
   const debugToggle = dialog.querySelector<HTMLButtonElement>("#debug-toggle")!;
   const mirrorToggle = dialog.querySelector<HTMLButtonElement>("#mirror-toggle")!;
   const debugPanel = dialog.querySelector<HTMLElement>("#reader-debugger")!;
@@ -36,7 +39,7 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
   let frame = 0;
   let detector: HandLandmarker | undefined;
   let url = "";
-  let mode: RecognizeMode = "letters";
+  let mode: RecognizeMode | "words" = "letters";
   let debugOpen = new URLSearchParams(location.search).has("debug");
   let mirror = true;
   let running = false;
@@ -58,6 +61,7 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
   }
 
   function runSamplePose(symbol: string) {
+    if (mode === "words") return;
     activeSample = symbol;
     const lang = language();
     const pts = getTemplateLandmarks(lang, mode, symbol);
@@ -102,13 +106,17 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
   function refreshHeaderAndSupport() {
     const lang = language();
     dialog.querySelector("h2")!.textContent = `Señas a texto · ${lang.toUpperCase()}`;
-    const syms = supportedSymbols(lang, mode);
-    dialog.querySelector("#supported")!.textContent = syms.join(" ");
+    const syms = mode === "words" ? wordSigns(lang).map(sign => sign.gloss) : supportedSymbols(lang, mode);
+    dialog.querySelector("#supported")!.textContent = syms.join(mode === "words" ? " · " : " ");
+    modeWords.setAttribute("aria-pressed", String(mode === "words"));
+    dialog.querySelector<HTMLElement>("#word-hint")!.hidden = mode !== "words";
+    dialog.querySelector<HTMLElement>(".hold-track")!.hidden = mode === "words";
     modeLetters.setAttribute("aria-pressed", String(mode === "letters"));
     modeNumbers.setAttribute("aria-pressed", String(mode === "numbers"));
 
     // Populate interactive debugger sample pills
     debugSamples.replaceChildren();
+    if (mode === "words") return;
     for (const sym of syms) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -125,13 +133,13 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
   }
 
   function syncDebugger() {
-    debugPanel.hidden = !debugOpen;
+    debugPanel.hidden = !debugOpen || (mode === "words" && !running);
     debugToggle.setAttribute("aria-pressed", String(debugOpen));
-    if (debugOpen && !running) {
+    if (debugOpen && !running && mode !== "words") {
       const syms = supportedSymbols(language(), mode);
       const target = syms.includes(activeSample) ? activeSample : syms[0];
       if (target) runSamplePose(target);
-    } else if (!debugOpen && !running) {
+    } else if (!running) {
       stage.hidden = true;
       overlay.getContext("2d")?.clearRect(0, 0, overlay.width, overlay.height);
     }
@@ -156,7 +164,8 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
     progressBar.style.width = "0%";
     stop.hidden = video.hidden = true;
     mirrorToggle.hidden = true;
-    stage.hidden = !debugOpen;
+    stage.hidden = !debugOpen || mode === "words";
+    if (mode === "words") debugPanel.hidden = true;
     file.disabled = camera.disabled = false;
     if (!debugOpen) overlay.getContext("2d")?.clearRect(0, 0, overlay.width, overlay.height);
   }
@@ -214,11 +223,16 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
       await video.play();
       if (id !== session) return;
 
+      let words = mode === "words" ? wordReader(bind, selected) : undefined;
+      let detected = "";
+      syncDebugger();
       const speller = createSmoothSpeller(350);
       const motion = createMotionTracker(selected);
       resetLiveTracking = () => {
         speller.reset();
         motion.reset();
+        words = mode === "words" ? wordReader(bind, selected) : undefined;
+        detected = "";
         progressBar.style.width = "0%";
       };
       let lastVideoMs = -1;
@@ -239,9 +253,10 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
             const aspect = video.videoHeight / video.videoWidth;
             const reportedLeft = result.handedness[0]?.[0]?.categoryName === "Left";
             const pts: Point3[] | undefined = hand?.map((p) => ({ x: p.x, y: p.y * aspect, z: p.z }));
-            const rec = pts
+            const word = words?.(pts ?? [], reportedLeft, time);
+            const rec = pts && mode !== "words"
               ? analyzeAndRecognize(pts, reportedLeft, selected, mode)
-              : { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: reportedLeft };
+              : { label: word ?? "", confidence: 0, candidates: [], analysis: pts && analyzeHand(pts), usedLeft: reportedLeft };
             const mot = mode === "letters" ? motion.push(pts ?? [], rec.analysis, time) : { letter: "", trail: [], moving: false };
             if (mot.letter) {
               rec.motion = mot.letter;
@@ -264,6 +279,16 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
             drawHandOverlay(overlay, debugFrame);
             if (debugOpen) renderDebuggerPanel(debugPanel, debugFrame);
 
+            if (mode === "words") {
+              if (word) {
+                text.value += (text.value && !/\s$/.test(text.value) ? " " : "") + word;
+                detected = word + " · Baja la mano";
+              }
+              if (!hand) detected = "";
+              status.textContent = detected || (hand ? "Haz una seña" : "Muestra una mano");
+              frame = requestAnimationFrame(read);
+              return;
+            }
             const step = speller.step(rec.label, Boolean(hand), time, mot.letter, mot.moving);
             progressBar.style.width = `${Math.round(step.progress * 100)}%`;
             if (rec.label) {
@@ -295,20 +320,17 @@ export function setupReader(language: () => LanguageId, use: (text: string) => v
     }
   }
 
-  modeLetters.onclick = () => {
-    mode = "letters";
+  function selectMode(next: typeof mode) {
+    mode = next;
     activeSample = "";
     resetLiveTracking?.();
+    status.textContent = "";
     refreshHeaderAndSupport();
-    if (debugOpen && !running) syncDebugger();
-  };
-  modeNumbers.onclick = () => {
-    mode = "numbers";
-    activeSample = "";
-    resetLiveTracking?.();
-    refreshHeaderAndSupport();
-    if (debugOpen && !running) syncDebugger();
-  };
+    syncDebugger();
+  }
+  modeLetters.onclick = () => selectMode("letters");
+  modeNumbers.onclick = () => selectMode("numbers");
+  modeWords.onclick = () => selectMode("words");
   debugToggle.onclick = () => {
     debugOpen = !debugOpen;
     syncDebugger();
