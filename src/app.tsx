@@ -95,6 +95,7 @@ export function App() {
   const [log, setLog] = useState<string[]>([]);
   const [dictionary, setDictionary] = useState(false);
   const [menu, setMenu] = useState<Menu>();
+  const [settings, setSettings] = useState(false);
   const [heights, setHeights] = useState({ stage: 0, top: 0, bottom: 0 });
   const [scene, setScene] = useState<Scene>();
   const [failed, setFailed] = useState("");
@@ -435,7 +436,7 @@ export function App() {
             say(text || "a");
           })}
           {chip("Señas", false, () => setDictionary(true))}
-          {chip("Compartir", false, () => void share())}
+          {chip("Ajustes", false, () => setSettings(true))}
         </View>
       </View>
       <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -445,18 +446,8 @@ export function App() {
           scene?.look(id);
           player.current.dirty = true;
         })}
-        {dropdown("Rostro", FACES, face, setFace)}
         {dropdown("Velocidad", SPEEDS, speed, setSpeed)}
-        {web && scene &&
-          chip("Señas a texto · Beta", false, () => {
-            stop.current?.();
-            openReader.current?.();
-          })}
         {chip("Acercar mano", closeUp, () => setCloseUp(!closeUp))}
-        {chip("Voz alta", aloud, () => {
-          if (aloud) void Voice.stop();
-          setAloud(!aloud);
-        })}
       </View>
       <Text style={small}>Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.</Text>
     </View>
@@ -585,6 +576,35 @@ export function App() {
               </View>
             )}
           </Pressable>
+        </Modal>
+        <Modal visible={settings} transparent animationType="fade" onRequestClose={() => setSettings(false)}>
+          <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
+            <Pressable accessibilityLabel="Cerrar ajustes" onPress={() => setSettings(false)} style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)" }} />
+            <View style={{ width: "100%", maxWidth: 360, alignSelf: "center", gap: 12, padding: 16, borderRadius: 18, backgroundColor: c.surface }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text accessibilityRole="header" style={[label, { fontSize: 16 }]}>Ajustes</Text>
+                {chip("Cerrar", false, () => setSettings(false))}
+              </View>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                <Text style={[small, { width: "100%" }]}>Persona</Text>
+                {FACES.map(([id, title]) => chip(title, face === id, () => setFace(id), id))}
+              </View>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {chip("Voz alta", aloud, () => {
+                  if (aloud) void Voice.stop();
+                  setAloud(!aloud);
+                })}
+                {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}
+                {chip("Compartir", false, () => void share().finally(() => setSettings(false)))}
+                {web && scene &&
+                  chip("Señas a texto · Beta", false, () => {
+                    setSettings(false);
+                    stop.current?.();
+                    openReader.current?.();
+                  })}
+              </View>
+            </View>
+          </View>
         </Modal>
         <Modal visible={dictionary} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDictionary(false)}>
           <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
