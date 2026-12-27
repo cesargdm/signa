@@ -48,8 +48,8 @@
 .reader-canvas-wrap .fit-contain { object-fit: contain; }
 .reader-canvas-wrap video.mirrored { transform: scaleX(-1); }
 .reader-canvas-wrap canvas { pointer-events: none; }
-.reader-scrim-top { position: absolute; top: 0; left: 0; right: 0; height: 130px; background: linear-gradient(to bottom, rgba(11,15,23,0.78), rgba(11,15,23,0)); pointer-events: none; }
-.reader-scrim-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 220px; background: linear-gradient(to top, rgba(11,15,23,0.92), rgba(11,15,23,0.45) 55%, rgba(11,15,23,0)); pointer-events: none; }
+.reader-scrim-top { position: absolute; top: 0; left: 0; right: 0; height: 96px; background: linear-gradient(to bottom, rgba(11,15,23,0.45), rgba(11,15,23,0)); pointer-events: none; }
+.reader-scrim-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 180px; background: linear-gradient(to top, rgba(11,15,23,0.62), rgba(11,15,23,0.22) 55%, rgba(11,15,23,0)); pointer-events: none; }
 .reader-topbar { position: relative; z-index: 10; width: 100%; max-width: 720px; margin: 0 auto; padding: 0 12px; box-sizing: border-box; pointer-events: none; }
 .reader-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; pointer-events: auto; }
 .reader-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 20px; background: rgba(15,23,42,0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
@@ -77,7 +77,7 @@
 .reader-vocab { text-align: left; font-size: 0.78rem; color: #cbd5e1; }
 .reader-vocab summary { cursor: pointer; font-weight: 700; }
 .reader-vocab p { margin: 6px 0 0; max-height: 7.5rem; overflow: auto; line-height: 1.6; }
-.reader-debugger-float { position: absolute; right: 12px; top: 128px; bottom: 205px; z-index: 12; width: min(calc(100vw - 24px), 23rem); box-sizing: border-box; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border-radius: 14px; background: rgba(11,15,23,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: 0.76rem; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
+.reader-debugger-float { position: absolute; right: 12px; top: 128px; bottom: 205px; z-index: 12; width: min(calc(100vw - 24px), 23rem); box-sizing: border-box; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border-radius: 14px; background: rgba(11,15,23,0.88); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: 0.76rem; }
 @media (max-width: 640px) { .reader-debugger-float { left: 12px; right: 12px; width: auto; top: auto; bottom: 256px; max-height: 27dvh; padding: 0.6rem; } }
 .dbg-block { display: grid; gap: 0.35rem; }
 .dbg-title { font-weight: 700; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }
@@ -104,7 +104,7 @@
 .reader-bottom { position: relative; z-index: 10; width: 100%; max-width: 720px; margin: 0 auto; padding: 0 12px max(10px, env(safe-area-inset-bottom)); box-sizing: border-box; display: grid; gap: 6px; }
 .reader-readout { display: grid; gap: 4px; }
 .reader-status-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; }
-.reader-status-row output { font-size: 1.35rem; font-weight: 800; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,0.65); }
+.reader-status-row output { font-size: 1.35rem; font-weight: 800; color: #fff; }
 .reader-speaking { padding: 3px 10px; border-radius: 999px; background: #34d399; color: #06281e; font-size: 0.74rem; font-weight: 800; }
 .hold-track { height: 4px; border-radius: 99px; background: rgba(255,255,255,0.18); overflow: hidden; }
 #hold-progress { height: 100%; width: 0%; background: #f59e0b; transition: width 60ms linear; }

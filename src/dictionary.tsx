@@ -130,7 +130,6 @@ export function DictionaryModal({
   const label: TextStyle = { color: c.ink, fontSize: 13, fontWeight: "700" };
   const small: TextStyle = { color: c.muted, fontSize: 12 };
   const column = { width: "100%", maxWidth: 720, alignSelf: "center", paddingHorizontal: 12 } as const;
-  const float = { backgroundColor: c.bg, boxShadow: "0 1px 6px rgba(0,0,0,0.18)" };
 
   const link = (title: string, url: string) => (
     <Text accessibilityRole="link" onPress={() => void Linking.openURL(url)} style={small}>
@@ -303,7 +302,7 @@ export function DictionaryModal({
                 accessibilityRole="button"
                 accessibilityLabel={t("Cerrar")}
                 onPress={onClose}
-                style={[float, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", borderRadius: 20 }]}
+                style={{ minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", borderRadius: 20, backgroundColor: c.surface }}
               >
                 <Icon name="close" color={c.ink} />
               </Pressable>

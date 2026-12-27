@@ -353,23 +353,35 @@ export function App() {
   const label: TextStyle = { color: c.ink, fontSize: 13, fontWeight: "700" };
   const small: TextStyle = { color: c.muted, fontSize: 12 };
 
-  const float = { backgroundColor: c.bg, boxShadow: "0 1px 6px rgba(0,0,0,0.18)" };
+  const flat = { backgroundColor: c.bg };
+  const headerFlat = { backgroundColor: appMode === "sign-to-text" && dark ? c.surface : c.bg };
+  const popover = {
+    backgroundColor: c.bg,
+    boxShadow: dark ? "0 6px 20px rgba(0,0,0,0.3)" : "0 4px 16px rgba(15,23,42,0.08)",
+  };
 
   /** With an icon the title is only announced. */
-  const chip = (title: string, on: boolean, press: (e: GestureResponderEvent) => void, key = title, icon?: IconName) => (
+  const chip = (
+    title: string,
+    on: boolean,
+    press: (e: GestureResponderEvent) => void,
+    key = title,
+    icon?: IconName,
+    surface = flat,
+  ) => (
     <Pressable
       key={key}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ selected: on }}
       onPress={press}
-      style={[float, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: icon ? 0 : 12, borderRadius: 20 }, on && { backgroundColor: c.ink }]}
+      style={[surface, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: icon ? 0 : 12, borderRadius: 20 }, on && { backgroundColor: c.ink }]}
     >
       {icon ? <Icon name={icon} color={on ? c.bg : c.ink} /> : <Text style={[label, on && { color: c.bg }]}>{title}</Text>}
     </Pressable>
   );
 
-  function dropdown<T>(name: string, options: readonly (readonly [T, string])[], value: T, pick: (value: T) => void) {
+  function dropdown<T>(name: string, options: readonly (readonly [T, string])[], value: T, pick: (value: T) => void, surface = flat) {
     const current = options.find(([id]) => id === value)![1];
     return (
       <Pressable
@@ -382,7 +394,7 @@ export function App() {
             options: options.map(([id, title]) => ({ title, on: id === value, pick: () => pick(id) })),
           })
         }
-        style={[float, { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 20 }]}
+        style={[surface, { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 20 }]}
       >
         <Text style={label}>{current}</Text>
         <Text style={small}>▾</Text>
@@ -408,7 +420,7 @@ export function App() {
   const modeSwitch = web ? (
     <View
       accessibilityRole="tablist"
-      style={[float, { flexDirection: "row", padding: 3, borderRadius: 22, gap: 2 }]}
+      style={[headerFlat, { flexDirection: "row", padding: 3, borderRadius: 22, gap: 2 }]}
     >
       {([
         ["text-to-sign", "Texto → Señas"],
@@ -455,9 +467,9 @@ export function App() {
           live.current.lang = id;
           setLang(id);
           if (live.current.appMode === "text-to-sign") say(text || "a");
-        })}
-        {chip(t("Señas"), false, () => setDictionary(true), "signs", "signs")}
-        {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings")}
+        }, headerFlat)}
+        {chip(t("Señas"), false, () => setDictionary(true), "signs", "signs", headerFlat)}
+        {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings", headerFlat)}
       </View>
     </View>
   );
@@ -533,7 +545,7 @@ export function App() {
       ) : null}
       {log.length ? <Text selectable style={small}>{log.slice(-6).join("\n")}</Text> : null}
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <View style={[float, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
+        <View style={[flat, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
           <TextInput
             accessibilityLabel={t("Texto")}
             placeholder={t("Escribe una frase")}
@@ -615,7 +627,7 @@ export function App() {
           <Pressable accessibilityLabel={t("Cerrar")} style={{ flex: 1 }} onPress={() => setMenu(undefined)}>
             {menu && (
               <View
-                style={[float, {
+                style={[popover, {
                   position: "absolute",
                   width: 170,
                   left: Math.max(8, Math.min(menu.x - 85, window.width - 178)),
