@@ -132,6 +132,17 @@ test("signs what was said when the browser never marks it final, as Safari does"
   hear("Hola, gato", true);
   expect(signed).toEqual(["hola", "gato"]);
 
+  // Revisions of words already signed, including a first word and a joined pair, sign only what is new.
+  hear("por que");
+  await Bun.sleep(30);
+  hear("porque vino");
+  await Bun.sleep(30);
+  hear("Porqué vino", true);
+  hear("ola gato");
+  await Bun.sleep(30);
+  hear("hola gato agua", true);
+  expect(signed.splice(2)).toEqual(["por que", "vino", "ola gato", "agua"]);
+
   // Still unsettled when dictation stops.
   hear("agua");
   stop();

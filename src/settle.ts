@@ -14,11 +14,16 @@ export function settler(phrase: (text: string) => void, quiet = 1200) {
     pending.delete(index);
     if (!words.length) return;
     const before = said.get(index) ?? [];
-    // ponytail: a new transcript that opens with the same word reads as the old one; compare timestamps if that bites.
-    const skip = key(words[0]) === key(before[0]) ? before.length : 0;
-    if (skip && words.length <= skip) return;
+    const old = before.map((word) => key(word)).join("");
+    const now = words.map((word) => key(word)).join("");
+    // ponytail: a new transcript that shares words with the old one reads as its revision; compare timestamps if that bites.
+    const revised = now.startsWith(old) || old.startsWith(now) || before.some((word, i) => key(word) === key(words[i]));
+    // Measured in letters, so a revision that joins or splits words does not swallow the next one.
+    let at = 0;
+    const fresh = revised ? words.filter((word) => (at += key(word).length) - key(word).length / 2 > old.length) : words;
+    if (!fresh.length) return;
     said.set(index, words);
-    phrase(words.slice(skip).join(" "));
+    phrase(fresh.join(" "));
   };
 
   const flush = () => {
