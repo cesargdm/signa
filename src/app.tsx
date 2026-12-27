@@ -166,6 +166,7 @@ export function App() {
   useEffect(() => {
     if (!web || !scene || params.has("sheet")) return;
     openReader.current = setupReader(
+      scene.bind,
       () => live.current.lang,
       (value) => {
         setText(value);

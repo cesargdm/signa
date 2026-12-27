@@ -30,13 +30,14 @@
     
 :root { color-scheme: light dark; }
 #reader h2, #reader p { margin: 0; }
-#reader button, .sources label { border: 0; border-radius: 10px; padding: 0.5rem 0.75rem; min-height: 44px; font: inherit; font-weight: 700; background: light-dark(#edf2f7, #172033); color: inherit; cursor: pointer; }
+#reader button, #mode, .sources label { border: 0; border-radius: 10px; padding: 0.5rem 0.75rem; min-height: 44px; font: inherit; font-weight: 700; background: light-dark(#edf2f7, #172033); color: inherit; cursor: pointer; }
 #reader button.primary { background: light-dark(#1d4ed8, #f59e0b); color: light-dark(#fff, #0b0f17); }
 #reader .bar { display: flex; justify-content: space-between; align-items: center; }
 #reader [hidden] { display: none; }
 #reader { width: min(94vw, 32rem); border: 0; border-radius: 18px; padding: 1rem; background: light-dark(#fff, #0b0f17); color: light-dark(#0f172a, #f1f5f9); }
 #reader[open] { display: grid; gap: 0.75rem; }
 #reader::backdrop { background: rgb(0 0 0 / 0.6); }
+#mode { min-width: 0; width: 100%; }
 #reader h2 { font-size: 1.1rem; }
 #reader video { width: 100%; max-height: 35dvh; background: #101622; border-radius: 12px; }
 #reader output { text-align: center; font-size: 1.25rem; font-weight: 700; }
@@ -61,10 +62,14 @@
             <h2 id="reader-title">Señas a texto</h2>
             <form method="dialog"><button>Cerrar</button></form>
           </div>
-          <p>Deletrea con una mano y revisa las letras detectadas. Mantén cada letra medio segundo y baja la mano para repetirla.</p>
-          <p class="support">Letras compatibles<br /><span id="supported"></span></p>
+          <select id="mode" aria-label="Reconocer">
+            <option value="letters">Letras</option>
+            <option value="words">Palabras aisladas · Experimental</option>
+          </select>
+          <p id="instructions"></p>
+          <p class="support" id="supported"></p>
           <video playsinline muted hidden></video>
-          <output aria-live="polite" aria-label="Letra detectada"></output>
+          <output aria-live="polite" aria-label="Seña detectada"></output>
           <div class="sources">
             <button id="camera" class="primary">Usar cámara</button>
             <label>Elegir video<input type="file" accept="video/*" id="clip" /></label>

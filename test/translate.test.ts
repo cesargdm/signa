@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import type { JointName } from "../src/core/types";
+import { wordReader, wordSigns } from "../src/reader/words";
 import { planPhrase } from "../src/core/phrase";
 import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
-import { duration, signStates, timeline } from "../src/core/timeline";
+import { duration, sample, signStates, timeline } from "../src/core/timeline";
 import { FOREARM, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
 import { translate } from "../src/core/translate";
 import { createForearm } from "../src/render/forearm";
@@ -290,6 +292,38 @@ test("dictionary buttons still play their own signs, including isolated letters"
     for (const sign of new Set([...Object.values(language.letters), ...Object.values(language.words)])) {
       const { tokens } = planPhrase(sign.gloss, language);
       expect(tokens.length === 1 && tokens[0]?.kind === "sign" && tokens[0].sign, sign.gloss).toBe(sign);
+    }
+  }
+});
+
+test("isolated words round-trip through the signer at different speeds, rolls and handedness", () => {
+  const names = hand.bones.map(bone => bone.name as JointName)
+    .filter(name => name === "thumb-metacarpal" || !name.endsWith("-metacarpal"));
+  for (const id of ["asl", "lsm"] as const) {
+    const read = wordReader(bind, id);
+    let clock = 0;
+    const words = wordSigns(id);
+    for (const sign of [...words, languages[id].letters.z!, languages[id].letters.b!]) {
+      const expected = words.includes(sign) ? sign.gloss : "";
+      const steps = timeline(bind, planPhrase(sign.gloss, languages[id]).tokens);
+      for (const left of [false, true]) {
+        const angle = left ? 0.37 : -0.41;
+        let result = "";
+        for (let t = 320; t < duration(steps); t += left ? 60 : 120) {
+          const { joints, rotation, position } = sample(steps, t)!.state.hand;
+          const points = names.map(name => {
+            const p = joints[name].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
+            const x = p.x * Math.cos(angle) + p.y * Math.sin(angle);
+            const y = p.x * Math.sin(angle) - p.y * Math.cos(angle);
+            return { x: 0.5 + (left ? -x : x), y: 0.4 + y, z: -p.z };
+          });
+          result += read(points, left, clock);
+          clock += 100;
+        }
+        expect(result).toBe(expected);
+        clock += 400;
+        read([], false, clock);
+      }
     }
   }
 });
