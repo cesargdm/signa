@@ -20,6 +20,8 @@ const face = $<HTMLSelectElement>("#face");
 const view = $<HTMLSelectElement>("#view");
 const mic = $<HTMLButtonElement>("#mic");
 const heard = $<HTMLElement>("#heard");
+const debug = $<HTMLElement>("#debug");
+const listening = $<HTMLElement>("#listening");
 
 const params = new URLSearchParams(location.search);
 const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="language"]')];
@@ -88,9 +90,19 @@ mic.onclick = () => {
   setListening(
     listen(chosen() === "asl" ? "en-US" : "es-MX", {
       heard(text, final) {
-        heard.textContent = final ? "" : text;
+        heard.textContent = text;
         if (final) queue(text);
       },
+      status(status) {
+        listening.textContent = {
+          connecting: "Conectando…",
+          ready: "Escuchando",
+          speech: "Oigo tu voz…",
+          downloading: "Descargando el dictado…",
+        }[status];
+      },
+      // ?debug shows what the browser's recognizer reports.
+      log: params.has("debug") ? (line) => (debug.textContent += `${(performance.now() / 1000).toFixed(1)} ${line}\n`) : undefined,
       stopped(error) {
         setListening();
         heard.textContent = !error
@@ -101,7 +113,11 @@ mic.onclick = () => {
               ? "Permite el micrófono para hablar."
               : error === "network"
                 ? "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari."
-                : "No se pudo usar el micrófono.";
+                : error === "deaf"
+                  ? "Este navegador te oye pero no escribe nada. Prueba en Chrome o Safari."
+                  : error === "aborted"
+                    ? "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari."
+                    : "No se pudo usar el micrófono.";
       },
     }),
   );
