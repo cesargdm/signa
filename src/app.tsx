@@ -21,6 +21,7 @@ import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration, signStates, type Step } from "./core/timeline";
+import { shared } from "./share";
 import type { Sign } from "./core/types";
 import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
@@ -156,10 +157,14 @@ export function App() {
     setWords((shown) => [...shown.slice(0, offset), ...plan.words]);
   };
 
+  // The word being signed, or the last one signed.
+  const sharing = words.slice(Math.max(0, word), wordEnd + 1).join(" ") || text;
+
   const share = async () => {
-    const url = `${SITE}/?${new URLSearchParams({ lang, ...(text.trim() && { text: text.trim() }) })}`;
+    const { title, query } = shared(sharing, lang);
+    const url = `${SITE}/?${query}`;
     try {
-      await Share.share(web ? { url, title: "En Señas" } : { message: url });
+      await Share.share(web ? { url, title, message: title } : { message: `${title}\n${url}` });
     } catch (error) {
       // Closing the share sheet is not a failure.
       if (!web || (error as Error).name === "AbortError") return;
@@ -595,7 +600,7 @@ export function App() {
                   setAloud(!aloud);
                 })}
                 {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}
-                {chip("Compartir", false, () => void share().finally(() => setSettings(false)))}
+                {chip(sharing.trim() ? `Compartir «${shared(sharing, lang).word}»` : "Compartir", false, () => void share().finally(() => setSettings(false)))}
                 {web && scene &&
                   chip("Señas a texto · Beta", false, () => {
                     setSettings(false);

@@ -21,6 +21,7 @@
   "include": [
     "index.ts",
     "scripts",
+    "worker",
     "src",
     "test"
   ],

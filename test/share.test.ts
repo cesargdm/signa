@@ -1,0 +1,20 @@
+import { expect, test } from "bun:test";
+import { cardSvg, fit } from "../worker/card";
+import { withCard } from "../worker/meta";
+
+test("a shared word gets its own social card", async () => {
+  const page = new Response(await Bun.file("public/index.html").text(), { headers: { "Content-Type": "text/html" } });
+  const html = await withCard(page, 'agua"<b>', "lsm").text();
+  expect(html).toContain("card.png?lang=lsm&text=agua%22%3Cb%3E");
+  expect(html).not.toContain('agua"<b>');
+  expect(html).not.toContain("/og.png");
+  expect(cardSvg("<script>", "asl")).not.toContain("<script>");
+});
+
+test("any text stays inside the safe column", () => {
+  for (const text of ["SÍ", "BUENOS DÍAS A TODOS", "M".repeat(60), "UNA FRASE BASTANTE LARGA QUE ALGUIEN ESCRIBIÓ COMPLETA AQUÍ"]) {
+    const { lines, size } = fit(text);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    for (const line of lines) expect(line.length * size * 0.76).toBeLessThanOrEqual(726);
+  }
+});

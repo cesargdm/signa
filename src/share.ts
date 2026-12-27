@@ -1,0 +1,14 @@
+/** What a shared link says. The app and the Worker that writes its social card must agree. */
+export const SHARE_LIMIT = 60;
+
+export function shared(text: string, lang: string) {
+  const word = text.trim().slice(0, SHARE_LIMIT).trim();
+  const asl = lang === "asl";
+  const language = asl ? "American Sign Language" : "Lengua de Señas Mexicana";
+  return {
+    word,
+    subtitle: asl ? `in ${language}` : `en ${language}`,
+    title: word ? (asl ? `“${word}” in ${language}` : `«${word}» en ${language}`) : "En Señas",
+    query: String(new URLSearchParams({ lang: asl ? "asl" : "lsm", ...(word && { text: word }) })),
+  };
+}
