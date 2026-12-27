@@ -3,6 +3,7 @@ import { signStates, type HandState } from "../core/timeline";
 import type { JointName } from "../core/types";
 import { languages, type LanguageId } from "../languages";
 import recordings from "./recordings.json";
+import variants from "./variants.json";
 import { matchSequence, validHand, type Observation } from "./sequence";
 
 // One-handed signs with movement visible without face or body tracking.
@@ -161,8 +162,10 @@ export function supportedWords(language: LanguageId) {
 
 export function wordReader(bind: Skeleton, language: LanguageId) {
   const motion = motionReader(bind, language);
+  const decode = (data: string) => Float32Array.from(atob(data), c => (c.charCodeAt(0) - 128) / 32);
   const models = new Map(Object.entries(recordings[language]).map(([label, { packed }]) =>
-    [label, packed.map(data => Float32Array.from(atob(data), c => (c.charCodeAt(0) - 128) / 32))] as const));
+    [label, packed.map(decode)] as const));
+  for (const { label, packed } of variants[language]) models.get(label)!.push(decode(packed));
   let frames: Observation[] = [];
   let written = false;
   let last = -Infinity;

@@ -65,9 +65,9 @@ function distance(a: Float32Array, b: Float32Array) {
   let error = 0;
   for (let i = 0; i < bins; i++) {
     let best = Infinity;
-    for (let j = Math.max(0, i - 1); j <= Math.min(bins - 1, i + 1); j++) {
-      // Penalize large camera roll and allow up to one bin of timing drift.
-      let dot = 3, cross = 0, cost = i === j ? 0 : 0.08;
+    for (let j = Math.max(0, i - 2); j <= Math.min(bins - 1, i + 2); j++) {
+      // Penalize large camera roll and allow up to two bins of timing drift.
+      let dot = 1, cross = 0, cost = i === j ? 0 : 0.08;
       for (let k = 0; k < stride; k++) {
         const x = a[i * stride + k]!, y = b[j * stride + k]!;
         const component = k % width;
@@ -82,9 +82,10 @@ function distance(a: Float32Array, b: Float32Array) {
       const roll = Math.min(0.36, Math.atan2(Math.abs(cross), dot));
       best = Math.min(best, cost + 2 * (dot * (1 - Math.cos(roll)) - Math.abs(cross) * Math.sin(roll)));
     }
-    error += Math.min(best, 5);
+    // Average distances so a brief tracking dropout cannot dominate the whole sign.
+    error += Math.sqrt(Math.max(0, Math.min(best, 5)));
   }
-  return error / a.length;
+  return (error / bins) ** 2 / stride;
 }
 
 export function matchSequence(frames: Observation[], models: Map<string, Float32Array[]>) {
@@ -101,5 +102,7 @@ export function matchSequence(frames: Observation[], models: Map<string, Float32
     } else next = Math.min(next, error);
   }
   const two = frames.filter(f => f.hands.length === 2).length >= frames.length * 0.3;
-  return best < (two ? 0.085 : 0.04) && best < next * (two ? 0.82 : 0.76) ? word : "";
+  // A poor absolute fit needs a clearer lead over the runner-up.
+  const loss = best / (two ? 0.085 : 0.04);
+  return loss < 1 && best < next * (0.85 - 0.35 * loss) ? word : "";
 }
