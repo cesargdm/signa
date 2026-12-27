@@ -16,7 +16,6 @@ import {
   View,
   type TextStyle,
 } from "react-native";
-import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration } from "./core/timeline";
@@ -34,6 +33,7 @@ import { SignReaderView } from "./reader/view";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
 import { Stage } from "./stage";
+import { speakOwned, stopAllVoice, stopOwned } from "./voice";
 
 const SITE = "https://ensenas.cesargdm.com";
 const web = Platform.OS === "web";
@@ -124,8 +124,7 @@ export function App() {
   const speak = (phrase: string, asked = false) => {
     // Not while dictating, or the app would hear itself.
     if (!(asked || live.current.aloud) || stop.current) return;
-    void Voice.stop();
-    Voice.speak(phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" });
+    speakOwned("app", phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" }, true);
   };
 
   const show = (next: string[]) => {
@@ -187,7 +186,7 @@ export function App() {
 
   const dictate = () => {
     if (stop.current) return stop.current();
-    void Voice.stop();
+    stopAllVoice();
     setCaption("");
     setStatus("connecting");
     const end = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
@@ -402,7 +401,7 @@ export function App() {
 
   const switchMode = (next: AppMode) => {
     if (next === appMode) return;
-    void Voice.stop();
+    stopAllVoice();
     setAppMode(next);
   };
 
@@ -657,7 +656,7 @@ export function App() {
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                 {chip(t("Voz alta"), aloud, () => {
-                  if (aloud) void Voice.stop();
+                  if (aloud) stopOwned("app");
                   setAloud(!aloud);
                 })}
                 {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}

@@ -1,9 +1,9 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
-import * as Voice from "expo-speech";
 import type { Skeleton } from "../core/rig";
 import { localize, translator } from "../i18n";
 import { languages, type LanguageId } from "../languages";
+import { maxSpeechInputLength, speakOwned, stopOwned } from "../voice";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
 import type { Point3 } from "./features";
 import { analyzeAndRecognize, getTemplateLandmarks } from "./recognize";
@@ -67,6 +67,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const readerRef = useRef<ReturnType<typeof createUnifiedReader> | undefined>(undefined);
   const speechStateRef = useRef(createTranscriptSpeech());
   const voiceSessionRef = useRef(0);
+  const sessionNoticeRef = useRef("");
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
 
@@ -86,7 +87,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const cancelVoice = useCallback(() => {
     speechStateRef.current.reset();
     voiceSessionRef.current++;
-    void Voice.stop();
+    stopOwned("reader");
     setSpeakingCount(0);
     setVoiceError(false);
   }, []);
@@ -95,7 +96,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     (phrase: string) => {
       const value = phrase.trim();
       if (!value || !canSpeak) return;
-      if (value.length > Voice.maxSpeechInputLength) {
+      if (value.length > maxSpeechInputLength) {
         setVoiceError(true);
         return;
       }
@@ -106,7 +107,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       };
       setSpeakingCount((n) => n + 1);
       setVoiceError(false);
-      Voice.speak(value, {
+      speakOwned("reader", value, {
         language: languages[liveRef.current.lang].locale,
         onDone: done,
         onStopped: done,
@@ -181,6 +182,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       }
       detectorRef.current?.close();
       detectorRef.current = undefined;
+      sessionNoticeRef.current = message;
       setStatusText(message ? translator(liveRef.current.lang)(message) : "");
       setProgress(0);
       if (!liveRef.current.debugOpen && overlayRef.current) {
@@ -190,7 +192,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     [cancelVoice, handleCommit, readAloud],
   );
 
-  const runSamplePose = useCallback((symbol: string) => {
+  const runSamplePose = useCallback((symbol: string, preserveNotice = false) => {
     const { lang: curLang, scope: curScope } = liveRef.current;
     if (curScope === "words") return;
     const mode = curScope === "all" ? "unified" : curScope;
@@ -199,6 +201,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     const panel = debugPanelRef.current;
     if (!pts || !canvas) return;
 
+    if (!preserveNotice) sessionNoticeRef.current = "";
     setActiveSample(symbol);
     const compact = typeof window !== "undefined" && window.innerWidth <= 640;
     syncCanvasSize(compact ? 480 : 640, compact ? 640 : 480);
@@ -232,13 +235,15 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       renderDebuggerPanel(panel, frameData);
       localize(panel, curLang);
     }
-    const tr = translator(curLang);
-    setStatusText(
-      result.label
-        ? `${result.label} · ${result.confidence}% (${tr("simulación")})`
-        : `${symbol} · ${tr("gesto con movimiento")}`,
-    );
-    setProgress(result.confidence);
+    if (!preserveNotice) {
+      const tr = translator(curLang);
+      setStatusText(
+        result.label
+          ? `${result.label} · ${result.confidence}% (${tr("simulación")})`
+          : `${symbol} · ${tr("gesto con movimiento")}`,
+      );
+      setProgress(result.confidence);
+    }
   }, []);
 
   const startSession = useCallback(
@@ -470,9 +475,14 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   // Show an offline pose preview when Debugger is opened without an active camera.
   useEffect(() => {
     if (running) return;
+    const notice = sessionNoticeRef.current;
     if (debugOpen && supported.symbols.length > 0) {
       const target = supported.symbols.includes(activeSample) ? activeSample : supported.symbols[0]!;
-      runSamplePose(target);
+      runSamplePose(target, Boolean(notice));
+      if (notice) {
+        setStatusText(translator(lang)(notice));
+        setProgress(0);
+      }
     } else {
       overlayRef.current?.getContext("2d")?.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
       if (debugOpen && debugPanelRef.current) {
@@ -483,7 +493,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         });
         localize(debugPanelRef.current, lang);
       }
-      setStatusText("");
+      setStatusText(notice ? translator(lang)(notice) : "");
       setProgress(0);
     }
   }, [debugOpen, running, lang, scope, supported.symbols, activeSample, runSamplePose]);
@@ -534,6 +544,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
                 className: "reader-pill",
                 "aria-pressed": String(scope === id),
                 onClick: () => {
+                  sessionNoticeRef.current = "";
                   setScope(id);
                   setActiveSample("");
                 },
@@ -578,7 +589,10 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               id: "debug-toggle",
               className: "reader-pill",
               "aria-pressed": String(debugOpen),
-              onClick: () => setDebugOpen((d) => !d),
+              onClick: () => {
+                sessionNoticeRef.current = "";
+                setDebugOpen((d) => !d);
+              },
             },
             t("Depurador"),
           ),
