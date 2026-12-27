@@ -8,6 +8,7 @@ import {
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
+  Texture,
   Vector3,
   Spherical,
   WebGPURenderer,
@@ -65,6 +66,19 @@ export async function createSignerScene(
   scene.add(fill, rim);
 
   const loader = new GLTFLoader();
+  // React Native can't build a Blob from bytes, so GLTFLoader can't read the embedded images there.
+  // react-native-webgpu decodes the bytes directly. Only native canvases come with a context.
+  if (context) {
+    loader.register((parser) => {
+      parser.loadImageSource = async (index: number) => {
+        const bytes = await parser.getDependency("bufferView", parser.json.images[index].bufferView);
+        const texture = new Texture(await createImageBitmap(bytes));
+        texture.needsUpdate = true;
+        return texture;
+      };
+      return { name: "embedded-images" };
+    });
+  }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const figure = createFigure(body.scene);
   const skin = new MeshStandardMaterial({ color: 0xc88866, roughness: 0.65 });
