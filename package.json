@@ -4,20 +4,46 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun ./index.html",
-    "build": "rm -rf dist && bun build ./index.html --outdir=dist --minify && cp -R public/. dist/ && tail -n +1 node_modules/@mediapipe/tasks-vision/LICENSE node_modules/@mediapipe/tasks-vision/NOTICE node_modules/three/LICENSE node_modules/@webxr-input-profiles/assets/LICENSE.md > dist/third-party-licenses.txt",
+    "postinstall": "mkdir -p public/mediapipe && cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm public/mediapipe/",
+    "dev": "expo start --web",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "build": "rm -rf dist && expo export --platform web && bun scripts/postexport.ts",
     "deploy": "bun run build && bunx wrangler@4 deploy",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@expo/metro-runtime": "~58.0.19",
     "@mediapipe/tasks-vision": "1.5.0",
     "@webxr-input-profiles/assets": "^1.0.20",
+    "expo": "^58",
+    "expo-asset": "~58.0.21",
+    "expo-file-system": "~58.0.18",
+    "expo-speech": "~58.0.4",
+    "expo-speech-recognition": "^58.2.0",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-web": "^0.21.4",
+    "react-native-webgpu": "^0.30.0",
     "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.4",
     "@types/three": "^0.188.0",
+    "babel-preset-expo": "^58.0.32",
     "typescript": "^7.1.2"
+  },
+  "main": "index.ts",
+  "expo": {
+    "install": {
+      "exclude": [
+        "typescript"
+      ]
+    }
   }
 }
