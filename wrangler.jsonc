@@ -1,7 +1,9 @@
 {
   "name": "text-to-sign",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist" },
+  "main": "worker/index.ts",
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/", "/card.png"] },
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   "routes": [
     { "pattern": "ensenas.cesargdm.com", "custom_domain": true },
     { "pattern": "texttosign.cesargdm.com", "custom_domain": true }
