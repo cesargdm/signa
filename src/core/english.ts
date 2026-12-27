@@ -74,6 +74,15 @@ export function englishClause(text: string, previous: string[], language: SignLa
       const singular = term.normal.slice(0, -1);
       if (Object.hasOwn(language.words, singular)) output.set(term.id, singular);
     }
+    if (term.normal === "everyone" || term.normal === "everybody") output.set(term.id, "all");
+    // "I'd like a coffee" asks for one.
+    if (term.normal === "would" && next?.normal === "like") {
+      output.delete(term.id);
+      output.set(next.id, "want");
+      continue;
+    }
+    if (term.normal === "like" && before === "would") continue;
+    if (term.normal === "of") output.delete(term.id);
     if (term.normal === "i" && terms.length > 1) output.set(term.id, "me");
     if (terms.length > 1 && /^(the|a|an)$/.test(term.normal) && term.tags.includes("Determiner")) output.delete(term.id);
     if (term.normal === "little" && next?.tags.includes("Noun") && !/^(time|money|water|food|help|pizza)$/.test(next.normal)) output.set(term.id, "small");

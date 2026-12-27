@@ -38,6 +38,18 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
   const boundary = asl
     ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu
     : /([.!?¿¡;:\n]+|\b(?:y|pero|luego)\b)/iu;
+  /**
+   * The clause as one reading, when it holds a multi-word sign. Names may be fingerspelled inside it;
+   * grammar words may not, since the gloss rules deal with those.
+   */
+  const lexicalized = (clause: string) => {
+    const signs = translate(clause, language);
+    const source = splitWords(clause, language.id);
+    const grammar = signs.some(
+      (t) => t.kind === "sign" && t.text.length === 1 && /^(i|i['’]\w+|an?|the|of|would|every(one|body))$/i.test(source[t.word ?? 0] ?? ""),
+    );
+    return !grammar && signs.some((t) => t.kind === "sign" && t.wordEnd !== t.word) ? signs : undefined;
+  };
   const context = wordsIn(previous.normalize("NFC").split(boundary).at(-1) ?? "");
   for (const [i, part] of text.normalize("NFC").split(boundary).entries()) {
     const raw = wordsIn(part);
@@ -46,13 +58,18 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
     const intro = introduction(raw, asl);
     // Keep lexicalized expressions and their source spans together across clause boundaries.
     if (asl && !intro && raw.length > 1 && !/^thank you$/i.test(part.trim())) {
-      const direct = translate(part, language);
-      if (direct.some(t => t.kind === "sign" && t.wordEnd !== t.word)) {
+      const direct = lexicalized(part);
+      if (direct) {
         append(splitWords(part, language.id), direct);
         continue;
       }
     }
     const gloss = intro ?? (asl ? englishClause(part, prior, language) : spanishClause(raw, language, prior));
+    const reading = asl && !intro && gloss.length > 1 ? lexicalized(gloss.join(" ")) : undefined;
+    if (reading) {
+      append(splitWords(gloss.join(" "), language.id), reading);
+      continue;
+    }
     const planned = wordsIn(gloss.length ? gloss.join(" ") : part);
     for (const [j, word] of planned.entries()) {
       // Lookup folds accents, but conditional si is never affirmative SÍ.

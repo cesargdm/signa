@@ -1,3 +1,4 @@
+import { localize, translator } from "../i18n";
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
 import type { LanguageId } from "../languages";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
@@ -94,18 +95,22 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     const frameData = { rawLandmarks: rawPts, result, mirror: false, showLabels: true, inferenceMs };
     drawHandOverlay(overlay, frameData);
     renderDebuggerPanel(debugPanel, frameData);
+    localize(debugPanel, language());
     status.textContent = result.label
-      ? `${result.label} · ${result.confidence}% (simulación)`
-      : `${symbol} · gesto con movimiento`;
+      ? `${result.label} · ${result.confidence}% (${t("simulación")})`
+      : `${symbol} · ${t("gesto con movimiento")}`;
     progressBar.style.width = `${result.confidence}%`;
     for (const btn of debugSamples.querySelectorAll<HTMLButtonElement>("button")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.symbol === symbol));
     }
   }
 
+  const t = (es: string) => translator(language())(es);
+
   function refreshHeaderAndSupport() {
     const lang = language();
-    dialog.querySelector("h2")!.textContent = `Señas a texto · ${lang.toUpperCase()}`;
+    dialog.querySelector("h2")!.textContent = `${translator(lang)("Señas a texto")} · ${lang.toUpperCase()}`;
+    localize(dialog, lang);
     const syms = mode === "words" ? wordSigns(lang).map(sign => sign.gloss) : supportedSymbols(lang, mode);
     dialog.querySelector("#supported")!.textContent = syms.join(mode === "words" ? " · " : " ");
     modeWords.setAttribute("aria-pressed", String(mode === "words"));
@@ -160,7 +165,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     url = "";
     detector?.close();
     detector = undefined;
-    status.textContent = message;
+    status.textContent = t(message);
     progressBar.style.width = "0%";
     stop.hidden = video.hidden = true;
     mirrorToggle.hidden = true;
@@ -182,7 +187,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     mirrorToggle.hidden = Boolean(clip);
     stage.hidden = false;
     stop.focus();
-    status.textContent = "Preparando el lector…";
+    status.textContent = t("Preparando el lector…");
     progressBar.style.width = "0%";
 
     try {
@@ -277,15 +282,18 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
               inferenceMs,
             };
             drawHandOverlay(overlay, debugFrame);
-            if (debugOpen) renderDebuggerPanel(debugPanel, debugFrame);
+            if (debugOpen) {
+              renderDebuggerPanel(debugPanel, debugFrame);
+              localize(debugPanel, language());
+            }
 
             if (mode === "words") {
               if (word) {
                 text.value += (text.value && !/\s$/.test(text.value) ? " " : "") + word;
-                detected = word + " · Baja la mano";
+                detected = word + " · " + t("Baja la mano");
               }
               if (!hand) detected = "";
-              status.textContent = detected || (hand ? "Haz una seña" : "Muestra una mano");
+              status.textContent = detected || t(hand ? "Haz una seña" : "Muestra una mano");
               frame = requestAnimationFrame(read);
               return;
             }
@@ -295,9 +303,9 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
               status.textContent = `${rec.label} · ${rec.confidence}%`;
             } else if (hand) {
               const hint = rec.candidates[0];
-              status.textContent = hint && hint.confidence >= 35 ? `¿${hint.label}? (${hint.confidence}%)` : "Ajusta la mano";
+              status.textContent = hint && hint.confidence >= 35 ? `${language() === "asl" ? "" : "¿"}${hint.label}? (${hint.confidence}%)` : t("Ajusta la mano");
             } else {
-              status.textContent = "Muestra una mano";
+              status.textContent = t("Muestra una mano");
             }
             if (step.commit) text.value += step.commit;
           } catch {
