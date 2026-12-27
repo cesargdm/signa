@@ -1,5 +1,5 @@
 import type { HandPose, Sign } from "../../core/types";
-import { both, moving, on, still, word } from "../build";
+import { both, moving, on, word } from "../build";
 import { bend, shape, shapes, straight, thumb } from "../shapes";
 import { lift, move, twice } from "./motion";
 
@@ -68,7 +68,7 @@ export const aslWords: Record<string, Sign> = {
   my: move("MY", on("chest", "middle-finger-phalanx-proximal", open, "self", ["in", "up"], [0, 3, 8]), [0, 3, 3]),
   your: move("YOUR", { shape: open, palm: "front", fingers: "up", offset: [8, 0, -3] }, [8, 0, 7]),
   // ASL University, thank-you.htm.
-  thanks: moving(word("THANKS", chin), { offset: [0, -3, 13], fingers: ["up", "front"] },
+  thankyou: moving(word("THANKS", chin), { offset: [0, -3, 13], fingers: ["up", "front"] },
     { offset: [0, -8, 24], palm: "up", fingers: "front" }),
   sorry: circle("SORRY", on("chest", "middle-finger-phalanx-proximal", shape(thumb.beside), "self", "in", [0, 4, 5])),
   yes: twice("YES", { shape: shapes.fist, palm: "down", fingers: ["front", "up"] }, { fingers: ["front", "down"] }),
@@ -147,23 +147,3 @@ export const aslWords: Record<string, Sign> = {
   more: both(twice("MORE", on("chest", "middle-finger-tip", food, "self", "in", [-7, 1, 15]), { offset: [-1, 1, 15] })),
   bathroom: twice("BATHROOM", { shape: t, palm: "front", fingers: ["up", "out"] }, { fingers: ["up", "in"] }),
 };
-
-// ASL University, zero.htm and https://www.signingsavvy.com/memberdocs/ASL-numbers-1to10.pdf
-const four = { ...shapes.spread, thumb: thumb.across };
-const eight = shape({ at: "middle-finger-tip", offset: [0, 0, 1] },
-  { index: straight(10), middle: bend(50, 70, 30), ring: straight(-8), pinky: straight(-18) });
-const seven = shape({ at: "ring-finger-tip", offset: [0, 0, 1] },
-  { index: straight(10), middle: straight(), ring: bend(50, 70, 30), pinky: straight(-18) });
-const numbers = [
-  move("0", { shape: shapes.o, palm: "in", fingers: "up" }, [0, 0, 6]),
-  still("1", shapes.one, "self"), still("2", shapes.v, "self"),
-  still("3", shape(thumb.out, { index: straight(10), middle: straight(-8) }), "self"),
-  still("4", four, "self"), still("5", shapes.spread, "self"),
-  still("6", shapes.w), still("7", seven), still("8", eight), still("9", f),
-  twice("10", { shape: extended, palm: "in", fingers: "front" }, { palm: ["in", "down"] }),
-];
-const counts = "zero one two three four five six seven eight nine ten".split(" ");
-numbers.forEach((sign, i) => {
-  aslWords[sign.gloss] = sign;
-  aslWords[counts[i]!] = sign;
-});

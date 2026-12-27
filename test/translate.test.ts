@@ -252,7 +252,8 @@ test("phrase plans use complete signs, keeping negation and marking tense once",
 test("context distinguishes nouns, preserves names, and aligns fingerspelling with the word strip", () => {
   for (const [input, result] of Object.entries({
     "me llamo Ana": "mi nombre Ana",
-    "un tomate": "un tomate",
+    "un tomate": "tomate",
+    "un tomatillo": "un tomatillo",
     "hoy trabajo": "yo hoy trabajar",
     "mi trabajo": "mi trabajo",
     "necesito ayuda": "yo necesitar ayuda",
@@ -288,7 +289,7 @@ test("a condition never signs the affirmative even though dictionary lookup fold
 test("dictionary buttons still play their own signs, including isolated letters", () => {
   for (const language of Object.values(languages)) {
     for (const sign of new Set([...Object.values(language.letters), ...Object.values(language.words)])) {
-      const { tokens } = planPhrase(sign.gloss, language);
+      const { tokens } = planPhrase(sign, language);
       expect(tokens.length === 1 && tokens[0]?.kind === "sign" && tokens[0].sign, sign.gloss).toBe(sign);
     }
   }

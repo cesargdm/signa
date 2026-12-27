@@ -1,8 +1,12 @@
-// ASL manual alphabet. Written from general knowledge, not checked against a cited source or by Deaf signers.
+// ASL manual alphabet, numbers 0-10 (ASL University / Lifeprint, lifeprint.com/asl101/pages-signs/n/numbers.htm),
+// and word signs from ASL-LEX 2.0 (Sehyr, Caselli, Cohen-Goldberg & Emmorey, 2021, CC BY 4.0). Not yet reviewed by Deaf signers.
+import type { Sign, SignLanguage } from "../core/types";
+import { aslLexAliases, aslLexSpecs } from "./asl-words";
+import { drawn, moving, still, trace } from "./build";
+import { handshapes } from "./handshapes";
 import { aslWords } from "./words/asl";
-import type { SignLanguage } from "../core/types";
-import { drawn, still, trace } from "./build";
 import { lsm } from "./lsm";
+import { lazyWords } from "./phonology";
 import { bend, shape, shapes, straight, thumb } from "./shapes";
 
 const letter = (l: string) => lsm.letters[l]!;
@@ -51,5 +55,25 @@ export const asl: SignLanguage = {
     y: still("Y", shapes.y),
     z: letter("z"),
   },
-  words: aslWords,
+  words: {
+    ...aslWords,
+    // ASL numbers 0-10 from ASL University (Lifeprint).
+    "0": still("0", shapes.o, ["in", "front"]),
+    "1": still("1", shapes.one, "self"),
+    "2": still("2", shapes.v, "self"),
+    "3": still("3", handshapes["3"], "self"),
+    "4": still("4", handshapes["4"], "self"),
+    "5": still("5", shapes.spread, "self"),
+    "6": still("6", handshapes.w),
+    "7": still("7", handshapes["7"]),
+    "8": still("8", handshapes["8"]),
+    "9": still("9", handshapes.f),
+    "10": moving(still("10", handshapes.a, "in"), { palm: ["in", "front"], ms: 160 }, { palm: ["in", "self"], ms: 160 }, { palm: "in", ms: 160 }),
+  },
 };
+
+const ASL_NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const numberOverrides: Record<string, Sign> = {};
+ASL_NUMBER_WORDS.forEach((w, index) => (numberOverrides[w] = asl.words[String(index)]!));
+
+asl.words = lazyWords(asl.words, [aslLexSpecs], aslLexAliases, numberOverrides);

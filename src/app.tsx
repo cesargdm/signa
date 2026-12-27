@@ -20,6 +20,7 @@ import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration, signStates, type Step } from "./core/timeline";
+import type { Sign } from "./core/types";
 import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
@@ -89,7 +90,7 @@ export function App() {
   const [failed, setFailed] = useState("");
 
   // The frame loop and the speech callbacks outlive renders, so they read the latest values here.
-  const player = useRef({ steps: [] as Step[], time: 0 });
+  const player = useRef({ steps: [] as Step[], time: 0, total: 0, dirty: true });
   const live = useRef({ speed, closeUp, aloud, lang });
   live.current = { speed, closeUp, aloud, lang };
   const openReader = useRef<() => void>(undefined);
@@ -110,14 +111,15 @@ export function App() {
     setWords(next);
   };
 
-  const say = (phrase: string) => {
+  const say = (phrase: string | Sign) => {
     if (!scene) return;
     const plan = planPhrase(phrase, languages[live.current.lang]);
-    player.current = { steps: figureTimeline(scene.bind, plan.tokens), time: 0 };
+    const steps = figureTimeline(scene.bind, plan.tokens);
+    player.current = { steps, time: 0, total: duration(steps), dirty: true };
     setWord(-1);
     setCaption("");
     show(plan.words);
-    speak(phrase);
+    speak(typeof phrase === "string" ? phrase : phrase.gloss);
   };
 
   /** Signing is slower than speech, so new phrases wait their turn. */
@@ -127,14 +129,17 @@ export function App() {
     const next = figureTimeline(scene.bind, plan.tokens);
     if (!next.length) return;
     const playing = player.current;
-    if (playing.time >= duration(playing.steps)) {
+    if (playing.time >= playing.total) {
       playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1 }));
-      playing.time = duration(playing.steps);
+      playing.total = duration(playing.steps);
+      playing.time = playing.total;
       count.current = 0;
       setWords([]);
     }
     const offset = count.current;
     playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset })));
+    playing.total += duration(next);
+    playing.dirty = true;
     count.current += plan.words.length;
     setWords((shown) => [...shown.slice(0, offset), ...plan.words]);
   };
@@ -179,7 +184,10 @@ export function App() {
       .then(async ({ models, upgrade }) => {
         const scene = await createSignerScene(surface, models);
         setScene(scene);
-        upgrade?.(scene.refine);
+        upgrade?.(async (finer) => {
+          await scene.refine(finer);
+          player.current.dirty = true;
+        });
       })
       .catch((error) => {
         console.error(error);
@@ -205,13 +213,18 @@ export function App() {
         return;
       }
       const playing = player.current;
-      playing.time += Math.max(0, at - last) * live.current.speed;
+      const dt = Math.max(0, at - last);
       last = at;
-      const current = sampleFigure(playing.steps, Math.min(playing.time, duration(playing.steps)));
-      if (current) {
-        scene.render(current.state, live.current.closeUp);
-        setNow(current.label);
-        setWord(current.word);
+      const active = playing.time < playing.total;
+      if (active) playing.time = Math.min(playing.total, playing.time + dt * live.current.speed);
+      if (active || playing.dirty) {
+        playing.dirty = false;
+        const current = sampleFigure(playing.steps, playing.time);
+        if (current) {
+          scene.render(current.state, live.current.closeUp);
+          setNow(current.label);
+          setWord(current.word);
+        }
       }
       frame = requestAnimationFrame(draw);
     });
@@ -221,10 +234,22 @@ export function App() {
   // Keeps the word being signed in sight.
   useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[word] ?? 0) - 80) }), [word]);
   useEffect(() => {
-    if (heights.stage && !params.has("sheet")) scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
+    if (heights.stage && !params.has("sheet")) {
+      scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
+      player.current.dirty = true;
+    }
   }, [scene, heights]);
-  useEffect(() => scene?.setFace(face), [scene, face]);
-  useEffect(() => scene?.look(angle), [scene, angle]);
+  useEffect(() => {
+    scene?.setFace(face);
+    player.current.dirty = true;
+  }, [scene, face]);
+  useEffect(() => {
+    scene?.look(angle);
+    player.current.dirty = true;
+  }, [scene, angle]);
+  useEffect(() => {
+    player.current.dirty = true;
+  }, [closeUp]);
 
   const drag = useMemo(() => {
     let x = 0;
@@ -234,6 +259,7 @@ export function App() {
       onPanResponderGrant: () => (x = y = 0),
       onPanResponderMove: (_, g) => {
         scene?.orbit(g.dx - x, g.dy - y);
+        player.current.dirty = true;
         x = g.dx;
         y = g.dy;
       },
@@ -241,15 +267,16 @@ export function App() {
   }, [scene]);
 
   const signs = useMemo(() => {
+    if (!dictionary) return [] as const;
     const { letters, words } = languages[lang];
-    const numbers = Object.keys(words).filter((w) => /^\d+$/.test(w));
-    const spelled = new Set(Object.values(words).filter((s) => !/^\d+$/.test(s.gloss)).map((s) => s.gloss));
+    const entries = [...new Set(Object.values(words))];
+    const byName = (a: Sign, b: Sign) => a.gloss.localeCompare(b.gloss, "es");
     return [
-      ["Palabras", [...spelled].sort((a, b) => a.localeCompare(b, "es"))],
-      ["Números", numbers],
-      ["Letras", Object.keys(letters).sort((a, b) => a.localeCompare(b, "es"))],
+      ["Palabras", entries.filter(s => !/^\d+$/.test(s.gloss)).sort(byName)],
+      ["Números", entries.filter(s => /^\d+$/.test(s.gloss))],
+      ["Letras", Object.values(letters).sort(byName)],
     ] as const;
-  }, [lang]);
+  }, [lang, dictionary]);
 
   const label: TextStyle = { color: c.ink, fontSize: 13, fontWeight: "700" };
   const small: TextStyle = { color: c.muted, fontSize: 12 };
@@ -291,16 +318,16 @@ export function App() {
 
   const keys = (
     <View style={{ gap: 12 }}>
-      {signs.map(([title, names]) =>
-        names.length ? (
+      {signs.map(([title, entries]) =>
+        entries.length ? (
           <View key={title} style={{ gap: 6 }}>
             <Text style={small}>{title}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {names.map((name) =>
-                chip(name.toUpperCase(), false, () => {
+              {entries.map((sign) =>
+                chip(sign.gloss, false, () => {
                   setDictionary(false);
-                  say(name);
-                }, name),
+                  say(sign);
+                }, sign.gloss),
               )}
             </View>
           </View>
@@ -353,6 +380,7 @@ export function App() {
           setAngle(id);
           // Picking the current view again undoes a drag.
           scene?.look(id);
+          player.current.dirty = true;
         })}
         {dropdown("Rostro", FACES, face, setFace)}
         {dropdown("Velocidad", SPEEDS, speed, setSpeed)}

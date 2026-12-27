@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Euler, Vector3 } from "three";
+import poses from "../src/reader/poses.json";
 import { recognize, spelling } from "../src/reader/recognize";
 
 test("a held letter writes once, ignores flicker, and repeats after a release", () => {
@@ -7,6 +8,45 @@ test("a held letter writes once, ignores flicker, and repeats after a release", 
   const frames = [..."AAAAXAAAA-AAA----AAAAABBBB"];
   const text = frames.map((c, i) => read(c === "-" ? "" : c, i * 100)).join("");
   expect(text).toBe("AAB");
+});
+
+test("spelling resets hold timer on timestamp rollback and honors exact 300ms hold", () => {
+  const read = spelling();
+  expect(read("A", 1000)).toBe("");
+  expect(read("A", 1299)).toBe("");
+  expect(read("A", 1300)).toBe("A");
+  // Holding continuously does not re-emit
+  expect(read("A", 2000)).toBe("");
+  // Timestamp rollback resets the hold window cleanly
+  expect(read("", 2100)).toBe("");
+  expect(read("B", 2200)).toBe("");
+  expect(read("B", 100)).toBe("");
+  expect(read("B", 399)).toBe("");
+  expect(read("B", 400)).toBe("B");
+});
+
+test("recognize rejects wrong landmark counts, zero-scale hands, and NaN coordinates", () => {
+  expect(recognize([], false, "lsm")).toBe("");
+  expect(recognize(Array.from({ length: 20 }, () => ({ x: 0, y: 0, z: 0 })), false, "asl")).toBe("");
+  // All landmarks collapsed to a single point -> division by zero -> non-finite -> rejected
+  expect(recognize(Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 })), false, "lsm")).toBe("");
+  const withNaN = Array.from({ length: 21 }, (_, i) => ({ x: i === 5 ? Number.NaN : i * 0.01, y: i * 0.01, z: 0 }));
+  expect(recognize(withNaN, false, "asl")).toBe("");
+});
+
+test("poses.json templates have uniform 37-element finite feature vectors for both LSM and ASL", () => {
+  for (const lang of ["lsm", "asl"] as const) {
+    const entries = Object.entries(poses[lang]);
+    expect(entries.length).toBeGreaterThanOrEqual(20);
+    for (const [letter, models] of entries) {
+      expect(letter.length).toBeGreaterThan(0);
+      expect(models.length).toBeGreaterThan(0);
+      for (const vec of models) {
+        expect(vec).toHaveLength(37);
+        expect(vec.every(Number.isFinite)).toBe(true);
+      }
+    }
+  }
 });
 
 test("recognizes C on either hand across small camera rotations, but rejects a quarter turn", () => {
