@@ -12,6 +12,7 @@ const notices = await Promise.all(
 notices.push(`Spanish verb classifier. Weights trained from UD Spanish AnCora v2.18 (Héctor Martínez Alonso, Daniel Zeman).
 https://github.com/UniversalDependencies/UD_Spanish-AnCora/tree/r2.18 — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 Taulé, M., M.A. Martí, M. Recasens (2008). AnCora: Multilevel Annotated Corpora for Catalan and Spanish. LREC, Marrakesh.`);
+notices.push(`==> Inter <==\n${await Bun.file("worker/Inter-OFL.txt").text()}`);
 const lexiconNotices = `==> ASL-LEX 2.0 (CC BY 4.0) <==
 ASL phonological word data adapted from ASL-LEX 2.0:
 Sehyr, Z. S., Caselli, N., Cohen-Goldberg, A. M., & Emmorey, K. (2021).

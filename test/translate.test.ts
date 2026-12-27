@@ -361,7 +361,10 @@ test("isolated words round-trip through the signer at different speeds, rolls an
       for (const left of [false, true]) {
         const angle = left ? 0.37 : -0.41;
         let result = "";
-        for (let t = 320; t < duration(steps); t += left ? 60 : 120) {
+        const circle = sign.gloss === "SORRY" || sign.gloss === "PLEASE";
+        const firstLap = circle ? duration(steps.slice(0, 5)) : Infinity;
+        const interval = left ? 60 : 120;
+        for (let t = 320; t < duration(steps); t += interval) {
           const { joints, rotation, position } = sample(steps, t)!.state.hand;
           const points = names.map(name => {
             const p = joints[name].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
@@ -369,12 +372,13 @@ test("isolated words round-trip through the signer at different speeds, rolls an
             const y = p.x * Math.sin(angle) - p.y * Math.cos(angle);
             return { x: 0.5 + (left ? -x : x), y: 0.4 + y, z: -p.z };
           });
-          result += read(points, left, clock);
+          result += read(points, clock);
+          if (t >= firstLap && t - interval < firstLap) expect(result).toBe(expected);
           clock += 100;
         }
         expect(result).toBe(expected);
         clock += 400;
-        read([], false, clock);
+        read([], clock);
       }
     }
   }
@@ -386,4 +390,15 @@ test("planned word spans carry over to a phrase sign and a composite number in t
   expect(tokens.flatMap(t => t.kind === "sign" ? [[t.sign.gloss, t.word, t.wordEnd]] : [])).toEqual([
     ["HELLO", 0, 0], ["I LOVE YOU", 1, 3], ["40", 4, 4], ["2", 4, 4],
   ]);
+});
+
+test("everyday English signs without fingerspelling", () => {
+  const signed = (text: string) =>
+    planPhrase(text, languages.asl).tokens.flatMap((t) => (t.kind === "sign" ? [t.sign.gloss] : t.kind === "unknown" ? ["?"] : []));
+  expect(signed("I don't understand")).toEqual(["ME", "NOT UNDERSTAND"]);
+  expect(signed("I am learning sign language")).toEqual(["ME", "LEARN", "SIGN LANGUAGE"]);
+  expect(signed("I'd like a sandwich")).toEqual(["ME", "WANT", "SANDWICH"]);
+  expect(signed("two cups of coffee")).toEqual(["2", "CUP", "COFFEE"]);
+  expect(signed("sign language Xu")).toEqual(["SIGN LANGUAGE", "X", "U"]);
+  expect(signed("good morning everyone")).toEqual(["GOOD", "MORNING", "ALL"]);
 });
