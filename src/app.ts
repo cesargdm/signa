@@ -16,6 +16,7 @@ const input = $<HTMLInputElement>("#text");
 const speed = $<HTMLInputElement>("#speed");
 const keys = $<HTMLElement>("#keys");
 const closeUp = $<HTMLInputElement>("#close");
+const face = $<HTMLSelectElement>("#face");
 const view = $<HTMLSelectElement>("#view");
 const mic = $<HTMLButtonElement>("#mic");
 const heard = $<HTMLElement>("#heard");
@@ -29,6 +30,10 @@ const language = () => languages[chosen()];
 closeUp.checked = params.has("close");
 
 const scene = await createSignerScene(canvas);
+
+if (params.get("face") === "female") face.value = "female";
+face.onchange = () => scene.setFace(face.value);
+scene.setFace(face.value);
 
 const asked = params.get("view");
 if (asked && asked in VIEWS) view.value = asked;

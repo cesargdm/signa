@@ -114,6 +114,7 @@ export async function createSignerScene(canvas: HTMLCanvasElement) {
 
   return {
     bind,
+    setFace: figure.setFace,
     look(view: View) {
       // From inside the signer the body would be in the way, and the light comes from behind them.
       const own = view === "own";
