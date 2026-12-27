@@ -4,6 +4,7 @@ import type { Sign, SignLanguage } from "../core/types";
 import { aslLexAliasTable, aslLexTable } from "./asl-words";
 import { drawn, moving, still, trace } from "./build";
 import { handshapes } from "./handshapes";
+import { aslWords } from "./words/asl";
 import { lsm } from "./lsm";
 import { lazyWords } from "./phonology";
 import { bend, shape, shapes, straight, thumb } from "./shapes";
@@ -56,6 +57,7 @@ export const asl: SignLanguage = {
     z: letter("z"),
   },
   words: {
+    ...aslWords,
     // ASL numbers 0-20, 30-90, 100, 1000 from ASL University (Lifeprint).
     "0": still("0", shapes.o, ["in", "front"]),
     "1": still("1", shapes.one, "self"),

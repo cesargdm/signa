@@ -42,7 +42,7 @@ const NOISE_MS = 2000;
 export function listen(
   lang: string,
   on: {
-    heard(text: string, final: boolean): void;
+    heard(text: string, final: boolean, previous?: string): void;
     stopped(error?: string): void;
     status?(status: Status): void;
     log?(line: string): void;
@@ -50,7 +50,7 @@ export function listen(
   deafMs = DEAF_MS,
   quietMs?: number,
 ): () => void {
-  const words = settler((text) => on.heard(text, true), quietMs);
+  const words = settler((text, previous) => on.heard(text, true, previous), quietMs);
   const Speech = recognition()!;
   const session = new Speech();
   session.lang = lang;

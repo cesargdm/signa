@@ -15,7 +15,7 @@ export const on = (
   offset?: HandPose["offset"],
 ): HandPose => ({ shape, palm, fingers, at: { place, touch }, offset });
 
-export const word = (gloss: string, pose: HandPose): Sign => ({ gloss, frames: [pose] });
+export const word = (gloss: string, pose: Keyframe): Sign => ({ gloss, frames: [pose] });
 
 /** Both hands doing the same thing, mirrored. */
 export const both = (sign: Sign): Sign => {

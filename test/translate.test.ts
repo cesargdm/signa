@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { planPhrase } from "../src/core/phrase";
 import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
@@ -192,4 +193,112 @@ test("the middle finger unfolds away from the palm during ESTUFA without shrinki
   expect(tip.x).toBeLessThan(0);
   const length = bind["middle-finger-tip"].position.distanceTo(bind["middle-finger-phalanx-distal"].position);
   expect(tip.distanceTo(distal)).toBeCloseTo(length, 6);
+});
+
+test("phrase plans use complete signs, keeping negation and marking tense once", () => {
+  const examples = {
+    lsm: {
+      "buenos días": "BUENO DÍA",
+      "¿cómo estás?": "TÚ CÓMO ESTAR",
+      "como estas": "TÚ CÓMO ESTAR",
+      "como pizza": "YO COMER PIZZA",
+      "¿me puedes ayudar?": "TÚ PODER AYUDAR YO",
+      "¿puedes ayudarme?": "TÚ PODER AYUDAR YO",
+      "ayúdame por favor": "AYUDAR YO FAVOR",
+      "a mí no me gusta la pizza": "YO NO GUSTAR PIZZA",
+      "mañana iré a la escuela": "YO MAÑANA IR ESCUELA",
+      "mi perrito es grande": "MI PERRO GRANDE",
+      "una gatota": "GATO GRANDE",
+      "dame agua": "DAR YO AGUA",
+      "¿dónde está el baño?": "DÓNDE ESTAR BAÑO",
+      "perrito": "PERRO PEQUEÑO",
+      "las gatitas": "GATO PEQUEÑO PLURAL",
+      "yo corrí ayer": "YO CORRER AYER",
+      "mañana comeré pizza": "YO MAÑANA COMER PIZZA",
+      "mañana comere pizza": "YO MAÑANA COMER PIZZA",
+      "no comí pizza ayer": "YO NO COMER PIZZA AYER",
+      "estoy estudiando": "YO ESTUDIAR",
+      "he comido": "YO COMER PASADO",
+      "voy a correr": "YO CORRER FUTURO",
+      "ayer caminamos. Trabajaré": "NOSOTROS AYER CAMINAR YO TRABAJAR FUTURO",
+      "tú viste un perro ayer": "TÚ VER PERRO AYER",
+    },
+    asl: {
+      "Thank you": "THANKS",
+      "I have two dogs": "ME HAVE 2 DOG",
+      "I have 2 dogs": "ME HAVE 2 DOG",
+      "Where is the bathroom?": "WHERE BATHROOM",
+      "Can you help me please?": "CAN YOU HELP ME PLEASE",
+      "I went to school yesterday": "YESTERDAY ME GO SCHOOL",
+      "I am not hungry": "ME NOT HUNGRY",
+      "I need to drink water": "ME NEED DRINK WATER",
+      "I ran yesterday": "YESTERDAY ME RUN",
+      "I’ll eat pizza tomorrow": "TOMORROW ME EAT PIZZA",
+      "I am not going to run tomorrow": "TOMORROW ME NOT RUN",
+      "I didn't eat pizza": "PAST ME NOT EAT PIZZA",
+      "I want a little dog": "ME WANT SMALL DOG",
+      "I want to eat pizza": "ME WANT EAT PIZZA",
+      "Will I run tomorrow?": "TOMORROW ME RUN",
+    },
+  };
+  for (const [id, phrases] of Object.entries(examples)) {
+    for (const [input, gloss] of Object.entries(phrases)) {
+      const { tokens } = planPhrase(input, languages[id as keyof typeof languages]);
+      expect(tokens.flatMap(t => t.kind === "sign" ? [t.sign.gloss] : t.kind === "pause" ? [] : ["?"]).join(" "), input).toBe(gloss);
+    }
+  }
+});
+
+test("context distinguishes nouns, preserves names, and aligns fingerspelling with the word strip", () => {
+  for (const [input, result] of Object.entries({
+    "me llamo Ana": "mi nombre Ana",
+    "un tomate": "tomate",
+    "un tomatillo": "un tomatillo",
+    "hoy trabajo": "yo hoy trabajar",
+    "mi trabajo": "mi trabajo",
+    "necesito ayuda": "yo necesitar ayuda",
+    "el vino": "vino",
+    "él vino ayer": "él venir ayer",
+    "bonito mosquito": "bonito mosquito",
+    "ayer traduje un libro": "yo ayer traducir libro",
+    "un perrito de José": "perro pequeño de José",
+  })) {
+    const { words, tokens } = planPhrase(input, languages.lsm);
+    expect(words.join(" "), input).toBe(result);
+    expect(timeline(bind, tokens).at(-1)?.word).toBe(words.length - 1);
+  }
+});
+
+test("introductions fingerspell names even when a sign shares the spelling", () => {
+  for (const [language, input, name] of [
+    [languages.lsm, "Me llamo Rosa", "ROSA"],
+    [languages.asl, "My name is Will", "WILL"],
+  ] as const) {
+    const { tokens } = planPhrase(input, language);
+    const signs = tokens.flatMap(t => t.kind === "sign" ? [t.sign.gloss] : []);
+    expect(signs.slice(2)).toEqual([...name]);
+  }
+});
+
+test("a condition never signs the affirmative even though dictionary lookup folds accents", () => {
+  const first = (text: string) => planPhrase(text, languages.lsm).tokens[0];
+  expect(first("sí quiero")).toMatchObject({ kind: "sign", sign: { gloss: "SÍ" } });
+  expect(first("si quiero")).toMatchObject({ kind: "sign", sign: { gloss: "S" } });
+});
+
+test("dictionary buttons still play their own signs, including isolated letters", () => {
+  for (const language of Object.values(languages)) {
+    for (const sign of new Set([...Object.values(language.letters), ...Object.values(language.words)])) {
+      const { tokens } = planPhrase(sign, language);
+      expect(tokens.length === 1 && tokens[0]?.kind === "sign" && tokens[0].sign, sign.gloss).toBe(sign);
+    }
+  }
+});
+
+test("planned word spans carry over to a phrase sign and a composite number in the next clause", () => {
+  const { words, tokens } = planPhrase("Hello! I love you. 42", languages.asl);
+  expect(words).toHaveLength(5);
+  expect(tokens.flatMap(t => t.kind === "sign" ? [[t.sign.gloss, t.word, t.wordEnd]] : [])).toEqual([
+    ["HELLO", 0, 0], ["I LOVE YOU", 1, 3], ["40", 4, 4], ["2", 4, 4],
+  ]);
 });

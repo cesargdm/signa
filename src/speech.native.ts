@@ -23,7 +23,7 @@ async function onDevice(lang: string, log?: (line: string) => void) {
 export function listen(
   lang: string,
   on: {
-    heard(text: string, final: boolean): void;
+    heard(text: string, final: boolean, previous?: string): void;
     stopped(error?: string): void;
     status?(status: Status): void;
     log?(line: string): void;
@@ -34,7 +34,7 @@ export function listen(
   let local = false;
   let began = 0;
   let quickEnds = 0;
-  const words = settler((text) => on.heard(text, true));
+  const words = settler((text, previous) => on.heard(text, true, previous));
 
   const start = () => {
     began = Date.now();

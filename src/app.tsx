@@ -20,7 +20,8 @@ import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration, signStates, type Step } from "./core/timeline";
-import { splitWords, translate } from "./core/translate";
+import type { Sign } from "./core/types";
+import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
@@ -111,23 +112,23 @@ export function App() {
     setWords(next);
   };
 
-  const say = (phrase: string) => {
+  const say = (phrase: string | Sign) => {
     if (!scene) return;
-    const langId = live.current.lang;
-    const steps = figureTimeline(scene.bind, translate(phrase, languages[langId]));
+    const plan = planPhrase(phrase, languages[live.current.lang]);
+    const steps = figureTimeline(scene.bind, plan.tokens);
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
     setWord(-1);
     setWordEnd(-1);
     setCaption("");
-    show(splitWords(phrase, langId));
-    speak(phrase);
+    show(plan.words);
+    speak(typeof phrase === "string" ? phrase : phrase.gloss);
   };
 
   /** Signing is slower than speech, so new phrases wait their turn. */
-  const queue = (phrase: string) => {
+  const queue = (phrase: string, previous?: string) => {
     if (!scene) return;
-    const langId = live.current.lang;
-    const next = figureTimeline(scene.bind, translate(phrase, languages[langId]));
+    const plan = planPhrase(phrase, languages[live.current.lang], previous);
+    const next = figureTimeline(scene.bind, plan.tokens);
     if (!next.length) return;
     const playing = player.current;
     if (playing.time >= playing.total) {
@@ -138,12 +139,11 @@ export function App() {
       setWords([]);
     }
     const offset = count.current;
-    const nextWords = splitWords(phrase, langId);
     playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset, wordEnd: (step.wordEnd ?? step.word) + offset })));
     playing.total += duration(next);
     playing.dirty = true;
-    count.current += nextWords.length;
-    setWords((shown) => [...shown.slice(0, offset), ...nextWords]);
+    count.current += plan.words.length;
+    setWords((shown) => [...shown.slice(0, offset), ...plan.words]);
   };
 
   const dictate = () => {
@@ -152,9 +152,9 @@ export function App() {
     setCaption("");
     setStatus("connecting");
     const end = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
-      heard(phrase, final) {
+      heard(phrase, final, previous) {
         setCaption(phrase);
-        if (final) queue(phrase);
+        if (final) queue(phrase, previous);
       },
       status: setStatus,
       // ?debug shows what the recognizer reports.
@@ -272,12 +272,13 @@ export function App() {
   const signs = useMemo(() => {
     if (!dictionary) return [] as const;
     const { letters, words } = languages[lang];
-    const numbers = Object.keys(words).filter((w) => /^\d+$/.test(w));
-    const spelled = new Set(Object.values(words).filter((s) => !/^\d+$/.test(s.gloss)).map((s) => s.gloss));
+    const entries = [...new Set(Object.values(words))];
+    const numbers = Object.keys(words).filter(key => /^\d+$/.test(key)).map(key => ({ ...words[key]!, gloss: key }));
+    const byName = (a: Sign, b: Sign) => a.gloss.localeCompare(b.gloss, "es");
     return [
-      ["Palabras", [...spelled].sort((a, b) => a.localeCompare(b, "es"))],
+      ["Palabras", entries.filter(s => !/^\d+$/.test(s.gloss)).sort(byName)],
       ["Números", numbers],
-      ["Letras", Object.keys(letters).sort((a, b) => a.localeCompare(b, "es"))],
+      ["Letras", Object.values(letters).sort(byName)],
     ] as const;
   }, [lang, dictionary]);
 
@@ -321,16 +322,16 @@ export function App() {
 
   const keys = (
     <View style={{ gap: 12 }}>
-      {signs.map(([title, names]) =>
-        names.length ? (
+      {signs.map(([title, entries]) =>
+        entries.length ? (
           <View key={title} style={{ gap: 6 }}>
             <Text style={small}>{title}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {names.map((name) =>
-                chip(name.toUpperCase(), false, () => {
+              {entries.map((sign) =>
+                chip(sign.gloss, false, () => {
                   setDictionary(false);
-                  say(name);
-                }, name),
+                  say(sign);
+                }, sign.gloss),
               )}
             </View>
           </View>
@@ -445,7 +446,7 @@ export function App() {
         <View style={[float, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
           <TextInput
             accessibilityLabel="Texto"
-            placeholder="Palabra o número"
+            placeholder="Escribe una frase"
             placeholderTextColor={c.muted}
             value={text}
             onChangeText={setText}

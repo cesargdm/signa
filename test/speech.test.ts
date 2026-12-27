@@ -161,3 +161,18 @@ test("signs what was said when the browser never marks it final, as Safari does"
   stop();
   expect(signed).toEqual(["hola", "gato", "agua"]);
 });
+
+test("pausing mid-utterance keeps the subject and time without signing them twice", async () => {
+  const { planPhrase } = await import("../src/core/phrase");
+  const { languages } = await import("../src/languages");
+  const { settler } = await import("../src/settle");
+  const words: string[] = [];
+  const mic = settler((text, previous) => words.push(...planPhrase(text, languages.lsm, previous).words), 5);
+  mic.result(0, "yo ayer", false);
+  await Bun.sleep(25);
+  expect(words).toEqual(["yo", "ayer"]);
+  mic.result(0, "yo ayer corrí", true);
+  mic.result(1, "comeré pizza", true);
+  expect(words).toEqual(["yo", "ayer", "correr", "yo", "comer", "futuro", "pizza"]);
+  expect(planPhrase("me gusta la pizza", languages.lsm, "no").words).toEqual(["yo", "gustar", "pizza"]);
+});

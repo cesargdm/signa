@@ -121,6 +121,8 @@ const eagerWords: Record<string, Sign> = {
 // A sign already defined above wins over a later one with the same spelling.
 for (const sign of Object.values(eagerGroups).flat()) eagerWords[normalize(sign.gloss)] ??= sign;
 
+eagerWords.ayuda = eagerWords.ayudar!;
+
 const NUMBER_WORDS = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
 const numberOverrides: Record<string, Sign> = {};
 NUMBER_WORDS.forEach((w, index) => (numberOverrides[w] = eagerWords[String(index + 1)]!));
