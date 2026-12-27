@@ -98,6 +98,11 @@ describe("English (ASL) contractions, phrases and morphological lemmatization", 
     expect(lemmatizeEn("running", has)).toBe("run");
     expect(lemmatizeEn("happier", has)).toBe("happy");
     expect(lemmatizeEn("walked", has)).toBe("walk");
+    expect(lemmatizeEn("hated", has)).toBe("hate");
+    expect(lemmatizeEn("cared", has)).toBe("care");
+    expect(lemmatizeEn("hoping", has)).toBe("hope");
+    expect(lemmatizeEn("hopping", has)).toBe("hop");
+    expect(lemmatizeEn("opened", has)).toBe("open");
     expect(lemmatizeEn("quickly", has)).toBe("quick");
     expect(languages.asl.words["quick"]?.gloss).toBe("FAST");
   });

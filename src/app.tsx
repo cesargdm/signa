@@ -78,7 +78,8 @@ export function App() {
   const [text, setText] = useState("");
   const [words, setWords] = useState<string[]>([]);
   const [now, setNow] = useState("");
-  const [wordRange, setWordRange] = useState<[number, number]>([-1, -1]);
+  const [word, setWord] = useState(-1);
+  const [wordEnd, setWordEnd] = useState(-1);
   const [status, setStatus] = useState<Status>();
   const [caption, setCaption] = useState("");
   const [log, setLog] = useState<string[]>([]);
@@ -115,7 +116,8 @@ export function App() {
     const langId = live.current.lang;
     const steps = figureTimeline(scene.bind, translate(phrase, languages[langId]));
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
-    setWordRange([-1, -1]);
+    setWord(-1);
+    setWordEnd(-1);
     setCaption("");
     show(splitWords(phrase, langId));
     speak(phrase);
@@ -223,7 +225,8 @@ export function App() {
         if (current) {
           scene.render(current.state, live.current.closeUp);
           setNow(current.label);
-          setWordRange([current.word, current.wordEnd]);
+          setWord(current.word);
+          setWordEnd(current.wordEnd);
         }
       }
       frame = requestAnimationFrame(draw);
@@ -232,7 +235,7 @@ export function App() {
   }, [scene]);
 
   // Keeps the word being signed in sight.
-  useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[wordRange[0]] ?? 0) - 80) }), [wordRange]);
+  useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[word] ?? 0) - 80) }), [word]);
   useEffect(() => {
     if (heights.stage && !params.has("sheet")) {
       scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
@@ -420,7 +423,7 @@ export function App() {
       </View>
       <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, minHeight: 28 }} contentContainerStyle={{ gap: 6 }}>
         {words.map((w, i) => {
-          const on = i >= wordRange[0] && i <= wordRange[1];
+          const on = i >= word && i <= wordEnd;
           return (
             <Text
               key={`${i} ${w}`}

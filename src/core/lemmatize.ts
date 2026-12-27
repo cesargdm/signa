@@ -184,28 +184,30 @@ export function lemmatizeEn(word: string, has: (w: string) => boolean): string |
     if (hit) return hit;
   }
 
+  // English CVC stems double before vowel suffixes (hop -> hopping, hat -> hatted),
+  // so an undoubled CVC stem prefers silent-e restoration (hoping -> hope, hated -> hate, cared -> care).
+  const matchVowelSuffixStem = (stem: string) => {
+    const prefersSilentE = stem.length >= 2 && /(?:^|[^aeiou])[aeiou][bcdfghjklmnpqrstvz]$/.test(stem);
+    return (
+      (prefersSilentE ? tryBase(stem + "e") ?? tryBase(stem) : tryBase(stem) ?? tryBase(stem + "e")) ??
+      (stem.length >= 3 && stem.at(-1) === stem.at(-2) ? tryBase(stem.slice(0, -1)) : undefined)
+    );
+  };
+
   // Past / participle (-ied, -ed)
   if (word.endsWith("ied") && word.length > 4) {
     const hit = tryBase(word.slice(0, -3) + "y");
     if (hit) return hit;
   }
   if (word.endsWith("ed") && word.length > 4) {
-    const stem = word.slice(0, -2);
-    const hit =
-      tryBase(stem) ??
-      tryBase(stem + "e") ??
-      (stem.length >= 3 && stem.at(-1) === stem.at(-2) ? tryBase(stem.slice(0, -1)) : undefined);
+    const hit = matchVowelSuffixStem(word.slice(0, -2));
     if (hit) return hit;
   }
 
   // Gerund / present participle (-ing)
   if (word.endsWith("ing") && word.length > 5) {
     const stem = word.slice(0, -3);
-    const hit =
-      tryBase(stem) ??
-      tryBase(stem + "e") ??
-      (stem.length >= 3 && stem.at(-1) === stem.at(-2) ? tryBase(stem.slice(0, -1)) : undefined) ??
-      (stem.endsWith("y") ? tryBase(stem.slice(0, -1) + "ie") : undefined);
+    const hit = matchVowelSuffixStem(stem) ?? (stem.endsWith("y") ? tryBase(stem.slice(0, -1) + "ie") : undefined);
     if (hit) return hit;
   }
 
@@ -219,19 +221,11 @@ export function lemmatizeEn(word: string, has: (w: string) => boolean): string |
     if (hit) return hit;
   }
   if (word.endsWith("er") && word.length > 4) {
-    const stem = word.slice(0, -2);
-    const hit =
-      tryBase(stem) ??
-      tryBase(stem + "e") ??
-      (stem.length >= 3 && stem.at(-1) === stem.at(-2) ? tryBase(stem.slice(0, -1)) : undefined);
+    const hit = matchVowelSuffixStem(word.slice(0, -2));
     if (hit) return hit;
   }
   if (word.endsWith("est") && word.length > 5) {
-    const stem = word.slice(0, -3);
-    const hit =
-      tryBase(stem) ??
-      tryBase(stem + "e") ??
-      (stem.length >= 3 && stem.at(-1) === stem.at(-2) ? tryBase(stem.slice(0, -1)) : undefined);
+    const hit = matchVowelSuffixStem(word.slice(0, -3));
     if (hit) return hit;
   }
 
