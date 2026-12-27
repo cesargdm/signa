@@ -20,7 +20,7 @@ import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration, signStates, type Step } from "./core/timeline";
-import { translate } from "./core/translate";
+import { splitWords, translate } from "./core/translate";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
@@ -63,9 +63,6 @@ const PROBLEMS: Record<string, string> = {
   aborted: web ? "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari." : "El dictado se cierra solo. Cierra otras apps que usen el micrófono.",
 };
 
-/** The words as typed or heard, matching the timeline's word numbers. */
-const split = (text: string) => text.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
-
 type Scene = Awaited<ReturnType<typeof createSignerScene>>;
 
 export function App() {
@@ -81,7 +78,7 @@ export function App() {
   const [text, setText] = useState("");
   const [words, setWords] = useState<string[]>([]);
   const [now, setNow] = useState("");
-  const [word, setWord] = useState(-1);
+  const [wordRange, setWordRange] = useState<[number, number]>([-1, -1]);
   const [status, setStatus] = useState<Status>();
   const [caption, setCaption] = useState("");
   const [log, setLog] = useState<string[]>([]);
@@ -115,33 +112,36 @@ export function App() {
 
   const say = (phrase: string) => {
     if (!scene) return;
-    const steps = figureTimeline(scene.bind, translate(phrase, languages[live.current.lang]));
+    const langId = live.current.lang;
+    const steps = figureTimeline(scene.bind, translate(phrase, languages[langId]));
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
-    setWord(-1);
+    setWordRange([-1, -1]);
     setCaption("");
-    show(split(phrase));
+    show(splitWords(phrase, langId));
     speak(phrase);
   };
 
   /** Signing is slower than speech, so new phrases wait their turn. */
   const queue = (phrase: string) => {
     if (!scene) return;
-    const next = figureTimeline(scene.bind, translate(phrase, languages[live.current.lang]));
+    const langId = live.current.lang;
+    const next = figureTimeline(scene.bind, translate(phrase, languages[langId]));
     if (!next.length) return;
     const playing = player.current;
     if (playing.time >= playing.total) {
-      playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1 }));
+      playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1, wordEnd: -1 }));
       playing.total = duration(playing.steps);
       playing.time = playing.total;
       count.current = 0;
       setWords([]);
     }
     const offset = count.current;
-    playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset })));
+    const nextWords = splitWords(phrase, langId);
+    playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset, wordEnd: (step.wordEnd ?? step.word) + offset })));
     playing.total += duration(next);
     playing.dirty = true;
-    count.current += split(phrase).length;
-    setWords((shown) => [...shown.slice(0, offset), ...split(phrase)]);
+    count.current += nextWords.length;
+    setWords((shown) => [...shown.slice(0, offset), ...nextWords]);
   };
 
   const dictate = () => {
@@ -223,7 +223,7 @@ export function App() {
         if (current) {
           scene.render(current.state, live.current.closeUp);
           setNow(current.label);
-          setWord(current.word);
+          setWordRange([current.word, current.wordEnd]);
         }
       }
       frame = requestAnimationFrame(draw);
@@ -232,7 +232,7 @@ export function App() {
   }, [scene]);
 
   // Keeps the word being signed in sight.
-  useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[word] ?? 0) - 80) }), [word]);
+  useEffect(() => strip.current?.scrollTo({ x: Math.max(0, (offsets.current[wordRange[0]] ?? 0) - 80) }), [wordRange]);
   useEffect(() => {
     if (heights.stage && !params.has("sheet")) {
       scene?.cover(heights.top / heights.stage, heights.bottom / heights.stage);
@@ -419,15 +419,18 @@ export function App() {
         )}
       </View>
       <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, minHeight: 28 }} contentContainerStyle={{ gap: 6 }}>
-        {words.map((w, i) => (
-          <Text
-            key={`${i} ${w}`}
-            onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
-            style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: i === word ? c.accent : c.bg, color: i === word ? c.onAccent : c.muted }}
-          >
-            {w}
-          </Text>
-        ))}
+        {words.map((w, i) => {
+          const on = i >= wordRange[0] && i <= wordRange[1];
+          return (
+            <Text
+              key={`${i} ${w}`}
+              onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
+              style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: on ? c.accent : c.bg, color: on ? c.onAccent : c.muted }}
+            >
+              {w}
+            </Text>
+          );
+        })}
       </ScrollView>
       {caption ? (
         <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 17 }}>

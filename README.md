@@ -10,8 +10,8 @@ One Expo app for the web, iOS and Android. Signing works offline: on the web aft
 
 ## What it covers
 
-- LSM: the alphabet, numbers 1–999,999, over 1,500 cited base signs (from *Manos con voz* and the CDMX LSM dictionary), ~5,700 WordNet synonyms, and Spanish morphological lemmatization (verb conjugations, enclitics, plurals and gender). Everything else is fingerspelled.
-- ASL: the alphabet, numbers 0–999,999, over 2,400 cited base signs and multi-word phrases (from ASL-LEX 2.0 and Lifeprint), ~8,000 SignBank and WordNet synonyms, and English morphological lemmatization and contraction expansion. Everything else is fingerspelled.
+- LSM: the alphabet, numbers 1–999,999, over 1,500 cited base signs (from *Manos con voz* and the CDMX LSM dictionary), sense-verified WordNet synonyms, and Spanish morphological lemmatization (verb conjugations, enclitics, plurals and gender). Everything else is fingerspelled.
+- ASL: the alphabet, numbers 0–999,999, over 2,400 cited base signs and multi-word phrases (from ASL-LEX 2.0 and Lifeprint), ~3,200 SignBank and sense-verified WordNet synonyms, and English morphological lemmatization and contraction expansion. Everything else is fingerspelled.
 - Speech to sign: the system recognizer on iOS and Android, on the device when the language is installed; the Web Speech API in browsers (Chrome, Edge, Safari), which may send the audio to its servers and needs a connection. Signing is slower than speech, so phrases queue.
 - Text can be read aloud with the system voice.
 - Not yet: facial expression, sign language grammar (text is signed word by word).

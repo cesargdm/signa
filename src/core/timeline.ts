@@ -14,7 +14,7 @@ export type SignerState = {
   view: number;
   trail?: JointName;
 };
-export type Step = { state: SignerState; travel: number; hold: number; label: string; word: number };
+export type Step = { state: SignerState; travel: number; hold: number; label: string; word: number; wordEnd?: number };
 
 const HAND_CENTER = "middle-finger-phalanx-proximal";
 const _held = new Vector3();
@@ -101,6 +101,8 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
     gap = 0;
 
     const states = signStates(bind, token.sign);
+    const stepWord = token.word ?? word;
+    const stepWordEnd = token.wordEnd ?? stepWord;
     for (let i = 0; i < states.length; i++) {
       const base = states[i]!;
       const state = shift
@@ -112,7 +114,8 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
         travel: i === 0 ? 320 : (frame.ms ?? 220),
         hold: i === states.length - 1 ? 550 : i === 0 ? 200 : 0,
         label: token.sign.gloss,
-        word,
+        word: stepWord,
+        wordEnd: stepWordEnd,
       });
     }
   }
@@ -122,18 +125,18 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
 export const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Pose at a point in time, in ms from the start. */
-export function sample(steps: Step[], time: number): { state: SignerState; label: string; word: number } | undefined {
+export function sample(steps: Step[], time: number): { state: SignerState; label: string; word: number; wordEnd: number } | undefined {
   let previous = steps[0];
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!;
     if (time < step.travel + step.hold) {
       const t = step.travel ? ease(Math.min(1, Math.max(0, time) / step.travel)) : 1;
-      return { state: blend(previous!.state, step.state, t), label: step.label, word: step.word };
+      return { state: blend(previous!.state, step.state, t), label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word };
     }
     time -= step.travel + step.hold;
     previous = step;
   }
-  return previous && { state: previous.state, label: previous.label, word: previous.word };
+  return previous && { state: previous.state, label: previous.label, word: previous.word, wordEnd: previous.wordEnd ?? previous.word };
 }
 
 export const duration = (steps: Step[]) => {

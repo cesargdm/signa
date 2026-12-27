@@ -1,10 +1,18 @@
-import { expandEnglishContractions, lemmatize } from "./lemmatize";
+import { expandEnglishWithSpans, lemmatize } from "./lemmatize";
 import type { Sign, SignLanguage } from "./types";
 
 export type Token =
-  | { kind: "sign"; text: string; sign: Sign }
+  | { kind: "sign"; text: string; sign: Sign; word?: number; wordEnd?: number }
   | { kind: "pause" }
   | { kind: "unknown"; text: string };
+
+/** Splits input text into display/source words matching translate()'s word indices. */
+export function splitWords(text: string, languageId: string): string[] {
+  const nfc = text.normalize("NFC");
+  return languageId === "asl"
+    ? (nfc.match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) ?? [])
+    : (nfc.match(/[\p{L}\p{N}]+/gu) ?? []);
+}
 
 /** Lowercase without accents; ñ is its own letter and survives. */
 export function normalize(text: string): string {
@@ -76,14 +84,13 @@ function decomposeNumber(digits: string, words: Record<string, Sign>): Sign[] | 
 
 /** Multi-word phrases, whole-word signs, compositional numbers, morphological lemmas, and fingerspelling fallback. */
 export function translate(text: string, language: SignLanguage): Token[] {
-  const norm = normalize(text);
-  const rawTokens =
-    language.id === "asl"
-      ? (norm.match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) ?? []).map((t) => t.replace(/’/g, "'"))
-      : norm.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const rawTokens = splitWords(text, language.id).map((t) => normalize(t).replace(/’/g, "'"));
 
   const has = (w: string) => w in language.words;
-  const words = language.id === "asl" ? expandEnglishContractions(rawTokens, has) : rawTokens;
+  const words =
+    language.id === "asl"
+      ? expandEnglishWithSpans(rawTokens, has)
+      : rawTokens.map((t, i) => ({ text: t, word: i }));
   const tokens: Token[] = [];
 
   for (let i = 0; i < words.length; i++) {
@@ -93,10 +100,11 @@ export function translate(text: string, language: SignLanguage): Token[] {
     let matchedPhrase = false;
     for (let len = 3; len >= 2; len--) {
       if (i + len > words.length) continue;
-      const phrase = words.slice(i, i + len).join(" ");
+      const slice = words.slice(i, i + len);
+      const phrase = slice.map((w) => w.text).join(" ");
       const sign = language.words[phrase];
       if (sign) {
-        tokens.push({ kind: "sign", text: phrase, sign });
+        tokens.push({ kind: "sign", text: phrase, sign, word: slice[0]!.word, wordEnd: slice.at(-1)!.word });
         i += len - 1;
         matchedPhrase = true;
         break;
@@ -104,30 +112,32 @@ export function translate(text: string, language: SignLanguage): Token[] {
     }
     if (matchedPhrase) continue;
 
-    const word = words[i]!;
+    const entry = words[i]!;
+    const word = entry.text;
+    const span = { word: entry.word, wordEnd: entry.word };
     const whole = language.words[word];
     if (whole) {
-      tokens.push({ kind: "sign", text: word, sign: whole });
+      tokens.push({ kind: "sign", text: word, sign: whole, ...span });
       continue;
     }
 
     if (/^\d{1,6}$/.test(word)) {
       const numSigns = decomposeNumber(word, language.words);
       if (numSigns) {
-        for (const sign of numSigns) tokens.push({ kind: "sign", text: word, sign });
+        for (const sign of numSigns) tokens.push({ kind: "sign", text: word, sign, ...span });
         continue;
       }
     }
 
     const lemma = lemmatize(word, language.id, has);
     if (lemma && language.words[lemma]) {
-      tokens.push({ kind: "sign", text: word, sign: language.words[lemma]! });
+      tokens.push({ kind: "sign", text: word, sign: language.words[lemma]!, ...span });
       continue;
     }
 
     for (const char of word) {
       const sign = language.letters[char] ?? language.words[char];
-      tokens.push(sign ? { kind: "sign", text: char, sign } : { kind: "unknown", text: char });
+      tokens.push(sign ? { kind: "sign", text: char, sign, ...span } : { kind: "unknown", text: char });
     }
   }
   return tokens;

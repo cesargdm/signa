@@ -2,7 +2,9 @@
 // Resolves inflected word forms (verb conjugations, plurals, gender, comparatives, participles, enclitics)
 // to base lemmas already present in the cited sign dictionary.
 
-const EN_CONTRACTIONS: Record<string, string[]> = {
+const dict = <T>(entries: Record<string, T>): Record<string, T> => Object.assign(Object.create(null), entries);
+
+const EN_CONTRACTIONS: Record<string, string[]> = dict({
   "i'm": ["i", "am"], "i've": ["i", "have"], "i'll": ["i", "will"], "i'd": ["i", "would"],
   "you're": ["you", "are"], "you've": ["you", "have"], "you'll": ["you", "will"], "you'd": ["you", "would"],
   "he's": ["he", "is"], "he'll": ["he", "will"], "he'd": ["he", "would"],
@@ -17,9 +19,9 @@ const EN_CONTRACTIONS: Record<string, string[]> = {
   "couldn't": ["could", "not"], "shouldn't": ["should", "not"], "mustn't": ["must", "not"],
   "isn't": ["is", "not"], "aren't": ["are", "not"], "wasn't": ["was", "not"], "weren't": ["were", "not"],
   "haven't": ["have", "not"], "hasn't": ["has", "not"], "hadn't": ["had", "not"],
-};
+});
 
-const EN_IRREGULAR: Record<string, string> = {
+const EN_IRREGULAR: Record<string, string> = dict({
   // Irregular verbs
   am: "be", is: "be", are: "be", was: "be", were: "be", been: "be", being: "be",
   has: "have", had: "have", having: "have", does: "do", did: "do", done: "do",
@@ -53,9 +55,9 @@ const EN_IRREGULAR: Record<string, string> = {
   halves: "half", loaves: "loaf", shelves: "shelf", thieves: "thief", calves: "calf",
   better: "good", best: "good", worse: "bad", worst: "bad", farther: "far", farthest: "far",
   further: "far", furthest: "far", elder: "old", eldest: "old",
-};
+});
 
-const ES_IRREGULAR: Record<string, string> = {
+const ES_IRREGULAR: Record<string, string> = dict({
   // ser / ir
   soy: "ser", eres: "ser", es: "ser", somos: "ser", son: "ser", era: "ser", eras: "ser", eramos: "ser", eran: "ser", sea: "ser", sean: "ser", siendo: "ser", sido: "ser",
   voy: "ir", vas: "ir", va: "ir", vamos: "ir", van: "ir", iba: "ir", ibas: "ir", ibamos: "ir", iban: "ir", vaya: "ir", vayan: "ir", yendo: "ir", fui: "ir", fue: "ir", fuimos: "ir", fueron: "ir", ire: "ir", ira: "ir",
@@ -102,7 +104,7 @@ const ES_IRREGULAR: Record<string, string> = {
   creo: "creer", crees: "creer", cree: "creer", creen: "creer", creyo: "creer", creyendo: "creer",
   // Common irregular adjectives/comparatives
   mejores: "mejor", peores: "peor", mayores: "mayor", menores: "menor",
-};
+});
 
 // Ordered longest-first so `-ábamos` matches before `-mos`, `-ieron` before `-on`, etc.
 const ES_VERB_AR = [
@@ -118,36 +120,42 @@ const ES_VERB_ER_IR = [
 ];
 const ES_ENCLITICS = ["melos", "melas", "telos", "telas", "selos", "selas", "noslo", "nosla", "melo", "mela", "telo", "tela", "selo", "sela", "los", "las", "les", "nos", "me", "te", "se", "lo", "la", "le"];
 
-/** Expands English contractions (e.g. "don't" -> ["do", "not"]) when a multi-word form like "dont know" isn't matched. */
-export function expandEnglishContractions(tokens: string[], hasWord: (w: string) => boolean): string[] {
-  const out: string[] = [];
+/** Expands English contractions while preserving each token's original source-word index. */
+export function expandEnglishWithSpans(tokens: string[], hasWord: (w: string) => boolean): { text: string; word: number }[] {
+  const out: { text: string; word: number }[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const raw = tokens[i]!;
     if (raw.includes("'")) {
-      // Check if collapsing the apostrophe forms a known phrase with the next word (e.g. "don't know" -> "dont know")
       const collapsed = raw.replace(/'/g, "");
       if (i + 1 < tokens.length && hasWord(`${collapsed} ${tokens[i + 1]}`)) {
-        out.push(collapsed);
+        out.push({ text: collapsed, word: i });
         continue;
       }
       const expanded = EN_CONTRACTIONS[raw];
       if (expanded) {
-        out.push(...expanded);
+        for (const part of expanded) out.push({ text: part, word: i });
         continue;
       }
-      // Possessive 's (e.g. "dog's" -> "dog")
       if (raw.endsWith("'s") && raw.length > 2) {
-        out.push(raw.slice(0, -2));
+        out.push({ text: raw.slice(0, -2), word: i });
         continue;
       }
-      out.push(collapsed);
+      out.push({ text: collapsed, word: i });
       continue;
     }
     const expanded = EN_CONTRACTIONS[raw];
-    if (expanded && !hasWord(raw)) out.push(...expanded);
-    else out.push(raw);
+    if (expanded && !hasWord(raw)) {
+      for (const part of expanded) out.push({ text: part, word: i });
+    } else {
+      out.push({ text: raw, word: i });
+    }
   }
   return out;
+}
+
+/** Expands English contractions (e.g. "don't" -> ["do", "not"]) when a multi-word form like "dont know" isn't matched. */
+export function expandEnglishContractions(tokens: string[], hasWord: (w: string) => boolean): string[] {
+  return expandEnglishWithSpans(tokens, hasWord).map((t) => t.text);
 }
 
 /** Finds a dictionary base lemma for an inflected English word, or undefined if none matches. */

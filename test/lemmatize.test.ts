@@ -1,8 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { SkinnedMesh } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { expandEnglishContractions, lemmatizeEn, lemmatizeEs } from "../src/core/lemmatize";
-import { translate } from "../src/core/translate";
+import type { Skeleton } from "../src/core/rig";
+import { sample, timeline } from "../src/core/timeline";
+import { splitWords, translate } from "../src/core/translate";
 import { languages } from "../src/languages";
 import { unpackAliases, unpackSpecs } from "../src/languages/phonology";
+
+async function loadBind(): Promise<Skeleton> {
+  const data = await Bun.file("src/render/right.glb").arrayBuffer();
+  const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+  const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+  return Object.fromEntries(
+    mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
+  ) as Skeleton;
+}
+
+const bind = await loadBind();
 
 const glosses = (text: string, lang: "lsm" | "asl") =>
   translate(text, languages[lang])
@@ -14,7 +29,7 @@ describe("Spanish (LSM) morphological lemmatization", () => {
 
   test("resolves regular -ar, -er, -ir conjugations and spelling changes", () => {
     expect(lemmatizeEs("comiendo", has)).toBe("comer");
-    expect(lemmatizeEs("trabajando", has)).toBe("trabajar");
+    expect(lemmatizeEs("jugando", has)).toBe("jugar");
     expect(lemmatizeEs("estudiaremos", has)).toBe("estudiar");
     expect(lemmatizeEs("busque", has)).toBe("buscar");
     expect(lemmatizeEs("empece", has)).toBe("empezar");
@@ -24,19 +39,21 @@ describe("Spanish (LSM) morphological lemmatization", () => {
     expect(lemmatizeEs("estamos", has)).toBe("estar");
     expect(lemmatizeEs("estas", has)).toBe("estar");
     expect(lemmatizeEs("quiero", has)).toBe("querer");
-    expect(lemmatizeEs("duermo", has)).toBe("dormir");
+    expect(lemmatizeEs("pienso", has)).toBe("pensar");
     expect(lemmatizeEs("tengo", has)).toBe("tener");
     expect(lemmatizeEs("hizo", has)).toBe("hacer");
     expect(lemmatizeEs("voy", has)).toBe("ir");
     expect(lemmatizeEs("puedo", (w) => w === "poder")).toBe("poder");
-    expect(lemmatizeEs("dicho", has)).toBe("decir");
+    expect(lemmatizeEs("duermo", (w) => w === "dormir")).toBe("dormir");
+    expect(lemmatizeEs("dicho", (w) => w === "decir")).toBe("decir");
   });
 
   test("resolves enclitic pronouns on verbs without falsely splitting nouns", () => {
     expect(lemmatizeEs("ayudame", has)).toBe("ayudar");
     expect(lemmatizeEs("ayudarte", has)).toBe("ayudar");
     expect(lemmatizeEs("verlo", has)).toBe("ver");
-    expect(lemmatizeEs("diciendome", has)).toBe("decir");
+    expect(lemmatizeEs("comiendolo", has)).toBe("comer");
+    expect(lemmatizeEs("diciendome", (w) => w === "decir")).toBe("decir");
     expect(lemmatizeEs("asilo", (w) => w === "asi")).toBeUndefined();
   });
 
@@ -50,7 +67,7 @@ describe("Spanish (LSM) morphological lemmatization", () => {
   });
 
   test("translates natural inflected Spanish sentences into whole signs", () => {
-    expect(glosses("Estamos comiendo manzanas rojas y bebiendo agua fría", "lsm")).toEqual([
+    expect(glosses("Estamos comiendo manzanas rojas y tomando agua fría", "lsm")).toEqual([
       "ESTAR",
       "COMER",
       "MANZANA",
@@ -155,5 +172,46 @@ describe("compositional numbers and packed lexicon codec", () => {
       rapid: "fast",
       glad: "happy",
     });
+  });
+
+  test("ignores Object.prototype keys like constructor and toString without throwing", () => {
+    for (const lang of [languages.asl, languages.lsm]) {
+      const tokens = translate("constructor toString valueOf", lang);
+      const signs = tokens.filter((t) => t.kind === "sign");
+      expect(signs.map((t) => t.sign.gloss).join("")).toBe("CONSTRUCTORTOSTRINGVALUEOF");
+    }
+  });
+
+  test("preserves source-word spans through phrase collapsing, contraction expansion and timeline()", () => {
+    expect(splitWords("thank you friend", "asl")).toEqual(["thank", "you", "friend"]);
+    const phraseTokens = translate("thank you friend", languages.asl);
+    const phraseSigns = phraseTokens.filter((t) => t.kind === "sign");
+    expect(phraseSigns.map((t) => [t.sign.gloss, t.word, t.wordEnd])).toEqual([
+      ["THANK YOU", 0, 1],
+      ["FRIEND", 2, 2],
+    ]);
+    const phraseSteps = timeline(bind, phraseTokens);
+    const friendStep = phraseSteps.find((s) => s.label === "FRIEND");
+    expect(friendStep?.word).toBe(2);
+    expect(friendStep?.wordEnd).toBe(2);
+    expect(sample(phraseSteps, 0)?.word).toBe(0);
+    expect(sample(phraseSteps, 0)?.wordEnd).toBe(1);
+
+    expect(splitWords("can't go", "asl")).toEqual(["can't", "go"]);
+    const contrTokens = translate("can't go", languages.asl);
+    const contrSigns = contrTokens.filter((t) => t.kind === "sign");
+    expect(contrSigns.map((t) => [t.sign.gloss, t.word, t.wordEnd])).toEqual([
+      ["CAN", 0, 0],
+      ["NOT", 0, 0],
+      ["GO", 1, 1],
+    ]);
+  });
+
+  test("restricts WordNet synonym aliases to the cited sign's part of speech and sense", () => {
+    expect(languages.asl.words["solvent"]).toBeUndefined();
+    expect(languages.asl.words["sleeve"]).toBeUndefined();
+    expect(languages.asl.words["fortify"]).toBeUndefined();
+    expect(languages.asl.words["reply"]?.gloss).toBe("ANSWER");
+    expect(languages.asl.words["photo"]?.gloss).toBe("PICTURE");
   });
 });

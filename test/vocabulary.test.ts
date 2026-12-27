@@ -47,7 +47,7 @@ describe("vocabulary metadata, citations and coverage", () => {
     expect(lsmDistinct).toBeGreaterThanOrEqual(1500);
     expect(aslDistinct).toBeGreaterThanOrEqual(2400);
     expect(lsmDistinct + aslDistinct).toBeGreaterThanOrEqual(3900);
-    expect(Object.keys(languages.lsm.words).length + Object.keys(languages.asl.words).length).toBeGreaterThanOrEqual(17000);
+    expect(Object.keys(languages.lsm.words).length + Object.keys(languages.asl.words).length).toBeGreaterThanOrEqual(7500);
   });
 
   test("every Manos con voz spec carries a valid page citation and unique normalized gloss", () => {
