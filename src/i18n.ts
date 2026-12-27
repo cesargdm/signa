@@ -28,7 +28,7 @@ export const ENGLISH: Record<string, string> = {
   "Seña detectada": "Detected sign", "Mapa de mano y dedos": "Hand and finger map", "Usar cámara": "Use camera", "Elegir video": "Choose video",
   Espejo: "Mirror", "Texto reconocido": "Recognized text", Espacio: "Space", Borrar: "Delete", Limpiar: "Clear", "Usar texto": "Use text",
   "El video se procesa en tu dispositivo.": "Video is processed on your device.", "envía métricas de uso a Google.": "sends usage metrics to Google.",
-  "Preparando el lector…": "Getting the reader ready…", "Video terminado": "Video finished", "Haz una seña": "Make a sign",
+  "Preparando el lector…": "Getting the reader ready…", "Video terminado": "Video finished", "Haz una seña": "Make a sign", "Baja la mano": "Lower your hand",
   "Muestra una mano": "Show a hand", "Ajusta la mano": "Adjust your hand", simulación: "simulation", "gesto con movimiento": "moving sign",
   "No se pudo leer el video.": "The video could not be read.", "No se pudo cargar el lector. Revisa tu conexión.": "The reader could not load. Check your connection.",
   "No se pudo abrir el video.": "The video could not be opened.", "No se pudo abrir la cámara. Revisa los permisos.": "The camera could not be opened. Check permissions.",

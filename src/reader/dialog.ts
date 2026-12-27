@@ -290,7 +290,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
             if (mode === "words") {
               if (word) {
                 text.value += (text.value && !/\s$/.test(text.value) ? " " : "") + word;
-                detected = word + " · Baja la mano";
+                detected = word + " · " + t("Baja la mano");
               }
               if (!hand) detected = "";
               status.textContent = detected || t(hand ? "Haz una seña" : "Muestra una mano");
