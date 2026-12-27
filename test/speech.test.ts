@@ -143,6 +143,19 @@ test("signs what was said when the browser never marks it final, as Safari does"
   hear("hola gato agua", true);
   expect(signed.splice(2)).toEqual(["por que", "vino", "ola gato", "agua"]);
 
+  // A shorter word must not hide the one after it.
+  hear("hola elefante");
+  await Bun.sleep(30);
+  hear("hola gato agua", true);
+  expect(signed.splice(2)).toEqual(["hola elefante", "agua"]);
+
+  // A withdrawn result is not signed.
+  const two = ["perro", "gato"].map((transcript) => Object.assign([{ transcript }], { isFinal: false }));
+  session.onresult({ resultIndex: 0, results: two });
+  hear("perro azul");
+  await Bun.sleep(30);
+  expect(signed.splice(2)).toEqual(["perro azul"]);
+
   // Still unsettled when dictation stops.
   hear("agua");
   stop();

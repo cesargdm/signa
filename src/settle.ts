@@ -1,4 +1,35 @@
-const key = (word = "") => word.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const key = (word: string) => word.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+/** Edit distance from `from` to every prefix of `to`. */
+function distances(from: string, to: string) {
+  let row = Array.from({ length: to.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= from.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= to.length; j++) {
+      next[j] = Math.min(next[j - 1]! + 1, row[j]! + 1, row[j - 1]! + (from[i - 1] === to[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row;
+}
+
+/**
+ * The words of a transcript that were not already said. The longest-matching opening is taken as the revision
+ * of what was said, compared by letters so that joining or splitting words changes nothing.
+ */
+function unsaid(said: string[], words: string[]) {
+  const old = said.map(key).join("");
+  const distance = distances(old, words.map(key).join(""));
+  let letters = 0;
+  let best = old.length;
+  let from = 0;
+  words.forEach((word, i) => {
+    letters += key(word).length;
+    if (distance[letters]! < best) [best, from] = [distance[letters]!, i + 1];
+  });
+  // ponytail: an opening that differs in over 60% of its letters is a new transcript; compare timestamps if that bites.
+  return best <= old.length * 0.6 ? words.slice(from) : words;
+}
 
 /**
  * Safari holds the final result until dictation stops, so words that stop changing count as said.
@@ -13,14 +44,7 @@ export function settler(phrase: (text: string) => void, quiet = 1200) {
     const words = pending.get(index)?.split(/\s+/).filter(Boolean) ?? [];
     pending.delete(index);
     if (!words.length) return;
-    const before = said.get(index) ?? [];
-    const old = before.map((word) => key(word)).join("");
-    const now = words.map((word) => key(word)).join("");
-    // ponytail: a new transcript that shares words with the old one reads as its revision; compare timestamps if that bites.
-    const revised = now.startsWith(old) || old.startsWith(now) || before.some((word, i) => key(word) === key(words[i]));
-    // Measured in letters, so a revision that joins or splits words does not swallow the next one.
-    let at = 0;
-    const fresh = revised ? words.filter((word) => (at += key(word).length) - key(word).length / 2 > old.length) : words;
+    const fresh = unsaid(said.get(index) ?? [], words);
     if (!fresh.length) return;
     said.set(index, words);
     phrase(fresh.join(" "));
@@ -42,6 +66,10 @@ export function settler(phrase: (text: string) => void, quiet = 1200) {
       }
       clearTimeout(timer);
       timer = setTimeout(flush, quiet);
+    },
+    /** Forgets results the recognizer has withdrawn. */
+    keep(length: number) {
+      for (const map of [pending, said]) for (const index of [...map.keys()]) if (index >= length) map.delete(index);
     },
     /** Signs what is still waiting and forgets the session. */
     end() {

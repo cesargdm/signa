@@ -127,6 +127,7 @@ export function listen(
     written = true;
     clearTimeout(deaf);
     if (!wanted) return;
+    words.keep(results.length);
     for (let i = resultIndex; i < results.length; i++) {
       const text = results[i]![0]!.transcript.trim();
       on.log?.(`${results[i]!.isFinal ? "final" : "interim"} ${i} ${text}`);
