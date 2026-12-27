@@ -1,7 +1,7 @@
 import { Euler, MathUtils, Quaternion, Vector3 } from "three";
-import type { HandState, SignerState } from "../core/timeline";
-import type { Skeleton } from "../core/rig";
-import type { FingerName, JointName, Keyframe } from "../core/types";
+import type { HandState, SignerState } from "./timeline";
+import type { Skeleton } from "./rig";
+import type { FingerName, JointName } from "./types";
 
 type XYZ = [number, number, number];
 type Digit = "thumb" | FingerName;
@@ -105,7 +105,7 @@ function fitContacts(joints: Skeleton) {
 }
 
 // Fit keyframes before interpolation so passing through a similar pose never snaps a finger.
-export function fitPose(state: SignerState, frame: Keyframe): SignerState {
+export function fitPose(state: SignerState, touch?: JointName, otherTouch?: JointName): SignerState {
   function fit(hand: HandState, touch?: JointName) {
     const joints = fitContacts(hand.joints);
     if (joints === hand.joints) return hand;
@@ -116,7 +116,7 @@ export function fitPose(state: SignerState, frame: Keyframe): SignerState {
     }
     return { ...hand, position, joints };
   }
-  return { ...state, hand: fit(state.hand, frame.at?.touch), other: fit(state.other, frame.other?.at?.touch) };
+  return { ...state, hand: fit(state.hand, touch), other: fit(state.other, otherTouch) };
 }
 
 // Reconstruct phalanges from the blended rotations. Interpolating their endpoints
