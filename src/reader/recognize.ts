@@ -3,6 +3,8 @@ import poses from "./poses.json";
 
 type Point = { x: number; y: number; z: number };
 
+const depthWeight = 0.35;
+
 function describe(points: Point[], left: boolean) {
   const wrist = points[0]!;
   const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -20,7 +22,7 @@ function describe(points: Point[], left: boolean) {
     vector.push(
       (end.x - wrist.x) * (left ? -1 : 1),
       end.y - wrist.y,
-      (end.z - wrist.z) * 0.35,
+      (end.z - wrist.z) * depthWeight,
       distance(end, base),
       distance(end, points[5]!),
       distance(end, points[17]!),
@@ -31,23 +33,55 @@ function describe(points: Point[], left: boolean) {
   return vector.map(value => Math.round(100 * value / scale));
 }
 
+// Only the first three entries per fingertip rotate. All other features are distances.
+function tilt(input: number[], axis: 0 | 1, radians: number) {
+  const tilted = input.slice();
+  const c = Math.cos(radians), s = Math.sin(radians);
+  for (let i = 0; i < 35; i += 7) {
+    const position = input[i + axis]!;
+    const depth = input[i + 2]! / depthWeight;
+    tilted[i + axis] = position * c - depth * s;
+    tilted[i + 2] = (depth * c + position * s) * depthWeight;
+  }
+  return tilted;
+}
+
+// Bounded least-squares alignment. Penalize rotation so orientation still separates K/P and G/Q.
+function alignedError(input: number[], model: number[]) {
+  let dot = 6500;
+  let cross = 0;
+  let sum = 0;
+  for (let i = 0; i < 35; i += 7) {
+    dot += input[i]! * model[i]! + input[i + 1]! * model[i + 1]!;
+    cross += input[i]! * model[i + 1]! - input[i + 1]! * model[i]!;
+  }
+  for (let i = 0; i < input.length; i++) sum += (input[i]! - model[i]!) ** 2;
+  const roll = Math.min(0.48, Math.atan2(Math.abs(cross), dot));
+  return sum + 2 * (dot * (1 - Math.cos(roll)) - Math.abs(cross) * Math.sin(roll));
+}
+
 export function recognize(points: Point[], left: boolean, language: LanguageId) {
   if (points.length !== 21) return "";
   const input = describe(points, left);
+  if (!input.every(Number.isFinite)) return "";
+  const views = [tilt(input, 0, -0.22), tilt(input, 0, 0.22), tilt(input, 1, -0.22), tilt(input, 1, 0.22)];
   let best = Infinity;
   let next = Infinity;
   let letter = "";
   for (const [name, models] of Object.entries(poses[language])) {
-    const distance = Math.min(...models.map(model =>
-      Math.sqrt(model.reduce((sum, v, i) => sum + (v - input[i]!) ** 2, 0) / input.length),
-    ));
+    let error = Infinity;
+    for (const model of models) {
+      error = Math.min(error, alignedError(input, model));
+      for (const view of views) error = Math.min(error, alignedError(view, model) + 360);
+    }
+    const distance = Math.sqrt(error / input.length);
     if (distance < best) {
       next = best;
       best = distance;
       letter = name;
     } else next = Math.min(next, distance);
   }
-  return best < 25 && best < next * 0.91 ? letter : "";
+  return best < 23 && best < next * 0.88 ? letter : "";
 }
 
 export function spelling() {
