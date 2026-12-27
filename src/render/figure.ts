@@ -111,9 +111,9 @@ function clearance(x: number, y: number, z: number, radius: number) {
   // The nose extends furthest forward.
   if (z >= 0.125 + radius) return 0;
   let m = 0;
-  let v = surface(x, y, z, radius, 0.089, 0.374, 0.054, 0.116, 0.101);
+  let v = surface(x, y, z, radius, 0.082, 0.36, 0.046, 0.112, 0.097);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.073, 0.34, 0.098, 0.112, 0.086);
+  v = surface(x, y, z, radius, 0.073, 0.34, 0.095, 0.112, 0.086);
   if (v > m) m = v;
   v = surface(x, y, z, radius, 0.066, 0.275, 0.062, 0.107, 0.06);
   if (v > m) m = v;
@@ -127,7 +127,7 @@ function clearance(x: number, y: number, z: number, radius: number) {
   if (v > m) m = v;
   v = surface(x, y, z, radius, 0.19, -0.015, 0.168, 0.118, 0.086);
   if (v > m) m = v;
-  v = surface(x, y, z, radius, 0.173, -0.17, 0.22, 0.12, 0.086);
+  v = surface(x, y, z, radius, 0.169, -0.147, 0.21, 0.116, 0.09);
   if (v > m) m = v;
   return m;
 }
