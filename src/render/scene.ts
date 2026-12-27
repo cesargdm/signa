@@ -136,6 +136,21 @@ export async function createSignerScene(
   return {
     bind,
     setFace: figure.setFace,
+    /** Swaps in finer meshes, keeping the live bones, materials, visibility and camera. */
+    async refine(finer: { hand: ArrayBuffer; figure: ArrayBuffer }) {
+      const [a, b] = await Promise.all([loader.parseAsync(finer.hand, ""), loader.parseAsync(finer.figure, "")]);
+      // Clones share geometry.
+      const retired = new Set<Mesh["geometry"]>();
+      signer.traverse((node) => {
+        if (!(node instanceof Mesh) || !node.name) return;
+        const replacement = a.scene.getObjectByName(node.name) ?? b.scene.getObjectByName(node.name);
+        if (replacement instanceof Mesh) {
+          retired.add(node.geometry);
+          node.geometry = replacement.geometry;
+        }
+      });
+      retired.forEach((geometry) => geometry.dispose());
+    },
     /** Frames the signer in what the controls floating over the canvas leave free. */
     cover(top: number, bottom: number) {
       covered = { top, bottom };

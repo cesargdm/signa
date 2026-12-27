@@ -15,8 +15,9 @@ const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js"
 const hasher = new Bun.CryptoHasher("sha1");
 for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuffer());
 // The camera reader is large and fetches its model online anyway, so it isn't kept for offline use.
+// Full-detail models are kept once a page has asked for them, so a slow link only installs the light ones.
 // The server redirects /index.html to /, and a cached redirect cannot answer a navigation.
-const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/")).map((f) => `/${f}`);
+const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/") && (!f.endsWith(".glb") || f.includes("-lite."))).map((f) => `/${f}`);
 
 await Bun.write(
   "dist/sw.js",
@@ -32,7 +33,15 @@ addEventListener("fetch", (e) => {
   if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
   // Any address of the page opens the app; a file asked for by name is that file.
   const key = request.mode === "navigate" && !FILES.includes(new URL(request.url).pathname) ? "/" : request;
-  e.respondWith(caches.match(key, { ignoreVary: true }).then((hit) => hit ?? fetch(request)));
+  const get = () =>
+    fetch(request).then((response) => {
+      if (response.ok && request.url.includes(".glb")) {
+        const copy = response.clone();
+        e.waitUntil(caches.open(CACHE).then((c) => c.put(request, copy)));
+      }
+      return response;
+    });
+  e.respondWith(caches.match(key, { ignoreVary: true }).then((hit) => hit ?? get()));
 });
 `,
 );

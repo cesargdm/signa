@@ -175,9 +175,12 @@ export function App() {
   }, [scene]);
 
   const onSurface = (surface: Surface) => {
-    loadModels()
-      .then((models) => createSignerScene(surface, models))
-      .then(setScene)
+    loadModels(web && params.has("sheet"))
+      .then(async ({ models, upgrade }) => {
+        const scene = await createSignerScene(surface, models);
+        setScene(scene);
+        upgrade?.(scene.refine);
+      })
       .catch((error) => {
         console.error(error);
         setFailed("No se pudo mostrar la persona 3D en este dispositivo.");
