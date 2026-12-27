@@ -61,7 +61,7 @@ export function sampleFigure(steps: Step[], time: number) {
           cleared = clearBody(ref.state);
           clearCache.set(ref.state, cleared);
         }
-        return { state: cleared, label: step.label, word: step.word };
+        return { state: cleared, label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word };
       }
       const frac = rem / step.travel;
       const blended = blend(previous.state, step.state, ease(frac));
@@ -85,7 +85,7 @@ export function sampleFigure(steps: Step[], time: number) {
               );
         blended[side].position.z += Math.max(arc, Math.min(0.045, curl * 0.6)) * lift;
       }
-      return { state: clearBody(blended), label: step.label, word: step.word };
+      return { state: clearBody(blended), label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word };
     }
     rem -= step.travel + step.hold;
     previous = step;
@@ -96,7 +96,7 @@ export function sampleFigure(steps: Step[], time: number) {
     cleared = clearBody(last.state);
     clearCache.set(last.state, cleared);
   }
-  return { state: cleared, label: last.label, word: last.word };
+  return { state: cleared, label: last.label, word: last.word, wordEnd: last.wordEnd ?? last.word };
 }
 
 // Ellipsoids in signer space shared by both faces. Expand each by the joint radius.

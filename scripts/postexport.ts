@@ -9,14 +9,22 @@ const notices = await Promise.all(
     return texts.length ? `==> ${name} <==\n${texts.join("\n")}` : "";
   }),
 );
-const aslLexNotice = `==> ASL-LEX 2.0 (CC BY 4.0) <==
+const lexiconNotices = `==> ASL-LEX 2.0 (CC BY 4.0) <==
 ASL phonological word data adapted from ASL-LEX 2.0:
 Sehyr, Z. S., Caselli, N., Cohen-Goldberg, A. M., & Emmorey, K. (2021).
 The ASL-LEX 2.0 Project: A Database of Lexical and Phonological Properties for 2,723 Signs in American Sign Language.
 Behavior Research Methods. https://osf.io/zpha4/
-Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/`;
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
 
-await Bun.write("dist/third-party-licenses.txt", [...notices.filter(Boolean), aslLexNotice].join("\n\n"));
+==> Multilingual Central Repository (MCR 3.0, CC BY 3.0) <==
+Spanish synonym links derived from MCR 3.0: http://adimen.si.ehu.es/web/MCR/
+Licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0): https://creativecommons.org/licenses/by/3.0/
+
+==> Princeton WordNet 3.0 (WordNet License) <==
+English synonym links derived from Princeton WordNet 3.0: https://wordnet.princeton.edu/
+WordNet Release 3.0 Copyright 2006 by Princeton University. All rights reserved.`;
+
+await Bun.write("dist/third-party-licenses.txt", [...notices.filter(Boolean), lexiconNotices].join("\n\n"));
 
 const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js" && f !== "_headers").sort();
 const hasher = new Bun.CryptoHasher("sha1");

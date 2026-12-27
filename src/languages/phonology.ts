@@ -476,14 +476,78 @@ export function decodeSign(spec: SignSpec): Sign {
   };
 }
 
-const ASCII_UPPER = /^[A-Z0-9]+$/;
+const ASCII_UPPER = /^[A-Z0-9 ]+$/;
 const fastNorm = (text: string) => (ASCII_UPPER.test(text) ? text.toLowerCase() : normalize(text));
 
-/** Lazily indexes and decodes SignSpecs on first word lookup while remaining transparent to Object.keys/values/entries. */
+const unpackAim = (s: string): Aim => (s.includes("+") ? (s.split("+") as Direction[]) : (s as Direction));
+
+/** Unpacks a newline-delimited pipe-separated SignSpec table into SignSpec objects. */
+export function unpackSpecs(table: string): SignSpec[] {
+  if (!table) return [];
+  const lines = table.split("\n");
+  const out: SignSpec[] = new Array(lines.length);
+  for (let i = 0; i < lines.length; i++) {
+    const p = lines[i]!.split("|");
+    const spec: SignSpec = {
+      g: p[0]!,
+      c: p[1]!,
+      s: p[2] as ShapeId,
+      l: p[3] as LocId,
+      p: unpackAim(p[4]!),
+      f: unpackAim(p[5]!),
+      y: p[6] as SymId,
+      m: p[7] as MovId,
+    };
+    if (p[8] === "1") spec.r = true;
+    if (p[9]) spec.es = p[9] as ShapeId;
+    if (p[10]) spec.el = p[10] as LocId;
+    if (p[11]) spec.ep = unpackAim(p[11]);
+    if (p[12]) spec.ef = unpackAim(p[12]);
+    if (p[13]) spec.os = p[13] as ShapeId;
+    if (p[14]) {
+      const m2: MorphemeSpec = {
+        s: p[14] as ShapeId,
+        l: p[15] as LocId,
+        p: unpackAim(p[16]!),
+        f: unpackAim(p[17]!),
+        y: p[18] as SymId,
+        m: p[19] as MovId,
+      };
+      if (p[20] === "1") m2.r = true;
+      if (p[21]) m2.es = p[21] as ShapeId;
+      if (p[22]) m2.el = p[22] as LocId;
+      if (p[23]) m2.os = p[23] as ShapeId;
+      spec.m2 = m2;
+    }
+    out[i] = spec;
+  }
+  return out;
+}
+
+/** Unpacks an inverted `target:alias1,alias2` table into an alias->target record. */
+export function unpackAliases(table: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!table) return out;
+  const lines = table.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const sep = line.indexOf(":");
+    if (sep <= 0) continue;
+    const target = line.slice(0, sep);
+    const aliases = line.slice(sep + 1).split(",");
+    for (let j = 0; j < aliases.length; j++) {
+      const alias = aliases[j];
+      if (alias) out[alias] = target;
+    }
+  }
+  return out;
+}
+
+/** Lazily indexes and decodes SignSpecs and packed alias tables on first lookup while staying transparent to Object.keys/values/entries. */
 export function lazyWords(
   eager: Record<string, Sign>,
-  specLists: readonly (readonly SignSpec[])[],
-  aliases: Record<string, string> = {},
+  specSources: readonly (readonly SignSpec[] | string)[],
+  aliasSources: readonly (Record<string, string> | string)[] = [],
   overrides: Record<string, Sign> = {},
 ): Record<string, Sign> {
   const cache: Record<string, Sign> = { ...eager, ...overrides };
@@ -495,7 +559,8 @@ export function lazyWords(
   const ensureIndex = () => {
     if (specs) return;
     specs = new Map();
-    for (const list of specLists) {
+    for (const src of specSources) {
+      const list = typeof src === "string" ? unpackSpecs(src) : src;
       for (let i = 0; i < list.length; i++) {
         const sp = list[i]!;
         const key = fastNorm(sp.g);
@@ -503,9 +568,25 @@ export function lazyWords(
       }
     }
     activeAliases = new Map();
-    for (const [alias, target] of Object.entries(aliases)) {
-      if (Object.hasOwn(cache, alias) || specs.has(alias)) continue;
-      if (Object.hasOwn(eager, target) || specs.has(target)) activeAliases.set(alias, target);
+    const addAlias = (alias: string, target: string) => {
+      if (!alias || Object.hasOwn(cache, alias) || specs!.has(alias) || activeAliases!.has(alias)) return;
+      if (Object.hasOwn(eager, target) || specs!.has(target)) activeAliases!.set(alias, target);
+    };
+    for (const src of aliasSources) {
+      if (typeof src === "string") {
+        if (!src) continue;
+        const lines = src.split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i]!;
+          const sep = line.indexOf(":");
+          if (sep <= 0) continue;
+          const target = line.slice(0, sep);
+          const aliases = line.slice(sep + 1).split(",");
+          for (let j = 0; j < aliases.length; j++) addAlias(aliases[j]!, target);
+        }
+      } else {
+        for (const [alias, target] of Object.entries(src)) addAlias(alias, target);
+      }
     }
   };
 
