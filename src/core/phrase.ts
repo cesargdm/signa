@@ -38,11 +38,17 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
   const boundary = asl
     ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu
     : /([.!?¿¡;:\n]+|\b(?:y|pero|luego)\b)/iu;
-  /** The clause as one reading, when it holds a multi-word sign and nothing has to be fingerspelled. */
+  /**
+   * The clause as one reading, when it holds a multi-word sign. Names may be fingerspelled inside it;
+   * grammar words may not, since the gloss rules deal with those.
+   */
   const lexicalized = (clause: string) => {
     const signs = translate(clause, language);
-    const spelled = signs.some((t) => t.kind === "unknown" || (t.kind === "sign" && t.text.length === 1 && !/\d/.test(t.text)));
-    return !spelled && signs.some((t) => t.kind === "sign" && t.wordEnd !== t.word) ? signs : undefined;
+    const source = splitWords(clause, language.id);
+    const grammar = signs.some(
+      (t) => t.kind === "sign" && t.text.length === 1 && /^(i|i['’]\w+|an?|the|of|would|every(one|body))$/i.test(source[t.word ?? 0] ?? ""),
+    );
+    return !grammar && signs.some((t) => t.kind === "sign" && t.wordEnd !== t.word) ? signs : undefined;
   };
   const context = wordsIn(previous.normalize("NFC").split(boundary).at(-1) ?? "");
   for (const [i, part] of text.normalize("NFC").split(boundary).entries()) {
