@@ -21,6 +21,7 @@ const view = $<HTMLSelectElement>("#view");
 const mic = $<HTMLButtonElement>("#mic");
 const heard = $<HTMLElement>("#heard");
 const debug = $<HTMLElement>("#debug");
+const listening = $<HTMLElement>("#listening");
 
 const params = new URLSearchParams(location.search);
 const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="language"]')];
@@ -93,9 +94,9 @@ mic.onclick = () => {
         if (final) queue(text);
       },
       status(status) {
-        heard.textContent = {
+        listening.textContent = {
           connecting: "Conectando…",
-          ready: "Habla ahora",
+          ready: "Escuchando",
           speech: "Oigo tu voz…",
           downloading: "Descargando el dictado…",
         }[status];

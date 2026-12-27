@@ -8,6 +8,7 @@ type Recognition = {
   onend: () => void;
   onaudiostart: () => void;
   onspeechstart: () => void;
+  onspeechend: () => void;
   start(): void;
   abort(): void;
   processLocally?: boolean;
@@ -26,13 +27,14 @@ const recognition = () => {
 
 export const canListen = () => Boolean(recognition());
 
-// A language pack can only be downloaded right after a tap, which a slow "network" failure outlives.
-let needsTap = false;
+// A language pack can only be downloaded right after a tap, which a slow failure outlives. Holds that failure.
+let needsTap: string | undefined;
 
 export type Status = "connecting" | "ready" | "speech" | "downloading";
 
 /** How long a working recognizer may hear speech without writing any of it. */
 const DEAF_MS = 8000;
+const NOISE_MS = 2000;
 
 /** Listens until stopped. Returns how to stop. */
 export function listen(
@@ -55,6 +57,7 @@ export function listen(
   let switching = false;
   let deaf: ReturnType<typeof setTimeout> | undefined;
   let written = false;
+  let spoke = 0;
   let began = 0;
   let quickEnds = 0;
 
@@ -83,11 +86,12 @@ export function listen(
       )
       .then((error) => {
         switching = false;
-        needsTap = error === "tap";
+        needsTap = error === "tap" ? reason : undefined;
         if (!wanted) return;
         if (error) return on.stopped(error);
         failed = undefined;
         session.processLocally = true;
+        quickEnds = 0;
         start();
       });
   };
@@ -100,12 +104,19 @@ export function listen(
   session.onspeechstart = () => {
     on.log?.("speech");
     on.status?.("speech");
+    spoke = Date.now();
     if (written || deaf) return;
     deaf = setTimeout(() => {
       failed = "deaf";
       on.log?.("no text");
       session.abort();
     }, deafMs);
+  };
+  // A cough or a door is over quickly, and says nothing about the recognizer.
+  session.onspeechend = () => {
+    if (Date.now() - spoke >= NOISE_MS) return;
+    clearTimeout(deaf);
+    deaf = undefined;
   };
   session.onresult = ({ resultIndex, results }) => {
     written = true;
@@ -128,7 +139,7 @@ export function listen(
     else if (wanted && (failed === "network" || failed === "deaf") && !session.processLocally) switchToDevice(failed);
     else on.stopped(failed);
   };
-  if (needsTap) switchToDevice();
+  if (needsTap) switchToDevice(needsTap);
   else start();
 
   return () => {
