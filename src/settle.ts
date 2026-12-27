@@ -1,4 +1,4 @@
-const key = (word: string) => word.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+export const searchKey = (word: string) => word.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 
 /** Edit distance from `from` to every prefix of `to`. */
 function distances(from: string, to: string) {
@@ -18,13 +18,13 @@ function distances(from: string, to: string) {
  * of what was said, compared by letters so that joining or splitting words changes nothing.
  */
 function unsaid(said: string[], words: string[]) {
-  const old = said.map(key).join("");
-  const distance = distances(old, words.map(key).join(""));
+  const old = said.map(searchKey).join("");
+  const distance = distances(old, words.map(searchKey).join(""));
   let letters = 0;
   let best = old.length;
   let from = 0;
   words.forEach((word, i) => {
-    letters += key(word).length;
+    letters += searchKey(word).length;
     if (distance[letters]! < best) [best, from] = [distance[letters]!, i + 1];
   });
   // ponytail: an opening that differs in over 60% of its letters is a new transcript; compare timestamps if that bites.
