@@ -1,6 +1,7 @@
 import { localize, translator } from "../i18n";
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
-import type { LanguageId } from "../languages";
+import * as Voice from "expo-speech";
+import { languages, type LanguageId } from "../languages";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
 import { analyzeHand, type Point3 } from "./features";
 import type { Skeleton } from "../core/rig";
@@ -28,6 +29,9 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
   const status = dialog.querySelector("output")!;
   const progressBar = dialog.querySelector<HTMLElement>("#hold-progress")!;
   const text = dialog.querySelector("textarea")!;
+  const speak = dialog.querySelector<HTMLButtonElement>("#reader-speak")!;
+  const auto = dialog.querySelector<HTMLInputElement>("#reader-auto")!;
+  const voiceError = dialog.querySelector<HTMLElement>("#voice-error")!;
   const modeLetters = dialog.querySelector<HTMLButtonElement>("#mode-letters")!;
   const modeNumbers = dialog.querySelector<HTMLButtonElement>("#mode-numbers")!;
   const modeWords = dialog.querySelector<HTMLButtonElement>("#mode-words")!;
@@ -107,10 +111,69 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
 
   const t = (es: string) => translator(language())(es);
 
+  let pending = "";
+  let speaking = 0;
+  let voiceSession = 0;
+
+  function syncVoice() {
+    speak.textContent = t(speaking ? "Detener voz" : "Leer en voz alta");
+    speak.disabled = !text.value.trim() || auto.disabled;
+  }
+
+  function cancelVoice() {
+    pending = "";
+    voiceSession++;
+    if (speaking) void Voice.stop();
+    speaking = 0;
+    voiceError.hidden = true;
+    syncVoice();
+  }
+
+  function readAloud(phrase: string) {
+    pending = "";
+    const value = phrase.trim();
+    if (!value) return;
+    if (value.length > Voice.maxSpeechInputLength) {
+      voiceError.hidden = false;
+      return;
+    }
+    const id = voiceSession;
+    const done = () => {
+      if (id !== voiceSession) return;
+      speaking--;
+      syncVoice();
+    };
+    speaking++;
+    syncVoice();
+    voiceError.hidden = true;
+    Voice.speak(value, {
+      language: languages[language()].locale,
+      onDone: done,
+      onStopped: done,
+      onError: () => {
+        if (id !== voiceSession) return;
+        done();
+        voiceError.hidden = false;
+      },
+    });
+  }
+
+  function append(value: string) {
+    text.value += value;
+    syncVoice();
+    if (!auto.checked) return;
+    pending += value;
+    if (mode === "words" || value === " ") readAloud(pending.toLowerCase());
+  }
+
+  auto.onchange = text.oninput = cancelVoice;
+  speak.onclick = () => speaking ? cancelVoice() : readAloud(text.value);
+
   function refreshHeaderAndSupport() {
     const lang = language();
-    dialog.querySelector("h2")!.textContent = `${translator(lang)("Señas a texto")} · ${lang.toUpperCase()}`;
+    dialog.querySelector("h2")!.textContent = `${translator(lang)("Señas a texto y voz")} · ${lang.toUpperCase()}`;
     localize(dialog, lang);
+    syncVoice();
     const syms = mode === "words" ? wordSigns(lang).map(sign => sign.gloss) : supportedSymbols(lang, mode);
     dialog.querySelector("#supported")!.textContent = syms.join(mode === "words" ? " · " : " ");
     modeWords.setAttribute("aria-pressed", String(mode === "words"));
@@ -150,7 +213,9 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     }
   }
 
-  function finish(message = "") {
+  function finish(message = "", flush = false) {
+    if (flush) readAloud(pending.toLowerCase());
+    else cancelVoice();
     session++;
     running = false;
     resetLiveTracking = undefined;
@@ -176,6 +241,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
   }
 
   async function start(clip?: File) {
+    cancelVoice();
     const id = ++session;
     running = true;
     activeSample = "";
@@ -223,7 +289,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
       }
       video.hidden = false;
       video.onended = () => {
-        if (id === session) finish("Video terminado");
+        if (id === session) finish("Video terminado", true);
       };
       await video.play();
       if (id !== session) return;
@@ -258,7 +324,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
             const aspect = video.videoHeight / video.videoWidth;
             const reportedLeft = result.handedness[0]?.[0]?.categoryName === "Left";
             const pts: Point3[] | undefined = hand?.map((p) => ({ x: p.x, y: p.y * aspect, z: p.z }));
-            const word = words?.(pts ?? [], reportedLeft, time);
+            const word = words?.(pts ?? [], time);
             const rec = pts && mode !== "words"
               ? analyzeAndRecognize(pts, reportedLeft, selected, mode)
               : { label: word ?? "", confidence: 0, candidates: [], analysis: pts && analyzeHand(pts), usedLeft: reportedLeft };
@@ -289,7 +355,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
 
             if (mode === "words") {
               if (word) {
-                text.value += (text.value && !/\s$/.test(text.value) ? " " : "") + word;
+                append((text.value && !/\s$/.test(text.value) ? " " : "") + word);
                 detected = word + " · " + t("Baja la mano");
               }
               if (!hand) detected = "";
@@ -307,7 +373,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
             } else {
               status.textContent = t("Muestra una mano");
             }
-            if (step.commit) text.value += step.commit;
+            if (step.commit) append(step.commit);
           } catch {
             return finish("No se pudo leer el video.");
           }
@@ -329,6 +395,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
   }
 
   function selectMode(next: typeof mode) {
+    cancelVoice();
     mode = next;
     activeSample = "";
     resetLiveTracking?.();
@@ -354,28 +421,34 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     if (clip) void start(clip);
   };
   camera.onclick = () => start();
-  stop.onclick = () => finish();
+  stop.onclick = () => finish("", Boolean(video.srcObject));
   video.onerror = () => {
     if (video.hasAttribute("src")) finish("No se pudo abrir el video.");
   };
   dialog.onclose = () => finish();
   window.addEventListener("pagehide", () => finish());
   dialog.querySelector<HTMLButtonElement>("#reader-space")!.onclick = () => {
-    text.value += " ";
+    append(" ");
   };
   dialog.querySelector<HTMLButtonElement>("#reader-back")!.onclick = () => {
     text.value = text.value.slice(0, -1);
+    cancelVoice();
   };
   dialog.querySelector<HTMLButtonElement>("#reader-clear")!.onclick = () => {
     text.value = "";
+    cancelVoice();
   };
   dialog.querySelector<HTMLButtonElement>("#use-text")!.onclick = () => {
+    cancelVoice();
     if (text.value.trim()) use(text.value.trim());
     dialog.close();
   };
 
   return () => {
+    auto.checked = false;
+    auto.disabled = !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined";
     refreshHeaderAndSupport();
+    voiceError.hidden = !auto.disabled;
     camera.hidden = !navigator.mediaDevices?.getUserMedia;
     syncDebugger();
     dialog.showModal();

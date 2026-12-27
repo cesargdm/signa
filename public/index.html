@@ -99,7 +99,7 @@
     <div id="root"></div>
           <dialog id="reader" aria-labelledby="reader-title">
           <div class="bar">
-            <h2 id="reader-title">Señas a texto</h2>
+            <h2 id="reader-title">Señas a texto y voz</h2>
             <div class="bar-actions">
               <button type="button" id="mode-letters" aria-pressed="true">Letras</button>
               <button type="button" id="mode-numbers" aria-pressed="false">Números</button>
@@ -140,6 +140,11 @@
             <button type="button" id="reader-clear">Limpiar</button>
             <button type="button" class="primary" id="use-text">Usar texto</button>
           </div>
+          <div class="bar">
+            <label><input type="checkbox" id="reader-auto" /> Voz automática</label>
+            <button type="button" id="reader-speak" disabled>Leer en voz alta</button>
+          </div>
+          <small id="voice-error" role="alert" hidden>No se pudo reproducir la voz.</small>
           <small>El video se procesa en tu dispositivo. <a href="https://ai.google.dev/edge/mediapipe/solutions/guide#privacy" target="_blank" rel="noopener">MediaPipe</a> envía métricas de uso a Google.</small>
         </dialog>
   <script type="module">window.vision = () => import("/mediapipe/vision_bundle.mjs");</script>
