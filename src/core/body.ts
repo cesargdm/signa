@@ -38,14 +38,19 @@ export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3()):
   const distance = rawLen < MAX_REACH ? rawLen : MAX_REACH;
   if (rawLen > 0) _reach.multiplyScalar(1 / rawLen);
   const near = (ARM_DIFF + distance * distance) / (2 * distance);
-  // A wrist roll should not swing the elbow. Lift it only as the fingers point down.
+  // A wrist roll should not swing the elbow. For downward fingers (M, N, Ñ, Q),
+  // keep the elbow relaxed below the shoulder so the wrist folds naturally instead of lifting the arm.
   const across = wrist.x > SHOULDER.x ? wrist.x - SHOULDER.x : 0;
   const lift = MathUtils.smoothstep(along.y, 0, 0.7);
   const forward = MathUtils.smoothstep(-along.z, 0, 0.7);
-  _pole.set(-0.27 + 0.18 * along.x * (1 - lift), -0.65 + lift, 0.08 + 0.2 * along.z);
+  _pole.set(
+    -0.27 + 0.18 * along.x * (1 - lift) - 0.1 * lift,
+    -0.65 + 0.5 * lift,
+    0.04 + 0.12 * along.z - 0.08 * lift,
+  );
   _pole.lerp(FORWARD_POLE, forward);
-  _pole.x -= across;
-  _pole.z += 0.23 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
+  _pole.x -= across * 0.75;
+  _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   _pole.addScaledVector(_reach, -_pole.dot(_reach)).normalize();
   const perp = Math.sqrt(Math.max(0, UPPER_ARM_SQ - near * near));
   return out

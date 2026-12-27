@@ -121,6 +121,7 @@ export async function createSignerScene(
     const wristOffset = new Vector3();
     const along = new Vector3();
     const elbow = new Vector3();
+    const sleeveDir = new Vector3();
 
     return {
       hand,
@@ -139,9 +140,12 @@ export async function createSignerScene(
         solveElbow(state.position, along, elbow);
         const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
         wrist.quaternion.premultiply(tilt);
-        elbow.sub(SHOULDER).normalize();
-        if (mirrored) elbow.x *= -1;
-        sleeve.quaternion.setFromUnitVectors(rest, elbow);
+        // Follow the upper arm closely while softening inward armpit collapse and extreme shoulder twist.
+        sleeveDir.subVectors(elbow, SHOULDER).normalize();
+        if (sleeveDir.x > -0.22) sleeveDir.x = -0.22 + (sleeveDir.x + 0.22) * 0.5;
+        if (mirrored) sleeveDir.x *= -1;
+        sleeveDir.lerp(rest, 0.08).normalize();
+        sleeve.quaternion.setFromUnitVectors(rest, sleeveDir);
       },
     };
   }
