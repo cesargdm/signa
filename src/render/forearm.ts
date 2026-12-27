@@ -32,12 +32,12 @@ const SHAFT_BLEND = new Float32Array(FOREARM_RINGS);
 const RIM_WEIGHT = new Float32Array(5);
 for (let r = 0; r < FOREARM_RINGS; r++) {
   const t = r / FOREARM_RINGS;
-  const dt = (t - 0.8) / 0.23;
+  const dt = (t - 0.75) / 0.245;
   const bulge = Math.exp(-(dt * dt));
   const u = r < WRIST_RINGS ? r / WRIST_RINGS : 1;
   SHAFT_T[r] = t;
-  SHAFT_A[r] = 0.028 + 0.004 * t + 0.007 * bulge;
-  SHAFT_B[r] = 0.0197 + 0.012 * t + 0.006 * bulge;
+  SHAFT_A[r] = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * Math.sin(Math.PI * t);
+  SHAFT_B[r] = 0.0197 + 0.013 * t + 0.007 * bulge;
   SHAFT_FLEX[r] = t * (1 - u) * (1 - u) * 0.78;
   SHAFT_BLEND[r] = u * (2 - u);
   if (r < 5) RIM_WEIGHT[r] = (1 - r / 5) * (1 - r / 5);
@@ -51,7 +51,21 @@ for (let s = 0; s < CAP_SIN.length; s++) {
   CAP_SIN[s] = Math.sin(angle);
   CAP_RAD[s] = 0.036 * Math.cos(angle);
 }
-for (let k = 1; k <= 7; k++) UPPER_RAD[k - 1] = 0.036 + 0.008 * Math.sin((k / 7) * Math.PI * 0.65);
+for (let k = 1; k <= 7; k++) UPPER_RAD[k - 1] = 0.036 + 0.009 * Math.sin((k / 7) * Math.PI * 0.59);
+
+const skinTones = new Uint8Array(RINGS * SIDES * 3);
+for (let r = 0; r < RINGS; r++) {
+  const sleeve = Math.max(0, (r - RINGS + 6) / 5);
+  const elbow = Math.exp(-(((r - FOREARM_RINGS - 4) / 4) ** 2));
+  const wrist = Math.sin(Math.min(1, r / WRIST_RINGS) * Math.PI);
+  for (let s = 0; s < SIDES; s++) {
+    const i = (r * SIDES + s) * 3;
+    const shade = 1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2;
+    skinTones[i] = 255 * shade;
+    skinTones[i + 1] = 255 * shade * (1 - 0.16 * elbow);
+    skinTones[i + 2] = 255 * shade * (1 - 0.08 * elbow);
+  }
+}
 
 const IDENTITY = new Quaternion();
 const NEG_Z = new Vector3(0, 0, -1);
@@ -65,6 +79,7 @@ export function createForearm(material: Material) {
   const normals = new BufferAttribute(normArr, 3);
   geometry.setAttribute("position", positions);
   geometry.setAttribute("normal", normals);
+  geometry.setAttribute("color", new BufferAttribute(skinTones, 3, true));
   const index = new Uint16Array((RINGS - 1) * SIDES * 6);
   let ptr = 0;
   for (let r = 0; r < RINGS - 1; r++) {
