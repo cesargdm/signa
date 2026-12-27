@@ -19,12 +19,13 @@ import {
 import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { duration, signStates, timeline, type Step } from "./core/timeline";
+import { duration, signStates, type Step } from "./core/timeline";
 import { translate } from "./core/translate";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
-import { clearBody, sampleFigure } from "./render/figure";
+import { fitPose } from "./render/contacts";
+import { clearBody, figureTimeline, sampleFigure } from "./render/figure";
 import { setupReader } from "./reader/dialog";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
@@ -114,7 +115,7 @@ export function App() {
 
   const say = (phrase: string) => {
     if (!scene) return;
-    player.current = { steps: timeline(scene.bind, translate(phrase, languages[live.current.lang])), time: 0 };
+    player.current = { steps: figureTimeline(scene.bind, translate(phrase, languages[live.current.lang])), time: 0 };
     setWord(-1);
     setCaption("");
     show(split(phrase));
@@ -124,7 +125,7 @@ export function App() {
   /** Signing is slower than speech, so new phrases wait their turn. */
   const queue = (phrase: string) => {
     if (!scene) return;
-    const next = timeline(scene.bind, translate(phrase, languages[live.current.lang]));
+    const next = figureTimeline(scene.bind, translate(phrase, languages[live.current.lang]));
     if (!next.length) return;
     const playing = player.current;
     if (playing.time >= duration(playing.steps)) {
@@ -526,7 +527,7 @@ async function renderSheet(scene: Scene, lang: LanguageId) {
     // The renderer poses skinned meshes once per frame.
     await new Promise(requestAnimationFrame);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(clearBody(states[0]!), /^(.|\d+)$/u.test(sign.gloss));
+    scene.render(clearBody(fitPose(states[0]!, sign.frames[0])), /^(.|\d+)$/u.test(sign.gloss));
     const figure = document.createElement("figure");
     figure.style.cssText = "margin:0;position:relative";
     figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${states.length > 1 ? " ↝" : ""}</figcaption>`;

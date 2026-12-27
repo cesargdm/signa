@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Mesh, QuadraticBezierCurve3, Vector3, type Material, type Quaternion } from "three";
+import { BufferAttribute, BufferGeometry, Mesh, QuadraticBezierCurve3, Vector3, type Material, Quaternion } from "three";
 import { SHOULDER } from "../core/body";
 
 const WRIST_RINGS = 12;
@@ -6,10 +6,10 @@ const FOREARM_RINGS = 32;
 const RINGS = FOREARM_RINGS + 16;
 const SIDES = 32;
 
-/** A single skin surface from inside the wrist through the elbow to the sleeve. */
+/** A single skin surface from the hand boundary through the elbow to the sleeve. */
 export function createForearm(material: Material) {
   const geometry = new BufferGeometry();
-  const positions = new BufferAttribute(new Float32Array((RINGS * SIDES + 1) * 3), 3);
+  const positions = new BufferAttribute(new Float32Array(RINGS * SIDES * 3), 3);
   geometry.setAttribute("position", positions);
   const index: number[] = [];
   for (let r = 0; r < RINGS - 1; r++) {
@@ -19,8 +19,6 @@ export function createForearm(material: Material) {
       index.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
     }
   }
-  // Closes the wrist end, inside the hand.
-  for (let s = 0; s < SIDES; s++) index.push(RINGS * SIDES, (s + 1) % SIDES, s);
   geometry.setIndex(index);
 
   const mesh = new Mesh(geometry, material);
@@ -31,37 +29,35 @@ export function createForearm(material: Material) {
     /** `along` continues the hand. */
     update(wrist: Vector3, along: Vector3, elbow: Vector3, orientation: Quaternion, showUpperArm: boolean) {
       const shaft = elbow.clone().sub(wrist).normalize();
-      const start = wrist.clone().addScaledVector(along, -0.004);
-      const wristBend = new QuadraticBezierCurve3(
-        start,
-        wrist.clone().addScaledVector(along, 0.014),
-        wrist.clone().addScaledVector(shaft, 0.04),
-      );
+      // Split the bend between the palm heel and the forearm at their shared rim.
+      const tilt = new Quaternion().setFromUnitVectors(along, shaft).slerp(new Quaternion(), 0.48);
+      const seam = tilt.clone().multiply(orientation);
+      const axisAtWrist = along.clone().applyQuaternion(tilt);
+      const flex = axisAtWrist.clone().sub(shaft);
       const upper = SHOULDER.clone().sub(elbow).normalize();
       const bend = new QuadraticBezierCurve3(
         elbow.clone().addScaledVector(shaft, -0.04),
         elbow,
         elbow.clone().addScaledVector(upper, 0.04),
       );
-      const wide = new Vector3(0, 0, -1).applyQuaternion(orientation);
-      let tangent = along.clone();
+      const wide = new Vector3(0, 0, -1).applyQuaternion(seam);
+      let tangent = axisAtWrist;
       const deep = tangent.clone().cross(wide).normalize();
 
       const p = new Vector3();
       for (let r = 0; r < RINGS; r++) {
         const section = r - FOREARM_RINGS;
-        const t = Math.min(1, (r / FOREARM_RINGS) ** 2);
+        const t = Math.min(1, r / FOREARM_RINGS);
         const bulge = Math.exp(-Math.pow((t - 0.8) / 0.23, 2));
-        let a = 0.0265 + 0.006 * t + 0.007 * bulge;
-        let b = 0.0183 + 0.014 * t + 0.006 * bulge;
+        let a = 0.028 + 0.004 * t + 0.007 * bulge;
+        let b = 0.0197 + 0.012 * t + 0.006 * bulge;
         let centre: Vector3;
         let next: Vector3;
-        if (r < WRIST_RINGS) {
-          centre = wristBend.getPoint(r / WRIST_RINGS);
-          next = wristBend.getTangent(r / WRIST_RINGS);
-        } else if (section < 0) {
-          centre = wristBend.v2.clone().lerp(bend.v0, (r - WRIST_RINGS) / (FOREARM_RINGS - WRIST_RINGS));
-          next = shaft;
+        if (section < 0) {
+          centre = wrist.clone().lerp(bend.v0, t);
+          const u = Math.min(1, r / WRIST_RINGS);
+          centre.addScaledVector(flex, t * wrist.distanceTo(bend.v0) * (1 - u) ** 2 * 0.78);
+          next = axisAtWrist.clone().lerp(shaft, u * (2 - u)).normalize();
         } else if (!showUpperArm) {
           // The signer’s view hides the sleeves, so round off the exposed elbows.
           const angle = (section / (RINGS - FOREARM_RINGS - 1)) * Math.PI / 2;
@@ -87,20 +83,27 @@ export function createForearm(material: Material) {
           deep.applyAxisAngle(axis, angle);
         }
         tangent = next;
-        if (r === 0) {
-          // Bury the end cap inside the hand, even at a sharp wrist angle.
-          a *= 0.85;
-          b *= 0.85;
-        }
         for (let s = 0; s < SIDES; s++) {
           const phi = (s / SIDES) * Math.PI * 2;
           p.copy(centre).addScaledVector(wide, Math.cos(phi) * a).addScaledVector(deep, Math.sin(phi) * b);
           positions.setXYZ(r * SIDES + s, p.x, p.y, p.z);
         }
       }
-      positions.setXYZ(RINGS * SIDES, start.x, start.y, start.z);
       positions.needsUpdate = true;
       geometry.computeVertexNormals();
+      // Match the elliptical hand rim's normals, then blend back to the shaft.
+      const normals = geometry.getAttribute("normal");
+      const rim = new Vector3();
+      for (let s = 0; s < SIDES; s++) {
+        const phi = (s / SIDES) * Math.PI * 2;
+        rim.set(-Math.sin(phi) / 0.0197, 0, -Math.cos(phi) / 0.028).normalize().applyQuaternion(seam);
+        for (let r = 0; r < 5; r++) {
+          const i = r * SIDES + s;
+          p.fromBufferAttribute(normals, i).lerp(rim, (1 - r / 5) ** 2).normalize();
+          normals.setXYZ(i, p.x, p.y, p.z);
+        }
+      }
+      return orientation.clone().invert().multiply(seam);
     },
   };
 }
