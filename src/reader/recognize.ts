@@ -1,5 +1,6 @@
 import type { LanguageId } from "../languages";
 import { analyzeHand, describePose, type HandAnalysis, type Point3 } from "./features";
+import postures from "./postures.json";
 import poses from "./poses.json";
 import templates from "./templates.json";
 
@@ -155,6 +156,7 @@ export function analyzeAndRecognize(
   const viewsLeft = makeViews(inputLeft);
 
   const bank = templateBank(language, mode);
+  const captured: Record<string, Pick<TemplateEntry, "pose" | "bio">> = postures[language];
   const humanBank: Record<string, number[][]> = mode === "letters" ? poses[language] : {};
   const motionSkip = mode === "letters" ? MOTION_ONLY[language] : undefined;
 
@@ -176,8 +178,11 @@ export function analyzeAndRecognize(
       // Human templates carry slightly higher weight on raw pose since real finger proportions vary from the 3D rig.
       const rigScore = rigPose * 0.52 + bio * 0.48;
       const humanScore = Number.isFinite(humanPose) ? humanPose * 0.78 + bio * 0.22 : Infinity;
-      const distance = Math.min(rigScore, humanScore) + chiralityPenalty;
-      const poseDist = Math.min(rigPose, humanPose);
+      const example = captured[name];
+      const cameraPose = example ? minPoseDistance(input, views, [example.pose]) : Infinity;
+      const cameraScore = example ? cameraPose * 0.6 + bioDistance(analysis.bioVector, example.bio) * 0.4 : Infinity;
+      const distance = Math.min(rigScore, humanScore, cameraScore) + chiralityPenalty;
+      const poseDist = Math.min(rigPose, humanPose, cameraPose);
 
       scored.push({
         label: name,
@@ -430,7 +435,8 @@ const MOTION_RESIDUAL_SHAPES: Record<string, Set<string>> = {
  * suppresses residual static shapes after a motion letter until release or pose change,
  * tolerates 1-frame jitter, and emits a letter once held steadily for `holdMs` (default 350ms).
  */
-export function createSmoothSpeller(holdMs = 350) {
+export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") {
+  const starters = new Set([...MOTION_ONLY[language]].flatMap(key => [...MOTION_RESIDUAL_SHAPES[key]!]));
   let held = "";
   let since = 0;
   let written = "";
@@ -486,8 +492,9 @@ export function createSmoothSpeller(holdMs = 350) {
       }
 
       lastHandTime = time;
-      if (moving) {
-        // Hand is actively translating (e.g. tracing J/Z/Ñ/K): defer static hold commitment.
+      // A stable shape can start while the hand is rising. Only reset the clock
+      // if that shape could be the start of a motion letter.
+      if (moving && (!letter || starters.has(letter))) {
         held = "";
         since = time;
         missStreak = 0;
@@ -521,7 +528,7 @@ export function createSmoothSpeller(holdMs = 350) {
       }
 
       const progress = Math.min(1, (time - since) / holdMs);
-      if (time - since < holdMs || held === written) {
+      if (moving || time - since < holdMs || held === written) {
         return { commit: "", candidate: held, progress };
       }
       written = held;

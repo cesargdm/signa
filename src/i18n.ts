@@ -26,7 +26,7 @@ export const ENGLISH: Record<string, string> = {
   "Voz automática": "Auto-speak", "Leer en voz alta": "Read aloud", "Detener voz": "Stop speaking",
   "No se pudo reproducir la voz.": "Speech playback failed.",
   "Señas a texto y voz": "Signs to text and speech", Depurador: "Debugger", "Compatible:": "Supported:",
-  "Experimental · Haz una seña a la vez. Retira la mano de la cámara entre palabras.": "Experimental · One sign at a time. Move your hand out of view between words.",
+  "Experimental · Haz una seña a la vez. Retira las manos de la cámara entre palabras.": "Experimental · One sign at a time. Move your hands out of view between words.",
   "Seña detectada": "Detected sign", "Mapa de mano y dedos": "Hand and finger map", "Usar cámara": "Use camera", "Elegir video": "Choose video",
   Espejo: "Mirror", "Texto reconocido": "Recognized text", Espacio: "Space", Borrar: "Delete", Limpiar: "Clear", "Usar texto": "Use text",
   "El video se procesa en tu dispositivo.": "Video is processed on your device.", "envía métricas de uso a Google.": "sends usage metrics to Google.",

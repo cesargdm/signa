@@ -1,0 +1,105 @@
+import type { Point3 } from "./features";
+
+export type Observation = { time: number; hands: Point3[][] };
+const bins = 8;
+// Each hand contributes a wrist offset and six wrist-relative 3D landmarks per bin.
+const width = 20;
+const stride = width * 2;
+
+function palm(hand: Point3[]) {
+  const a = hand[0]!, b = hand[9]!;
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+export function validHand(points: Point3[]) {
+  return points.length === 21 && points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z))
+    && palm(points) > 1e-6;
+}
+
+export function describeSequence(frames: Observation[], mirror = false) {
+  const scales = frames.flatMap(f => f.hands.map(palm)).sort((a, b) => a - b);
+  const unit = scales[Math.floor(scales.length / 2)]!;
+  // Exclude leading and trailing rest without losing dips inside the sign.
+  const high = Math.min(...frames.flatMap(f => f.hands.map(h => h[0]!.y)));
+  const raised = (f: Observation) => f.hands.some(h => h[0]!.y <= high + unit * 3.2);
+  let end = frames.length;
+  while (end && !raised(frames[end - 1]!)) end--;
+  const active = frames.slice(frames.findIndex(raised), end);
+  if (active.length >= 5) frames = active;
+  const start = frames[0]!.time, span = frames.at(-1)!.time - start;
+  const values = new Float32Array(stride * bins);
+  const center = frames.flatMap(f => f.hands.map(h => h[0]!));
+  const cx = center.reduce((sum, p) => sum + p.x, 0) / center.length;
+  const cy = center.reduce((sum, p) => sum + p.y, 0) / center.length;
+  for (let i = 0; i < bins; i++) {
+    const at = start + span * (i + 0.5) / bins;
+    let total = 0;
+    for (const { time, hands } of frames) {
+      const weight = Math.max(0, 1 - Math.abs(at - time) * bins / (span * 1.35));
+      if (!weight) continue;
+      total += weight;
+      for (let j = 0; j < hands.length; j++) {
+        const hand = hands[mirror ? hands.length - 1 - j : j]!, wrist = hand[0]!;
+        const scale = Math.max(unit * 0.6, palm(hand));
+        let k = i * stride + j * width;
+        const add = (v: number) => {
+          values[k] = values[k]! + weight * v;
+          k++;
+        };
+        add((wrist.x - cx) / unit * (mirror ? -1 : 1));
+        add((wrist.y - cy) / unit);
+        for (const id of [9, 4, 8, 12, 16, 20]) {
+          const p = hand[id]!;
+          add((p.x - wrist.x) / scale * (mirror ? -1 : 1));
+          add((p.y - wrist.y) / scale);
+          add((p.z - wrist.z) * 0.6 / scale);
+        }
+      }
+    }
+    if (total) for (let j = i * stride; j < (i + 1) * stride; j++) values[j] = values[j]! / total;
+  }
+  return values;
+}
+
+function distance(a: Float32Array, b: Float32Array) {
+  let error = 0;
+  for (let i = 0; i < bins; i++) {
+    let best = Infinity;
+    for (let j = Math.max(0, i - 1); j <= Math.min(bins - 1, i + 1); j++) {
+      // Penalize large camera roll and allow up to one bin of timing drift.
+      let dot = 3, cross = 0, cost = i === j ? 0 : 0.08;
+      for (let k = 0; k < stride; k++) {
+        const x = a[i * stride + k]!, y = b[j * stride + k]!;
+        const component = k % width;
+        const weight = component < 2 ? 0.1 : 1;
+        cost += (x - y) ** 2 * weight;
+        if (component === 0 || component % 3 === 2) {
+          const v = a[i * stride + k + 1]!, w = b[j * stride + k + 1]!;
+          dot += weight * (x * y + v * w);
+          cross += weight * (x * w - v * y);
+        }
+      }
+      const roll = Math.min(0.36, Math.atan2(Math.abs(cross), dot));
+      best = Math.min(best, cost + 2 * (dot * (1 - Math.cos(roll)) - Math.abs(cross) * Math.sin(roll)));
+    }
+    error += Math.min(best, 5);
+  }
+  return error / a.length;
+}
+
+export function matchSequence(frames: Observation[], models: Map<string, Float32Array[]>) {
+  if (frames.length < 5 || frames.at(-1)!.time - frames[0]!.time < 220) return "";
+  const input = describeSequence(frames), mirrored = describeSequence(frames, true);
+  let best = Infinity, next = Infinity, word = "";
+  for (const [label, references] of models) {
+    let error = Infinity;
+    for (const ref of references) error = Math.min(error, distance(input, ref), distance(mirrored, ref));
+    if (error < best) {
+      next = best;
+      best = error;
+      word = label;
+    } else next = Math.min(next, error);
+  }
+  const two = frames.filter(f => f.hands.length === 2).length >= frames.length * 0.3;
+  return best < (two ? 0.085 : 0.04) && best < next * (two ? 0.82 : 0.76) ? word : "";
+}

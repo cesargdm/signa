@@ -63,6 +63,8 @@
 #reader textarea { resize: vertical; border: 0; padding: 0.65rem 0.75rem; border-radius: 12px; background: light-dark(#edf2f7, #172033); color: inherit; font: inherit; }
 #reader small, #reader .support { color: light-dark(#475569, #a8b4c7); font-size: 0.8rem; }
 #reader a { color: inherit; }
+#word-list summary { cursor: pointer; font-weight: 700; }
+#word-list p { max-height: 8rem; overflow: auto; line-height: 1.7; }
 #supported { color: light-dark(#0f172a, #f1f5f9); font-weight: 600; word-spacing: 0.15rem; }
 .sources, .edit-bar { display: flex; gap: 0.45rem; flex-wrap: wrap; }
 .sources > * { flex: 1; padding: 0.45rem; }
@@ -108,8 +110,9 @@
               <form method="dialog"><button>Cerrar</button></form>
             </div>
           </div>
-          <p class="support" id="word-hint" hidden>Experimental · Haz una seña a la vez. Retira la mano de la cámara entre palabras.</p>
+          <p class="support" id="word-hint" hidden>Experimental · Haz una seña a la vez. Retira las manos de la cámara entre palabras.</p>
           <p class="support">Compatible: <span id="supported"></span></p>
+          <details id="word-list" class="support" hidden><summary>Palabras</summary><p></p></details>
           <div class="reader-stage" hidden>
             <video playsinline muted hidden></video>
             <canvas id="reader-overlay" aria-label="Mapa de mano y dedos"></canvas>

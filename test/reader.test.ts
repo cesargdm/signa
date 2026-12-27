@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Euler, Vector3 } from "three";
 import { analyzeHand, type Point3 } from "../src/reader/features";
+import { describeSequence, matchSequence } from "../src/reader/sequence";
 import poses from "../src/reader/poses.json";
 import templates from "../src/reader/templates.json";
 import {
@@ -12,6 +13,38 @@ import {
   spelling,
   supportedSymbols,
 } from "../src/reader/recognize";
+
+test("two-hand recognition handles a mirrored, tilted, faster performance but rejects ambiguity", () => {
+  const left = getTemplateLandmarks("asl", "letters", "A")!;
+  const right = getTemplateLandmarks("asl", "letters", "L")!;
+  const frames = Array.from({ length: 12 }, (_, i) => ({
+    time: 80 * i,
+    hands: [left, right.map(p => ({ ...p, x: p.x + 0.4, y: p.y + i * 0.01 }))],
+  }));
+  const reference = describeSequence(frames);
+  const models = new Map([["pair", [reference]]]);
+  const input = frames.map(({ time, hands }) => ({
+    time: time * 0.7,
+    hands: [...hands].reverse().map(hand => hand.map(({ x, y, z }) => ({
+      x: 1 - x * Math.cos(0.2) - y * Math.sin(0.2),
+      y: y * Math.cos(0.2) - x * Math.sin(0.2),
+      z,
+    }))),
+  }));
+  expect(matchSequence(input, models)).toBe("pair");
+  expect(matchSequence(input.map(f => ({ ...f, hands: f.hands.slice(1) })), models)).toBe("");
+  models.set("other", [reference]);
+  expect(matchSequence(input, models)).toBe("");
+});
+
+test("a stable shape may settle during a reach, but a possible J must wait", () => {
+  const reader = createSmoothSpeller(350, "asl");
+  for (const time of [0, 200, 400]) expect(reader.step("B", true, time, "", true).commit).toBe("");
+  expect(reader.step("B", true, 450).commit).toBe("B");
+  for (const time of [500, 700, 900]) reader.step("I", true, time, "", true);
+  expect(reader.step("I", true, 950).commit).toBe("");
+  expect(reader.step("", true, 1000, "J").commit).toBe("J");
+});
 
 test("a held letter writes once, ignores flicker, and repeats after a release", () => {
   const read = spelling();

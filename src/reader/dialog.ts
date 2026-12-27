@@ -5,7 +5,7 @@ import { languages, type LanguageId } from "../languages";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
 import { analyzeHand, type Point3 } from "./features";
 import type { Skeleton } from "../core/rig";
-import { wordReader, wordSigns } from "./words";
+import { supportedWords, wordReader } from "./words";
 import {
   analyzeAndRecognize,
   createMotionTracker,
@@ -40,6 +40,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
   const debugPanel = dialog.querySelector<HTMLElement>("#reader-debugger")!;
   const debugSamples = dialog.querySelector<HTMLElement>("#debug-samples")!;
 
+  let words: ReturnType<typeof wordReader> | undefined;
   let session = 0;
   let frame = 0;
   let detector: HandLandmarker | undefined;
@@ -174,8 +175,16 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     dialog.querySelector("h2")!.textContent = `${translator(lang)("Señas a texto y voz")} · ${lang.toUpperCase()}`;
     localize(dialog, lang);
     syncVoice();
-    const syms = mode === "words" ? wordSigns(lang).map(sign => sign.gloss) : supportedSymbols(lang, mode);
-    dialog.querySelector("#supported")!.textContent = syms.join(mode === "words" ? " · " : " ");
+    const syms = mode === "words" ? supportedWords(lang) : supportedSymbols(lang, mode);
+    const symbols = dialog.querySelector<HTMLElement>("#supported")!;
+    const vocabulary = dialog.querySelector<HTMLDetailsElement>("#word-list")!;
+    symbols.parentElement!.hidden = mode === "words";
+    vocabulary.hidden = mode !== "words";
+    vocabulary.open = false;
+    if (mode === "words") {
+      vocabulary.querySelector("summary")!.textContent = `${t("Palabras")} (${syms.length})`;
+      vocabulary.querySelector("p")!.textContent = syms.join(" · ");
+    } else symbols.textContent = syms.join(" ");
     modeWords.setAttribute("aria-pressed", String(mode === "words"));
     dialog.querySelector<HTMLElement>("#word-hint")!.hidden = mode !== "words";
     dialog.querySelector<HTMLElement>(".hold-track")!.hidden = mode === "words";
@@ -213,7 +222,13 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
     }
   }
 
+  function appendWord(word: string) {
+    if (word) append((text.value && !/\s$/.test(text.value) ? " " : "") + word);
+  }
+
   function finish(message = "", flush = false) {
+    if (flush && words) appendWord(words([], Infinity));
+    words = undefined;
     if (flush) readAloud(pending.toLowerCase());
     else cancelVoice();
     session++;
@@ -266,7 +281,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
               "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
           },
           runningMode: "VIDEO",
-          numHands: 1,
+          numHands: 2,
           minHandDetectionConfidence: 0.45,
           minHandPresenceConfidence: 0.45,
           minTrackingConfidence: 0.45,
@@ -288,16 +303,16 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
         };
       }
       video.hidden = false;
+      words = mode === "words" ? wordReader(bind, selected) : undefined;
       video.onended = () => {
         if (id === session) finish("Video terminado", true);
       };
       await video.play();
       if (id !== session) return;
 
-      let words = mode === "words" ? wordReader(bind, selected) : undefined;
       let detected = "";
       syncDebugger();
-      const speller = createSmoothSpeller(350);
+      const speller = createSmoothSpeller(350, selected);
       const motion = createMotionTracker(selected);
       resetLiveTracking = () => {
         speller.reset();
@@ -323,8 +338,10 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
             const hand = result.landmarks[0];
             const aspect = video.videoHeight / video.videoWidth;
             const reportedLeft = result.handedness[0]?.[0]?.categoryName === "Left";
-            const pts: Point3[] | undefined = hand?.map((p) => ({ x: p.x, y: p.y * aspect, z: p.z }));
-            const word = words?.(pts ?? [], time);
+            const scale = (p: Point3) => ({ x: p.x, y: p.y * aspect, z: p.z });
+            const pts = hand?.map(scale);
+            const other = words && result.landmarks[1];
+            const word = words?.(pts ?? [], time, other?.map(scale));
             const rec = pts && mode !== "words"
               ? analyzeAndRecognize(pts, reportedLeft, selected, mode)
               : { label: word ?? "", confidence: 0, candidates: [], analysis: pts && analyzeHand(pts), usedLeft: reportedLeft };
@@ -340,6 +357,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
             const trailRaw = mot.trail.map((p) => ({ x: p.x, y: p.y / aspect, z: p.z }));
             const debugFrame = {
               rawLandmarks: hand,
+              other,
               result: rec,
               reportedLeft,
               mirror,
@@ -355,10 +373,10 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
 
             if (mode === "words") {
               if (word) {
-                append((text.value && !/\s$/.test(text.value) ? " " : "") + word);
+                appendWord(word);
                 detected = word + " · " + t("Baja la mano");
               }
-              if (!hand) detected = "";
+              if (!hand) detected = word ?? "";
               status.textContent = detected || t(hand ? "Haz una seña" : "Muestra una mano");
               frame = requestAnimationFrame(read);
               return;
@@ -436,6 +454,7 @@ export function setupReader(bind: Skeleton, language: () => LanguageId, use: (te
   };
   dialog.querySelector<HTMLButtonElement>("#reader-clear")!.onclick = () => {
     text.value = "";
+    resetLiveTracking?.();
     cancelVoice();
   };
   dialog.querySelector<HTMLButtonElement>("#use-text")!.onclick = () => {

@@ -42,6 +42,7 @@ const THUMB_ZONE_ES: Record<ThumbZone, string> = {
 export type DebugFrame = {
   /** Normalized 0..1 image-space 21 landmarks for drawing on the overlay canvas. */
   rawLandmarks?: readonly Point3[];
+  other?: readonly Point3[];
   result: RecognitionResult;
   reportedLeft?: boolean;
   mirror: boolean;
@@ -85,18 +86,20 @@ export function drawHandOverlay(canvas: HTMLCanvasElement, frame: DebugFrame) {
     ctx.restore();
   }
 
-  // Hand bones color-coded by finger
   ctx.save();
   ctx.lineCap = "round";
-  for (const [a, b, group] of HAND_CONNECTIONS) {
-    const [x0, y0] = toXY(pts[a]!);
-    const [x1, y1] = toXY(pts[b]!);
-    ctx.strokeStyle = group === "palm" ? "rgba(148, 163, 184, 0.8)" : FINGER_COLORS[group];
-    ctx.lineWidth = group === "palm" ? 2.2 : 3.2;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
+  for (const hand of [pts, frame.other]) {
+    if (hand?.length !== 21) continue;
+    for (const [a, b, group] of HAND_CONNECTIONS) {
+      const [x0, y0] = toXY(hand[a]!);
+      const [x1, y1] = toXY(hand[b]!);
+      ctx.strokeStyle = group === "palm" ? "rgba(148, 163, 184, 0.8)" : FINGER_COLORS[group];
+      ctx.lineWidth = group === "palm" ? 2.2 : 3.2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
   }
 
   // Highlight active thumb contact link when thumb is touching or crossing a finger
