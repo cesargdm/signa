@@ -1,4 +1,5 @@
 // ASL manual alphabet. Written from general knowledge, not checked against a cited source or by Deaf signers.
+import { aslWords } from "./words/asl";
 import type { SignLanguage } from "../core/types";
 import { drawn, still, trace } from "./build";
 import { lsm } from "./lsm";
@@ -50,5 +51,5 @@ export const asl: SignLanguage = {
     y: still("Y", shapes.y),
     z: letter("z"),
   },
-  words: {},
+  words: aslWords,
 };

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { planPhrase } from "../src/core/phrase";
 import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
@@ -192,4 +193,63 @@ test("the middle finger unfolds away from the palm during ESTUFA without shrinki
   expect(tip.x).toBeLessThan(0);
   const length = bind["middle-finger-tip"].position.distanceTo(bind["middle-finger-phalanx-distal"].position);
   expect(tip.distanceTo(distal)).toBeCloseTo(length, 6);
+});
+
+test("phrase plans use complete signs, keeping negation and marking tense once", () => {
+  const examples = {
+    lsm: {
+      "perrito": "PERRO PEQUEÑO",
+      "las gatitas": "GATO PEQUEÑO PLURAL",
+      "yo corrí ayer": "YO CORRER AYER",
+      "mañana comeré pizza": "YO MAÑANA COMER PIZZA",
+      "mañana comere pizza": "YO MAÑANA COMER PIZZA",
+      "no comí pizza ayer": "YO NO COMER PIZZA AYER",
+      "estoy estudiando": "YO ESTUDIAR",
+      "he comido": "YO COMER PASADO",
+      "voy a correr": "YO CORRER FUTURO",
+      "ayer caminamos. Trabajaré": "NOSOTROS AYER CAMINAR YO TRABAJAR FUTURO",
+      "tú viste un perro ayer": "TÚ VER PERRO AYER",
+    },
+    asl: {
+      "I ran yesterday": "YESTERDAY ME RUN",
+      "I’ll eat pizza tomorrow": "TOMORROW ME EAT PIZZA",
+      "I am not going to run tomorrow": "TOMORROW ME NOT RUN",
+      "I didn't eat pizza": "PAST ME NOT EAT PIZZA",
+      "I want a little dog": "ME WANT SMALL DOG",
+      "I want to eat pizza": "ME WANT EAT PIZZA",
+      "Will I run tomorrow?": "TOMORROW ME RUN",
+    },
+  };
+  for (const [id, phrases] of Object.entries(examples)) {
+    for (const [input, gloss] of Object.entries(phrases)) {
+      const { tokens } = planPhrase(input, languages[id as keyof typeof languages]);
+      expect(tokens.flatMap(t => t.kind === "sign" ? [t.sign.gloss] : t.kind === "pause" ? [] : ["?"]).join(" "), input).toBe(gloss);
+    }
+  }
+});
+
+test("context distinguishes nouns, preserves names, and aligns fingerspelling with the word strip", () => {
+  for (const [input, result] of Object.entries({
+    "hoy trabajo": "yo hoy trabajar",
+    "mi trabajo": "mi trabajo",
+    "necesito ayuda": "yo necesitar ayuda",
+    "el vino": "vino",
+    "él vino ayer": "él venir ayer",
+    "bonito mosquito": "bonito mosquito",
+    "ayer traduje un libro": "yo ayer traducir libro",
+    "un perrito de José": "perro pequeño de José",
+  })) {
+    const { words, tokens } = planPhrase(input, languages.lsm);
+    expect(words.join(" "), input).toBe(result);
+    expect(timeline(bind, tokens).at(-1)?.word).toBe(words.length - 1);
+  }
+});
+
+test("dictionary buttons still play their own signs, including isolated letters", () => {
+  for (const language of Object.values(languages)) {
+    for (const sign of new Set([...Object.values(language.letters), ...Object.values(language.words)])) {
+      const { tokens } = planPhrase(sign.gloss, language);
+      expect(tokens.length === 1 && tokens[0]?.kind === "sign" && tokens[0].sign, sign.gloss).toBe(sign);
+    }
+  }
 });

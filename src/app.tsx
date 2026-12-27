@@ -20,7 +20,7 @@ import * as Voice from "expo-speech";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration, signStates, type Step } from "./core/timeline";
-import { translate } from "./core/translate";
+import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
@@ -62,9 +62,6 @@ const PROBLEMS: Record<string, string> = {
   deaf: "Este navegador te oye pero no escribe nada. Prueba en Chrome o Safari.",
   aborted: web ? "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari." : "El dictado se cierra solo. Cierra otras apps que usen el micrófono.",
 };
-
-/** The words as typed or heard, matching the timeline's word numbers. */
-const split = (text: string) => text.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
 
 type Scene = Awaited<ReturnType<typeof createSignerScene>>;
 
@@ -115,17 +112,19 @@ export function App() {
 
   const say = (phrase: string) => {
     if (!scene) return;
-    player.current = { steps: figureTimeline(scene.bind, translate(phrase, languages[live.current.lang])), time: 0 };
+    const plan = planPhrase(phrase, languages[live.current.lang]);
+    player.current = { steps: figureTimeline(scene.bind, plan.tokens), time: 0 };
     setWord(-1);
     setCaption("");
-    show(split(phrase));
+    show(plan.words);
     speak(phrase);
   };
 
   /** Signing is slower than speech, so new phrases wait their turn. */
-  const queue = (phrase: string) => {
+  const queue = (phrase: string, previous?: string) => {
     if (!scene) return;
-    const next = figureTimeline(scene.bind, translate(phrase, languages[live.current.lang]));
+    const plan = planPhrase(phrase, languages[live.current.lang], previous);
+    const next = figureTimeline(scene.bind, plan.tokens);
     if (!next.length) return;
     const playing = player.current;
     if (playing.time >= duration(playing.steps)) {
@@ -136,8 +135,8 @@ export function App() {
     }
     const offset = count.current;
     playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset })));
-    count.current += split(phrase).length;
-    setWords((shown) => [...shown.slice(0, offset), ...split(phrase)]);
+    count.current += plan.words.length;
+    setWords((shown) => [...shown.slice(0, offset), ...plan.words]);
   };
 
   const dictate = () => {
@@ -146,9 +145,9 @@ export function App() {
     setCaption("");
     setStatus("connecting");
     const end = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
-      heard(phrase, final) {
+      heard(phrase, final, previous) {
         setCaption(phrase);
-        if (final) queue(phrase);
+        if (final) queue(phrase, previous);
       },
       status: setStatus,
       // ?debug shows what the recognizer reports.
@@ -412,7 +411,7 @@ export function App() {
         <View style={[float, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
           <TextInput
             accessibilityLabel="Texto"
-            placeholder="Palabra o número"
+            placeholder="Escribe una frase"
             placeholderTextColor={c.muted}
             value={text}
             onChangeText={setText}

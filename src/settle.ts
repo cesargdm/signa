@@ -35,7 +35,7 @@ function unsaid(said: string[], words: string[]) {
  * Safari holds the final result until dictation stops, so words that stop changing count as said.
  * Gives each word to `phrase` once while its transcript grows.
  */
-export function settler(phrase: (text: string) => void, quiet = 1200) {
+export function settler(phrase: (text: string, previous: string) => void, quiet = 1200) {
   const pending = new Map<number, string>();
   const said = new Map<number, string[]>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,7 +47,7 @@ export function settler(phrase: (text: string) => void, quiet = 1200) {
     const fresh = unsaid(said.get(index) ?? [], words);
     if (!fresh.length) return;
     said.set(index, words);
-    phrase(fresh.join(" "));
+    phrase(fresh.join(" "), words.slice(0, words.length - fresh.length).join(" "));
   };
 
   const flush = () => {

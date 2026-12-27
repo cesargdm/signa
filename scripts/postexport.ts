@@ -1,7 +1,7 @@
 /** Finishes the web export: license notices and a service worker that keeps every file for offline use. */
 import { Glob } from "bun";
 
-const licenses = ["three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
+const licenses = ["@jirimracek/conjugate-esp", "compromise", "efrt", "suffix-thumb", "three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
 const notices = await Promise.all(
   licenses.map(async (name) => {
     const found = [...new Glob("{LICENSE,NOTICE}*").scanSync(`node_modules/${name}`)];
@@ -9,6 +9,9 @@ const notices = await Promise.all(
     return texts.length ? `==> ${name} <==\n${texts.join("\n")}` : "";
   }),
 );
+notices.push(`Spanish verb classifier. Weights trained from UD Spanish AnCora v2.18 (Héctor Martínez Alonso, Daniel Zeman).
+https://github.com/UniversalDependencies/UD_Spanish-AnCora/tree/r2.18 — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Taulé, M., M.A. Martí, M. Recasens (2008). AnCora: Multilevel Annotated Corpora for Catalan and Spanish. LREC, Marrakesh.`);
 await Bun.write("dist/third-party-licenses.txt", notices.join("\n"));
 
 const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js" && f !== "_headers").sort();
