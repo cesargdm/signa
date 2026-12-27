@@ -2,6 +2,8 @@ import type { Skeleton } from "../core/rig";
 import { signStates, type HandState } from "../core/timeline";
 import type { JointName } from "../core/types";
 import { languages, type LanguageId } from "../languages";
+import recordings from "./recordings.json";
+import { matchSequence, validHand, type Observation } from "./sequence";
 
 // One-handed signs with movement visible without face or body tracking.
 const supported = {
@@ -94,7 +96,7 @@ function score(input: Frame[], model: ReturnType<typeof template>) {
   return best;
 }
 
-export function wordReader(bind: Skeleton, language: LanguageId) {
+function motionReader(bind: Skeleton, language: LanguageId) {
   const models = wordSigns(language).map(sign => {
     const poses = signStates(bind, sign).map(state => project(state.hand));
     // One complete cycle is enough when the signer repeats a long path.
@@ -139,15 +141,52 @@ export function wordReader(bind: Skeleton, language: LanguageId) {
         });
         error = Math.min(error, score(sample, direct), score(sample, mirrored));
       }
-      // A single stroke gives less evidence than a sequence of turns.
-      if (frames.length === 2 && error > 0.13) continue;
       if (error < best) {
         next = best;
         best = error;
         word = label;
       } else next = Math.min(next, error);
     }
-    if (best < 0.31 && best < next * 0.8) written = word;
+    // Short prefixes can look like a complete sign. Full circles provide stronger evidence.
+    const limit = word === "PLEASE" || word === "SORRY" ? 0.31 : 0.08;
+    if (best < limit && best < next * 0.8) written = word;
     return written;
+  };
+}
+
+export function supportedWords(language: LanguageId) {
+  return [...new Set([...wordSigns(language).map(sign => sign.gloss), ...Object.keys(recordings[language])])]
+    .sort((a, b) => a.localeCompare(b, languages[language].locale));
+}
+
+export function wordReader(bind: Skeleton, language: LanguageId) {
+  const motion = motionReader(bind, language);
+  const models = new Map(Object.entries(recordings[language]).map(([label, { packed }]) =>
+    [label, packed.map(data => Float32Array.from(atob(data), c => (c.charCodeAt(0) - 128) / 32))] as const));
+  let frames: Observation[] = [];
+  let written = false;
+  let last = -Infinity;
+  return (points: Point[], time: number, other: Point[] = []) => {
+    let word = "";
+    if (time < last || time - last > 480) {
+      if (!written && time > last) word = matchSequence(frames, models);
+      motion([], time);
+      frames = [];
+      written = false;
+    }
+    if (!Number.isFinite(time) || time === last || !validHand(points)) return word;
+    const direct = motion(points, time);
+    last = time;
+    if (written) return word;
+    if (direct) {
+      written = true;
+      return direct;
+    }
+    const hands = [points];
+    if (validHand(other)) hands.push(other);
+    hands.sort((a, b) => a[0]!.x - b[0]!.x);
+    frames.push({ time, hands });
+    while (time - frames[0]!.time > 4000) frames.shift();
+    return word;
   };
 }

@@ -1,5 +1,7 @@
 /** Finishes the web export: license notices and a service worker that keeps every file for offline use. */
 import { Glob } from "bun";
+import postures from "../src/reader/postures.json";
+import recordings from "../src/reader/recordings.json";
 
 const licenses = ["@jirimracek/conjugate-esp", "compromise", "efrt", "suffix-thumb", "three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
 const notices = await Promise.all(
@@ -13,6 +15,26 @@ notices.push(`Spanish verb classifier. Weights trained from UD Spanish AnCora v2
 https://github.com/UniversalDependencies/UD_Spanish-AnCora/tree/r2.18 — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 Taulé, M., M.A. Martí, M. Recasens (2008). AnCora: Multilevel Annotated Corpora for Catalan and Spanish. LREC, Marrakesh.`);
 notices.push(`==> Inter <==\n${await Bun.file("worker/Inter-OFL.txt").text()}`);
+notices.push(`==> Reader hand landmarks <==
+The recognition data consists of normalized, quantized hand positions extracted with MediaPipe,
+including mirrored and rotated pose comparisons. The original videos are not included.
+
+LSM word samples by Carlos Gonzalez, CC BY, https://creativecommons.org/licenses/by/3.0/
+${Object.entries(recordings.lsm).map(([word, source]) =>
+  `${word} — ${source.title} https://www.youtube.com/watch?v=${source.id}`).join("\n")}
+
+LSM alphabet by Manos Conectadas, CC BY, https://creativecommons.org/licenses/by/3.0/
+Alfabeto en LSM, A–J https://www.youtube.com/watch?v=_2CzOezakFM
+K–Q https://www.youtube.com/watch?v=eOlrS8B3yOA
+R–Z https://www.youtube.com/watch?v=c3QUnaSYRfI
+LSM numbers by LSM Cesar, CC BY, https://creativecommons.org/licenses/by/3.0/
+Números LSM https://www.youtube.com/watch?v=s6y0DXKUpqY
+
+ASL samples and derived data, CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
+Hochgesang, J. A., Crasborn, O., & Lillo-Martin, D. (2026). ASL Signbank.
+https://aslsignbank.com/about/conditions/ https://doi.org/10.6084/m9.figshare.9741788
+${Object.entries({ ...postures.asl, ...recordings.asl }).map(([word, source]) =>
+  `${word} https://aslsignbank.com/dictionary/gloss/${source.id}`).join("\n")}`);
 const lexiconNotices = `==> ASL-LEX 2.0 (CC BY 4.0) <==
 ASL phonological word data adapted from ASL-LEX 2.0:
 Sehyr, Z. S., Caselli, N., Cohen-Goldberg, A. M., & Emmorey, K. (2021).
