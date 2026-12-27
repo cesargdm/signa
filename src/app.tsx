@@ -343,7 +343,7 @@ export function App() {
     // Synonyms and inflections find their sign too.
     const names = new Map<Sign, string[]>();
     for (const [name, sign] of Object.entries(words)) names.set(sign, [...(names.get(sign) ?? [sign.gloss]), name]);
-    const numbers = Object.keys(words).filter(name => /^\d+$/.test(name)).map(name => ({ title: name, say: { ...words[name]!, gloss: name } as Sign, names: [name] }));
+    const numbers = Object.keys(words).filter(name => /^\d+$/.test(name)).map(name => ({ title: name, say: { ...words[name]!, gloss: name } as Sign, names: [name, ...names.get(words[name]!)!] }));
     const signs = (list: [Sign, string[]][]) =>
       list.map(([sign, all]) => ({ title: sign.gloss, say: sign, names: all })).sort((x, y) => x.title.localeCompare(y.title, "es"));
     return [
