@@ -45,6 +45,13 @@ const fits: Fit[] = [
   ["thumb", [-20, -14, 37], "pinky", [7, 6, 44], { thumb: [0, -3, 0] }],
   ["thumb", [13, -16, 17], "index", [-37, -12, -14], { thumb: [-8, 0, -5] }],
   ["thumb", [-12, -51, -1], "index", [-6, -31, -14], { thumb: [0, -1, -13], index: [-2, -4, 9], middle: [3, 2, 0] }],
+  [
+    "thumb",
+    [-49, -18, -5],
+    "middle",
+    [-41, -44, 7],
+    { thumb: [0, 5, 4], index: [0, 5, -5], middle: [0, -1, -5], ring: [0, -6, -1], pinky: [0, -15, 6] },
+  ],
 ];
 
 function finger(name: FingerName): readonly JointName[] {
