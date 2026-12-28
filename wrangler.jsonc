@@ -6,7 +6,7 @@
   "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   "routes": [
     { "pattern": "ensenas.cesargdm.com", "custom_domain": true },
-    { "pattern": "texttosign.cesargdm.com", "custom_domain": true },
+    { "pattern": "texttosign.cesargdm.com", "custom_domain": true }
   ],
-  "workers_dev": false,
+  "workers_dev": false
 }

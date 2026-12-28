@@ -1,4 +1,4 @@
 {
   "printWidth": 120,
-  "ignorePatterns": ["src/languages/*.json", "src/reader/*.json"]
+  "ignorePatterns": ["src/languages/*.json", "src/reader/*.json", "wrangler.jsonc"]
 }
