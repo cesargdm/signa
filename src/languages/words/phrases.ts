@@ -28,7 +28,23 @@ const arms = (gloss: string, high: HandPose, low: HandPose) =>
 const run = (y: number, z: number) => on("chest", "wrist", shapes.fist, "in", "up", [-14, y, z]);
 const study = (y: number) => on("chest", "wrist", shapes.flat, "self", "up", [-9, y, 16]);
 
+// Transcribed from Carlos Gonzalez, CC BY 3.0. https://www.youtube.com/watch?v=B0SiH792pHQ
+const level = (y: number) => on("chest", "wrist", shape(thumb.out, {}, straight()), "down", "front", [-18, y, 16]);
+const sometimes = arms("A VECES", level(7), level(-8));
+
+// https://www.youtube.com/watch?v=U40386y9DLQ
+const paired = on("chest", "index-finger-tip", shapes.u, "self", "in", [4, 3, 18]);
+const later = moving(
+  word("HASTA LUEGO", { ...paired, offset: [4, 10, 18], other: paired }),
+  { offset: [4, 5, 18] },
+  { ...on("chest", "wrist", shapes.l, "front", "up", [4, 1, 24]), other: undefined },
+  { offset: [-8, 9, 29], fingers: ["up", "out"] },
+  { offset: [-20, 2, 23], shape: a },
+);
+
 export const phrases: Sign[] = [
+  sometimes,
+  later,
   both(moving(small, { offset: [-4, 0, 12], ms: 350 })),
   moving(tomorrow, { shape: pinch }, { shape: shapes.l }, { shape: pinch }, { shape: shapes.l }),
   moving(word("COMER", on("mouth", "middle-finger-tip", bud, ["self", "in"], "up", [-2, -4, 10])), {

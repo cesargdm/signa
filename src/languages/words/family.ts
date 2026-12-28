@@ -211,7 +211,17 @@ const twins: Sign = { gloss: "CUATES", frames: [g_(0), g_(4), g_(-4), g_(4), g_(
 // p. 139: C hand over the heart, patting lightly.
 const love = path("CARIÑO", front("thumb-tip", shapes.c, "in", "up", [8, 3, 6]), [8, 3, 2], [8, 3, 6], [8, 3, 2]);
 
+// Carlos Gonzalez, CC BY 3.0. https://www.youtube.com/watch?v=BYNosqX6iIs
+const upright = on("chest", "index-finger-phalanx-proximal", shapes.one, "self", "up", [-4, 7, 20]);
+const stepbrother = moving(
+  word("HERMANASTRO", brother.frames[0]),
+  { ...on("chest", "index-finger-tip", shapes.one, "down", "in", [3, 11, 21]), other: upright },
+  { offset: [3, 16, 21] },
+  { offset: [-9, 13, 21] },
+);
+
 export const family: Sign[] = [
+  stepbrother,
   adios,
   favor,
   bebe,

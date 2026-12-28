@@ -355,7 +355,34 @@ const pato = repeat(
   { shape: quackOpen },
 );
 
+// Carlos Gonzalez, CC BY 3.0. https://www.youtube.com/watch?v=fNAmaP1jzbc
+const gallina = thenBoth(
+  moving(word("GALLINA", { ...beak, palm: "self", fingers: "in" }), { shape: gape }, { shape: pinch }),
+  on("chest", "wrist", shapes.fist, "self", "up"),
+  [
+    [-15, 4, 13],
+    [-19, -3, 13],
+    [-15, 4, 13],
+    [-19, -3, 13],
+    [-15, 4, 13],
+  ],
+);
+
+// Carlos Gonzalez, CC BY 3.0. https://www.youtube.com/watch?v=bKepSrFEunQ
+const spot = shape({ at: "index-finger-tip", offset: [0, 0, 0.7] }, { index: bend(55, 55, 35) }, straight());
+const mark = (x: number, y: number) => on("chest", "index-finger-tip", spot, "front", ["up", "in"], [x, y, 12]);
+const leopardo = moving(
+  word("LEOPARDO", on("mouth", "middle-finger-tip", shapes.spread, "self", "in", [5, 0, 4])),
+  { offset: [-7, 3, 4] },
+  { ...mark(-6, 9), other: mark(-15, 9) },
+  { ...mark(-27, 6), other: mark(-6, 5) },
+  { ...mark(-7, 0), other: mark(-27, -3) },
+  { ...mark(-26, -8), other: mark(-7, -10) },
+);
+
 export const animals: Sign[] = [
+  gallina,
+  leopardo,
   perro,
   gato,
   pez,

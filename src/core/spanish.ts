@@ -194,8 +194,8 @@ export function spanishClause(words: string[], lang: SignLanguage, previous: str
       result.push("cómo");
       continue;
     }
-    if (/^buen[ao]s$/.test(raw) && next && /^(días|dias|tardes|noches)$/.test(next)) {
-      result.push("bueno", next === "dias" ? "día" : next.slice(0, -1));
+    if (next && Object.hasOwn(lang.words, normalize(raw + " " + next))) {
+      result.push(raw + " " + next);
       i++;
       continue;
     }
