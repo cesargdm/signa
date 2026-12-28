@@ -25,27 +25,6 @@ import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
 
-function shadePortrait(scene: Group) {
-  for (const name of ["Face", "FemaleFace"]) {
-    const head = scene.getObjectByName(name) as Mesh;
-    const positions = head.geometry.getAttribute("position");
-    const colors = head.geometry.getAttribute("color");
-    for (let i = 0; i < positions.count; i++) {
-      const x = Math.abs(positions.getX(i));
-      const y = positions.getY(i);
-      const front = MathUtils.smoothstep(positions.getZ(i), 0.025, 0.075);
-      const cheek = front * Math.exp(-(((x - 0.047) / 0.024) ** 2 + ((y - 0.274) / 0.022) ** 2));
-      const jaw = name === "Face" ? front * (1 - MathUtils.smoothstep(y, 0.221, 0.263)) : 0;
-      colors.setXYZ(
-        i,
-        colors.getX(i) * (1 - 0.23 * jaw),
-        colors.getY(i) * (1 - 0.16 * cheek - 0.17 * jaw),
-        colors.getZ(i) * (1 - 0.1 * cheek - 0.11 * jaw),
-      );
-    }
-  }
-}
-
 const BODY = new Vector3(0, 0.08, 0);
 /** The narrowest frame, as width over height, that still holds the signing space. */
 const MIN_ASPECT = 0.85;
@@ -81,8 +60,8 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xfff8f2, 0xe3cbca, 1.05));
-  const sun = new DirectionalLight(0xfff4ec, 2.65);
+  scene.add(new HemisphereLight(0xfffcf7, 0xf6d8d2, 1.32));
+  const sun = new DirectionalLight(0xfff8f4, 2.4);
   sun.position.set(-0.92, 0.88, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
@@ -93,7 +72,7 @@ export async function createSignerScene(
   scene.add(sun);
   const fill = new DirectionalLight(0xddeaff, 0.82);
   fill.position.set(0.8, 0.1, 0.6);
-  const rim = new DirectionalLight(0xffeee0, 2.55);
+  const rim = new DirectionalLight(0xfff4eb, 2.15);
   rim.position.set(0.65, 0.58, -1);
   scene.add(fill, rim);
 
@@ -113,7 +92,6 @@ export async function createSignerScene(
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const figure = createFigure(body.scene);
-  shadePortrait(body.scene);
   const skin = new MeshStandardMaterial({ color: 0xc88866, emissive: 0x341b12, roughness: 0.58, vertexColors: true });
 
   const bind = {} as Skeleton;
@@ -195,7 +173,6 @@ export async function createSignerScene(
     /** Swaps in finer meshes, keeping the live bones, visibility and camera. */
     async refine(finer: { hand: ArrayBuffer; figure: ArrayBuffer }) {
       const [a, b] = await Promise.all([loader.parseAsync(finer.hand, ""), loader.parseAsync(finer.figure, "")]);
-      shadePortrait(b.scene);
       // Clones share geometry.
       const retired = new Set<Mesh["geometry"]>();
       const materials = new Set<MeshStandardMaterial>();

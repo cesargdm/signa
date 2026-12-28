@@ -75,7 +75,24 @@ function limitWrist(rotation: Quaternion, wrist: Vector3, elbow: Vector3) {
   return new Quaternion().setFromUnitVectors(limited, shaft).premultiply(rotation);
 }
 
-function solveArm(hand: HandState & { elbow?: Vector3 }, opposite: HandState, guide?: Vector3) {
+const startAxis = new Vector3();
+const endAxis = new Vector3();
+const transport = new Quaternion();
+const neutral = new Quaternion();
+const endNeutral = new Quaternion();
+const bend = new Quaternion();
+
+function straighten(arm: ArmPose, axis: Vector3, out: Quaternion) {
+  axis.subVectors(arm.elbow, arm.position).normalize();
+  shaft.copy(axis).applyQuaternion(inverse.copy(arm.rotation).invert());
+  return out.setFromUnitVectors(FOREARM, shaft).premultiply(arm.rotation);
+}
+
+function solveArm(
+  hand: HandState & { elbow?: Vector3 },
+  opposite: HandState,
+  travel?: { from: ArmPose; to: ArmPose; t: number; guide: Vector3 },
+) {
   // Mirrored palms share a midline. Leave room for each finger pad as the wrist turns.
   const mirrored = hand.position.distanceToSquared(opposite.position) < 1e-8 && hand.rotation.equals(opposite.rotation);
   const { joints, position, rotation } = hand;
@@ -83,12 +100,28 @@ function solveArm(hand: HandState & { elbow?: Vector3 }, opposite: HandState, gu
   const wrist = position.clone();
   const elbow = new Vector3();
   _along.copy(FOREARM).applyQuaternion(rotation);
+  const turned = travel ? new Quaternion() : rotation;
   let constrained = rotation;
+  if (travel) {
+    // Interpolate wrist bend separately from forearm roll to avoid folding backwards mid-turn.
+    const { from, to, t } = travel;
+    straighten(from, startAxis, neutral);
+    straighten(to, endAxis, endNeutral);
+    bend.copy(neutral).invert().multiply(from.rotation);
+    inverse.copy(endNeutral).invert().multiply(to.rotation);
+    bend.slerp(inverse, t);
+    transport.setFromUnitVectors(endAxis, startAxis).multiply(endNeutral);
+    neutral.slerp(transport, t).multiply(bend);
+  }
   const passes = 5;
   for (let pass = 0; pass < passes; pass++) {
     limitReach(wrist);
-    solveElbow(wrist, _along, elbow, guide ?? hand.elbow);
-    constrained = limitWrist(rotation, wrist, elbow);
+    solveElbow(wrist, _along, elbow, travel?.guide ?? hand.elbow);
+    if (travel) {
+      endAxis.subVectors(elbow, wrist).normalize();
+      turned.multiplyQuaternions(transport.setFromUnitVectors(startAxis, endAxis), neutral);
+    }
+    constrained = limitWrist(turned, wrist, elbow);
     let push = 0;
     let overlap = mirrored ? Math.min(0, wrist.x - position.x) : 0;
     for (let i = 0; i < JOINT_NAMES.length; i++) {
@@ -138,14 +171,24 @@ export function moveBetween(from: SolvedPose, to: SolvedPose, frac: number, betw
   }
 
   function solve(side: "hand" | "other") {
-    const guide = _guide.lerpVectors(from[side].elbow, to[side].elbow, t);
+    const a = from[side];
+    const b = to[side];
+    if (
+      a.joints === b.joints &&
+      a.rotation.equals(b.rotation) &&
+      a.position.equals(b.position) &&
+      a.elbow.equals(b.elbow) &&
+      blended[side].position.equals(a.position)
+    )
+      return a;
+    const guide = _guide.lerpVectors(a.elbow, b.elbow, t);
     // Keep large changes of signing height from pulling the elbow through the ribs.
     if (betweenSigns) {
-      const swing = from[side].elbow.distanceToSquared(to[side].elbow);
-      const reach = from[side].position.distanceToSquared(to[side].position);
+      const swing = a.elbow.distanceToSquared(b.elbow);
+      const reach = a.position.distanceToSquared(b.position);
       guide.x -= (t * (1 - t) * Math.max(swing, reach * 0.5)) / UPPER_ARM;
     }
-    return solveArm(blended[side], blended[side === "hand" ? "other" : "hand"], guide);
+    return solveArm(blended[side], blended[side === "hand" ? "other" : "hand"], { from: a, to: b, t, guide });
   }
   return { ...blended, hand: solve("hand"), other: solve("other") };
 }

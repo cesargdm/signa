@@ -146,20 +146,18 @@ export function flexFingers(pose: Skeleton, from: Skeleton, to: Skeleton, t: num
   const progress = t * t * (3 - 2 * t);
   for (let c = 0; c < CHAIN_LIST.length; c++) {
     const chain = CHAIN_LIST[c]!;
-    const isThumb = chain === chains.thumb;
     for (let i = 1; i < chain.length; i++) {
       const base = chain[i - 1]!;
       const child = chain[i]!;
-      if (!isThumb) {
-        _invBase.copy(to[base].quaternion).invert();
-        _relative.multiplyQuaternions(_invBase, to[child].quaternion);
-        pose[child].quaternion
-          .copy(from[base].quaternion)
-          .invert()
-          .multiply(from[child].quaternion)
-          .slerp(_relative, progress)
-          .premultiply(pose[base].quaternion);
-      }
+
+      _invBase.copy(to[base].quaternion).invert();
+      _relative.multiplyQuaternions(_invBase, to[child].quaternion);
+      pose[child].quaternion
+        .copy(from[base].quaternion)
+        .invert()
+        .multiply(from[child].quaternion)
+        .slerp(_relative, progress)
+        .premultiply(pose[base].quaternion);
       _turn.copy(from[base].quaternion).invert().premultiply(pose[base].quaternion);
       pose[child].position
         .subVectors(from[child].position, from[base].position)

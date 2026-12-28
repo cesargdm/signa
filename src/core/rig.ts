@@ -221,7 +221,15 @@ export function orientRef(palm: Aim, fingers: Aim): Quaternion {
   if (hit) return hit;
   const f = aim(fingers);
   const p = aim(palm);
-  p.addScaledVector(f, -p.dot(f)).normalize();
+  // Opposite cues can cancel. Keep the leading direction and build an orthonormal frame.
+  if (Array.isArray(fingers) && !f.lengthSq()) f.fromArray(DIRECTIONS[fingers[0] ?? "up"]);
+  if (Array.isArray(palm) && !p.lengthSq()) p.fromArray(DIRECTIONS[palm[0] ?? "front"]);
+  p.addScaledVector(f, -p.dot(f));
+  if (p.lengthSq() < 1e-10) {
+    p.fromArray(Math.abs(f.z) < 0.9 ? DIRECTIONS.front : DIRECTIONS.up);
+    p.addScaledVector(f, -p.dot(f));
+  }
+  p.normalize();
   _cross.crossVectors(f, p);
   _worldM.makeBasis(_cross, f, p).multiply(_modelM);
   const q = new Quaternion().setFromRotationMatrix(_worldM);
