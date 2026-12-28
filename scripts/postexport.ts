@@ -82,6 +82,13 @@ await Bun.write("dist/signs.json", JSON.stringify(signs()));
 await Bun.write("dist/third-party-licenses.txt", [...notices.filter(Boolean), lexiconNotices].join("\n\n"));
 
 const files = [...new Glob("**/*").scanSync("dist")].filter((f) => f !== "sw.js" && f !== "_headers").sort();
+// Wildcards also make transient rollout 404s immutable for a year.
+const headers = await Bun.file("public/_headers").text();
+const immutable = files
+  .filter((file) => file.startsWith("assets/") || file.startsWith("_expo/static/"))
+  .map((file) => `/${file}\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n`);
+await Bun.write("dist/_headers", [headers, ...immutable].join("\n"));
+
 const hasher = new Bun.CryptoHasher("sha1");
 for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuffer());
 // The camera reader is large and fetches its model online anyway, so it isn't kept for offline use.
