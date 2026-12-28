@@ -60,9 +60,9 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xfffcf7, 0xf6d8d2, 1.32));
-  const sun = new DirectionalLight(0xfff8f4, 2.4);
-  sun.position.set(-0.92, 0.88, 1);
+  scene.add(new HemisphereLight(0xfffcfa, 0xffe6dc, 1.52));
+  const sun = new DirectionalLight(0xfff9f5, 2.1);
+  sun.position.set(-0.74, 0.59, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
@@ -70,9 +70,9 @@ export async function createSignerScene(
   sun.shadow.intensity = 0.55;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const fill = new DirectionalLight(0xddeaff, 0.82);
+  const fill = new DirectionalLight(0xe5efff, 0.69);
   fill.position.set(0.8, 0.1, 0.6);
-  const rim = new DirectionalLight(0xfff4eb, 2.15);
+  const rim = new DirectionalLight(0xfff4eb, 1.75);
   rim.position.set(0.65, 0.58, -1);
   scene.add(fill, rim);
 
