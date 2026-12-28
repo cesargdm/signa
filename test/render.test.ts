@@ -217,7 +217,7 @@ describe("figure selection and motion", () => {
     }
   });
 
-  test("a blink stays between words and restores both rigs after a face switch", async () => {
+  test("blinks stay between words and switching faces resets gaze and eyelids", async () => {
     const steps = figureTimeline(bind, translate("hola mundo casa agua escuela libro gracias", languages.lsm));
     const index = steps.findIndex(
       (step, i) => step.startsSign && sampleFigure(steps, duration(steps.slice(0, i)) + 90)!.blink === 1,
@@ -241,9 +241,14 @@ describe("figure selection and motion", () => {
         figure.setFace(face);
         const position = (scene.getObjectByName(name) as Mesh).geometry.getAttribute("position");
         const open = Array.from({ length: position.count }, (_, i) => position.getY(i));
-        figure.blink(closed);
+        const eyes = scene.getObjectByName(face === "male" ? "Eyes0" : "Eyes1")!;
+        figure.animateFace(0, 3);
+        expect(eyes.position.x).toBeLessThan(0);
+        figure.animateFace(closed, -3);
+        expect(eyes.position.x).toBeGreaterThan(0);
         expect(open.some((y, i) => y - position.getY(i) > 0.005)).toBe(true);
         figure.setFace(face === "male" ? "female" : "male");
+        expect(eyes.position.x).toBeCloseTo(0, 7);
         expect(open.every((y, i) => y === position.getY(i))).toBe(true);
       }
     }

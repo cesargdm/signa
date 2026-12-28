@@ -27,11 +27,15 @@ export function createFigure(scene: Object3D) {
   const female = scene.getObjectByName("FemaleFace")!;
   const shortHair = scene.getObjectByName("Hair")!;
   const longHair = scene.getObjectByName("LongHair")!;
-  const eyes = scene.getObjectByName("Eyes1");
+  const maleEyes = scene.getObjectByName("Eyes0");
+  const femaleEyes = scene.getObjectByName("Eyes1");
   const shirt = scene.getObjectByName("Jersey");
   let lids: ReturnType<typeof eyelids>[] | undefined;
   let blinking = false;
-  function blink(amount: number) {
+  function animateFace(amount: number, torsoTurn: number) {
+    const eyes = female.visible ? femaleEyes : maleEyes;
+    // Both eyes share a mesh. Approximate the iris arc over ±3° without rotating one eye into its socket.
+    if (eyes) eyes.position.x = -0.014 * torsoTurn * MathUtils.DEG2RAD;
     if (!amount && !blinking) return;
     blinking = amount > 0;
     if (!lids) {
@@ -46,7 +50,7 @@ export function createFigure(scene: Object3D) {
   function selectPortrait() {
     if (shortHair instanceof Mesh) shortHair.material.color.setHex(asl ? 0xffdfc4 : 0xc5bdb9);
     if (longHair instanceof Mesh) longHair.material.color.setHex(asl ? 0xf9c59a : 0xafa9a7);
-    if (eyes instanceof Mesh) eyes.material.color.setHex(asl ? 0xf0faff : 0xfff6eb);
+    if (femaleEyes instanceof Mesh) femaleEyes.material.color.setHex(asl ? 0xf0faff : 0xfff6eb);
     // Keep the eyes at their calibrated height and move the hair with the skull.
     for (const part of [female, longHair]) {
       part.scale.set(asl ? (part === longHair ? -0.946 : 0.946) : 1, asl ? 1.038 : 1, 1);
@@ -96,7 +100,7 @@ export function createFigure(scene: Object3D) {
     shirt.geometry = fitted;
   }
   return {
-    blink,
+    animateFace,
     retireShirt(retired: Set<BufferGeometry>) {
       lids = undefined;
       blinking = false;
@@ -107,7 +111,7 @@ export function createFigure(scene: Object3D) {
     },
     scene,
     setFace(face: string, language = "lsm") {
-      blink(0);
+      animateFace(0, 0);
       lids = undefined;
       asl = language === "asl";
       selectPortrait();
