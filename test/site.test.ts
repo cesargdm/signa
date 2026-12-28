@@ -50,6 +50,7 @@ test("optimized 3D models stay within size budgets, require no WebAssembly decod
   const compBytes: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
   const typeComps: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
   const budgets: [string, number][] = [
+    ["src/render/legs.glb", 140_000],
     ["src/render/signer.glb", 660_000],
     ["src/render/signer-lite.glb", 400_000],
     ["src/render/right.glb", 220_000],
@@ -94,6 +95,7 @@ test("optimized 3D models stay within size budgets, require no WebAssembly decod
     expect(badNormals).toBe(0);
     meshNamesByPath[path] = names.sort();
   }
+  expect(meshNamesByPath["src/render/legs.glb"]).toEqual(["FemaleLegs", "MaleLegs"]);
   expect(meshNamesByPath["src/render/signer-lite.glb"]).toEqual(meshNamesByPath["src/render/signer.glb"]);
   expect(meshNamesByPath["src/render/right-lite.glb"]).toEqual(meshNamesByPath["src/render/right.glb"]);
 });

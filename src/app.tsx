@@ -77,6 +77,7 @@ const palettes = {
 
 const ANGLES = [
   ["front", "De frente"],
+  ["full", "Cuerpo entero"],
   ["quarter", "Tres cuartos"],
   ["side", "De lado"],
   ["own", "Como señante"],
@@ -376,8 +377,21 @@ export function App() {
     player.current.dirty = true;
   }, [scene, face, lang]);
   useEffect(() => {
-    scene?.look(angle);
-    player.current.dirty = true;
+    if (!scene) return;
+    let active = true;
+    function apply() {
+      if (!active) return;
+      scene?.look(angle);
+      player.current.dirty = true;
+    }
+    if (angle === "full") {
+      void scene.prepareFullBody().then(apply, () => {
+        if (active) setAngle("front");
+      });
+    } else apply();
+    return () => {
+      active = false;
+    };
   }, [scene, angle]);
   useEffect(() => {
     player.current.dirty = true;
@@ -589,8 +603,9 @@ export function App() {
               angle,
               (id) => {
                 setAngle(id);
+                if (id === "full") setCloseUp(false);
                 // Picking the current view again undoes a drag.
-                scene?.look(id);
+                if (id === angle) scene?.look(id);
                 player.current.dirty = true;
               },
             )}

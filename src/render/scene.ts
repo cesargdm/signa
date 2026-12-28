@@ -16,6 +16,7 @@ import {
 } from "three/webgpu";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { loadLegs } from "../models";
 import { SHOULDER } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
 import type { SolvedPose } from "../core/biomechanics";
@@ -25,6 +26,7 @@ import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
 
+const STANDING = new Vector3(0, -0.45, 0);
 const BODY = new Vector3(0, 0.08, 0);
 /** The narrowest frame, as width over height, that still holds the signing space. */
 const MIN_ASPECT = 0.85;
@@ -32,6 +34,7 @@ const MIN_ASPECT = 0.85;
 /** Where the camera looks from. "own" is what signers see of their own hands. */
 export const VIEWS = {
   front: [0, 0.01, 1],
+  full: [0, 0, 1],
   quarter: [-0.7, 0.15, 0.7],
   side: [-1, 0.05, 0],
   own: [0, 0.55, -1],
@@ -167,9 +170,38 @@ export async function createSignerScene(
     if (node instanceof Mesh) node.castShadow = node.receiveShadow = !node.material.transparent;
   });
 
+  let legs: Group | undefined;
+  let pending: Promise<void> | undefined;
+  let female = false;
+  let full = false;
+  function fitLegs() {
+    if (!legs) return;
+    legs.getObjectByName("FemaleLegs")!.visible = female;
+    legs.getObjectByName("MaleLegs")!.visible = !female;
+  }
+
   return {
     bind,
-    setFace: figure.setFace,
+    setFace(face: string, language = "lsm") {
+      figure.setFace(face, language);
+      female = face === "female";
+      fitLegs();
+    },
+    prepareFullBody() {
+      pending ??= loadLegs()
+        .then((bytes) => loader.parseAsync(bytes, ""))
+        .then(({ scene }) => {
+          legs = scene;
+          legs.visible = false;
+          fitLegs();
+          signer.add(legs);
+        })
+        .catch((error) => {
+          pending = undefined;
+          throw error;
+        });
+      return pending;
+    },
     /** Swaps in finer meshes, keeping the live bones, visibility and camera. */
     async refine(finer: { hand: ArrayBuffer; figure: ArrayBuffer }) {
       const [a, b] = await Promise.all([loader.parseAsync(finer.hand, ""), loader.parseAsync(finer.figure, "")]);
@@ -201,6 +233,8 @@ export async function createSignerScene(
       layoutDirty = true;
     },
     look(view: View) {
+      if (view === "full" && !legs) return;
+      full = view === "full";
       // From inside the signer the body would be in the way, and the light comes from behind them.
       const own = view === "own";
       body.scene.visible = !own;
@@ -227,8 +261,17 @@ export async function createSignerScene(
       other.update(state.other);
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
 
-      const target = closeUp ? _target.copy(state.focus).applyQuaternion(signer.quaternion) : BODY;
-      _offset.subVectors(camera.position, centre).setLength(closeUp ? 0.72 : 1.75);
+      const standing = full && !closeUp;
+      if (legs && legs.visible !== standing) {
+        legs.visible = standing;
+        layoutDirty = true;
+      }
+      const target = closeUp
+        ? _target.copy(state.focus).applyQuaternion(signer.quaternion)
+        : standing
+          ? STANDING
+          : BODY;
+      _offset.subVectors(camera.position, centre).setLength(closeUp ? 0.72 : standing ? 4.25 : 1.75);
       centre.copy(target);
       camera.position.addVectors(target, _offset);
       camera.lookAt(target);
@@ -241,7 +284,7 @@ export async function createSignerScene(
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         const free = Math.max(0.3, 1 - covered.top - covered.bottom);
-        camera.zoom = Math.min(free, camera.aspect / MIN_ASPECT);
+        camera.zoom = Math.min(free, camera.aspect / (standing ? 0.55 : MIN_ASPECT));
         camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
       }
       if (state.trail) {
