@@ -143,11 +143,13 @@ export async function createSignerScene(
         const { elbow } = state;
         const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
         wrist.quaternion.premultiply(tilt);
-        // Follow the upper arm closely while softening inward armpit collapse and extreme shoulder twist.
+        // Keep the cuff aligned with the upper arm except when the armpit would collapse.
         sleeveDir.subVectors(elbow, SHOULDER).normalize();
-        if (sleeveDir.x > -0.22) sleeveDir.x = -0.22 + (sleeveDir.x + 0.22) * 0.5;
+        if (sleeveDir.x > -0.22) {
+          sleeveDir.x = -0.22 + (sleeveDir.x + 0.22) * 0.5;
+          sleeveDir.normalize();
+        }
         if (mirrored) sleeveDir.x *= -1;
-        sleeveDir.lerp(rest, 0.08).normalize();
         sleeve.quaternion.setFromUnitVectors(rest, sleeveDir);
       },
     };
