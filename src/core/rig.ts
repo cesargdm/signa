@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Vector3 } from "three";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import type { Aim, Direction, FingerName, HandShape, JointName } from "./types";
 
 export type Joint = { position: Vector3; quaternion: Quaternion };
@@ -108,7 +108,13 @@ export function poseHand(bind: Skeleton, shape: HandShape): Skeleton {
 
   for (let f = 0; f < FINGERS.length; f++) {
     const name = FINGERS[f]!;
-    const { mcp, pip, dip, spread = 0 } = shape[name];
+    const finger = shape[name];
+    const mcp = MathUtils.clamp(finger.mcp, -30, 95);
+    const pip = MathUtils.clamp(finger.pip, 0, 110);
+    const dip = MathUtils.clamp(finger.dip, -10, 80);
+    // The collateral ligaments tighten as the knuckle closes.
+    const abduction = 25 - 20 * MathUtils.smoothstep(mcp, 20, 90);
+    const spread = MathUtils.clamp(finger.spread ?? 0, -abduction, abduction);
     const chain = FINGER_CHAINS[name];
     _dir.subVectors(bind[chain[4]!].position, bind[chain[1]!].position).normalize();
     _flexAxis.crossVectors(_dir, P).normalize();

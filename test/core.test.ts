@@ -113,6 +113,12 @@ describe("rig: aim, orient, poseHand, thumbTarget", () => {
     expect(closed["index-finger-tip"].position.y).toBeGreaterThan(half["index-finger-tip"].position.y);
   });
 
+  test("closed knuckles limit lateral spread and finger joints stop at full flexion", () => {
+    const forced = poseHand(bind, { ...shapes.flat, index: bend(150, 160, 140, 60) });
+    const limit = poseHand(bind, { ...shapes.flat, index: bend(95, 110, 80, 5) });
+    expect(forced["index-finger-tip"].position.distanceTo(limit["index-finger-tip"].position)).toBeLessThan(1e-6);
+  });
+
   test("positive spread leans a finger toward the thumb side (-z in bind coords)", () => {
     const neutral = poseHand(bind, { ...shapes.flat, index: straight(0) });
     const spreadOut = poseHand(bind, { ...shapes.flat, index: straight(15) });

@@ -30,6 +30,7 @@ import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import { SignReaderView } from "./reader/view";
+import { renderProfile } from "./render/models";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
 import { canListen, listen, type Status } from "./speech";
 import { Stage } from "./stage";
@@ -269,20 +270,23 @@ export function App() {
     }
   }, [appMode]);
 
-  const onSurface = (surface: Surface) => {
-    loadModels(web && params.has("sheet"))
-      .then(async ({ models, upgrade }) => {
-        const scene = await createSignerScene(surface, models);
-        setScene(scene);
-        upgrade?.(async (finer) => {
-          await scene.refine(finer);
-          player.current.dirty = true;
-        });
-      })
-      .catch((error) => {
-        console.error(error);
-        setFailed("No se pudo mostrar la persona 3D en este dispositivo.");
+  const onSurface = async (surface: Surface) => {
+    const sheet = web && params.has("sheet");
+    const hardware = sheet || typeof navigator === "undefined" ? undefined : navigator;
+    const adapter = await hardware?.gpu?.requestAdapter().catch(() => null);
+    const profile = renderProfile(hardware ?? {}, adapter?.info?.isFallbackAdapter);
+    try {
+      const { models, upgrade } = await loadModels(profile.lite, sheet);
+      const scene = await createSignerScene(surface, models, profile);
+      setScene(scene);
+      upgrade?.(async (finer) => {
+        await scene.refine(finer);
+        player.current.dirty = true;
       });
+    } catch (error) {
+      console.error(error);
+      setFailed("No se pudo mostrar la persona 3D en este dispositivo.");
+    }
   };
 
   useEffect(() => {

@@ -31,12 +31,24 @@ export const REST: HandPose = {
   at: { place: "rest", touch: "wrist" },
 };
 
+// Law of cosines at 159 degrees of elbow flexion.
+const MIN_REACH = Math.sqrt(
+  UPPER_ARM ** 2 + FOREARM_LENGTH ** 2 + 2 * UPPER_ARM * FOREARM_LENGTH * Math.cos(159 * MathUtils.DEG2RAD),
+);
 const MAX_REACH = UPPER_ARM + FOREARM_LENGTH - 1e-4;
 const ARM_DIFF = UPPER_ARM ** 2 - FOREARM_LENGTH ** 2;
 const UPPER_ARM_SQ = UPPER_ARM ** 2;
 const FORWARD_POLE = new Vector3(-0.26, -0.3, 0);
 const _reach = new Vector3();
 const _pole = new Vector3();
+
+export function limitReach(wrist: Vector3) {
+  _reach.subVectors(wrist, SHOULDER);
+  const distanceSq = _reach.lengthSq();
+  if (distanceSq >= MIN_REACH ** 2 && distanceSq <= MAX_REACH ** 2) return;
+  if (!distanceSq) _reach.set(0, 0, 1).multiplyScalar(MIN_REACH);
+  wrist.addVectors(SHOULDER, _reach.clampLength(MIN_REACH, MAX_REACH));
+}
 
 function setRestingPole(wrist: Vector3, along: Vector3) {
   // A wrist roll should not swing the elbow. For downward fingers (M, N, Ñ, Q),
@@ -47,6 +59,8 @@ function setRestingPole(wrist: Vector3, along: Vector3) {
   _pole.set(-0.27 + 0.18 * along.x * (1 - lift) - 0.1 * lift, -0.65 + 0.5 * lift, 0.04 + 0.12 * along.z - 0.08 * lift);
   _pole.lerp(FORWARD_POLE, forward);
   _pole.x -= across * 0.75;
+  // Fold outward beside the head to leave room for the palm.
+  _pole.x -= 1.8 * (1 - MathUtils.smoothstep(wrist.distanceTo(SHOULDER), 0.11, 0.16));
   _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   // When reaching across the torso, bring the elbow in front of the rib cage.
   _pole.z +=

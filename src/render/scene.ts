@@ -20,9 +20,31 @@ import { SHOULDER } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
 import type { SolvedPose } from "../core/biomechanics";
 import type { JointName } from "../core/types";
+import type { renderProfile } from "./models";
 import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
+
+function shadePortrait(scene: Group) {
+  for (const name of ["Face", "FemaleFace"]) {
+    const head = scene.getObjectByName(name) as Mesh;
+    const positions = head.geometry.getAttribute("position");
+    const colors = head.geometry.getAttribute("color");
+    for (let i = 0; i < positions.count; i++) {
+      const x = Math.abs(positions.getX(i));
+      const y = positions.getY(i);
+      const front = MathUtils.smoothstep(positions.getZ(i), 0.025, 0.075);
+      const cheek = front * Math.exp(-(((x - 0.047) / 0.024) ** 2 + ((y - 0.274) / 0.022) ** 2));
+      const jaw = name === "Face" ? front * (1 - MathUtils.smoothstep(y, 0.221, 0.263)) : 0;
+      colors.setXYZ(
+        i,
+        colors.getX(i) * (1 - 0.23 * jaw),
+        colors.getY(i) * (1 - 0.16 * cheek - 0.17 * jaw),
+        colors.getZ(i) * (1 - 0.1 * cheek - 0.11 * jaw),
+      );
+    }
+  }
+}
 
 const BODY = new Vector3(0, 0.08, 0);
 /** The narrowest frame, as width over height, that still holds the signing space. */
@@ -43,13 +65,14 @@ export type Surface = { canvas: any; context?: any; pixelRatio: number };
 export async function createSignerScene(
   { canvas, context, pixelRatio }: Surface,
   models: { hand: ArrayBuffer; figure: ArrayBuffer },
+  profile: ReturnType<typeof renderProfile>,
 ) {
-  const renderer = new WebGPURenderer({ canvas, context, antialias: true, alpha: true });
+  const renderer = new WebGPURenderer({ canvas, context, antialias: !profile.lite, alpha: true });
   await renderer.init();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.setPixelRatio(pixelRatio);
+  renderer.setPixelRatio(Math.min(pixelRatio, profile.maxPixelRatio));
   // The app draws the background, so it follows light and dark mode.
   renderer.setClearColor(0, 0);
 
@@ -58,19 +81,19 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xfffaff, 0xe8cbbf, 1.18));
-  const sun = new DirectionalLight(0xfffaf7, 2.46);
-  sun.position.set(-0.82, 0.79, 1);
+  scene.add(new HemisphereLight(0xfff8f2, 0xe3cbca, 1.05));
+  const sun = new DirectionalLight(0xfff4ec, 2.65);
+  sun.position.set(-0.92, 0.88, 1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
   sun.shadow.normalBias = 0.0018;
-  sun.shadow.intensity = 0.42;
+  sun.shadow.intensity = 0.55;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const fill = new DirectionalLight(0xddeaff, 0.64);
+  const fill = new DirectionalLight(0xddeaff, 0.82);
   fill.position.set(0.8, 0.1, 0.6);
-  const rim = new DirectionalLight(0xe5edff, 2.08);
+  const rim = new DirectionalLight(0xffeee0, 2.55);
   rim.position.set(0.65, 0.58, -1);
   scene.add(fill, rim);
 
@@ -90,6 +113,7 @@ export async function createSignerScene(
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const figure = createFigure(body.scene);
+  shadePortrait(body.scene);
   const skin = new MeshStandardMaterial({ color: 0xc88866, emissive: 0x341b12, roughness: 0.58, vertexColors: true });
 
   const bind = {} as Skeleton;
@@ -171,6 +195,7 @@ export async function createSignerScene(
     /** Swaps in finer meshes, keeping the live bones, visibility and camera. */
     async refine(finer: { hand: ArrayBuffer; figure: ArrayBuffer }) {
       const [a, b] = await Promise.all([loader.parseAsync(finer.hand, ""), loader.parseAsync(finer.figure, "")]);
+      shadePortrait(b.scene);
       // Clones share geometry.
       const retired = new Set<Mesh["geometry"]>();
       const materials = new Set<MeshStandardMaterial>();
@@ -184,6 +209,7 @@ export async function createSignerScene(
           node.material = replacement.material;
         }
       });
+      figure.retireShirt(retired);
       retired.forEach((geometry) => geometry.dispose());
       for (const material of materials) {
         material.map?.dispose();
@@ -222,7 +248,6 @@ export async function createSignerScene(
       dominant.update(state.hand);
       other.update(state.other);
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
-      signer.updateMatrixWorld(true);
 
       const target = closeUp ? _target.copy(state.focus).applyQuaternion(signer.quaternion) : BODY;
       _offset.subVectors(camera.position, centre).setLength(closeUp ? 0.72 : 1.75);
@@ -242,6 +267,7 @@ export async function createSignerScene(
         camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
       }
       if (state.trail) {
+        dominant.hand.updateWorldMatrix(true, false);
         trail.add(_trailPoint.copy(state.hand.joints[state.trail].position).applyMatrix4(dominant.hand.matrixWorld));
       } else trail.clear();
       renderer.render(scene, camera);

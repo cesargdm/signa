@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Group, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { PLACES, solveElbow } from "../src/core/body";
+import { FOREARM_LENGTH, PLACES, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
 import { duration, signStates } from "../src/core/timeline";
 import { translate } from "../src/core/translate";
@@ -14,7 +14,7 @@ import { clearBody } from "../src/core/biomechanics";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
 import { createFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
-import { canUpgrade } from "../src/render/models";
+import { canUpgrade, renderProfile } from "../src/render/models";
 import { createTrail } from "../src/render/trail";
 
 async function loadBind(): Promise<Skeleton> {
@@ -123,6 +123,45 @@ describe("figure selection and motion", () => {
     expect(clearBody(cleared).hand.position.z).toBeCloseTo(cleared.hand.position.z, 5);
   });
 
+  test("limits wrist flexion and side bend independently through downward letters and transitions", () => {
+    const steps = figureTimeline(bind, translate("m ñ q", languages.lsm));
+    const total = duration(steps);
+    for (let i = 0; i <= 80; i++) {
+      const state = sampleFigure(steps, (total * i) / 80)!.state;
+      for (const { position, rotation, elbow } of [state.hand, state.other]) {
+        const local = elbow.clone().sub(position).normalize().applyQuaternion(rotation.clone().invert());
+        const flex = (Math.atan2(local.x, local.y) * 180) / Math.PI;
+        const side = (Math.asin(local.z) * 180) / Math.PI;
+        expect(flex).toBeWithin(-80.001, 70.001);
+        expect(side).toBeWithin(-22.001, 35.001);
+      }
+    }
+  });
+
+  test("mirrored hands meet without crossing during LIBRO", () => {
+    const steps = figureTimeline(bind, translate("libro", languages.lsm));
+    for (let i = 0; i <= 20; i++) {
+      const { hand } = sampleFigure(steps, (duration(steps) * i) / 20)!.state;
+      const edge = Math.max(
+        ...Object.values(hand.joints).map(
+          ({ position }) =>
+            position.clone().sub(hand.joints.wrist.position).applyQuaternion(hand.rotation).add(hand.position).x,
+        ),
+      );
+      expect(edge).toBeWithin(-0.018, -0.005);
+    }
+  });
+
+  test("an impossible reach moves the wrist instead of stretching or collapsing the arm", () => {
+    const raw = signStates(bind, word("REACH", { shape: shapes.flat, palm: "front", fingers: "up" }))[0]!;
+    for (const position of [SHOULDER, new Vector3(-1, 1, 1)]) {
+      const solved = clearBody({ ...raw, hand: { ...raw.hand, position } }).hand;
+      expect(solved.elbow.distanceTo(SHOULDER)).toBeCloseTo(UPPER_ARM, 5);
+      expect(solved.elbow.distanceTo(solved.position)).toBeCloseTo(FOREARM_LENGTH, 5);
+      expect(solved.position.distanceTo(SHOULDER)).toBeGreaterThan(0.1);
+    }
+  });
+
   test("sampleFigure handles empty steps and preserves immutability across transitions", () => {
     expect(sampleFigure([], 0)).toBeUndefined();
     const steps = figureTimeline(bind, translate("hola mundo", languages.lsm));
@@ -182,6 +221,21 @@ describe("render/trail: fingertip stroke line", () => {
 });
 
 describe("render/models: adaptive upgrade policy", () => {
+  test("software graphics, limited memory or few cores keep the lightweight profile", () => {
+    const fast = { hardwareConcurrency: 12, deviceMemory: 8 };
+    expect(renderProfile(fast).lite).toBe(false);
+    expect(renderProfile({}).lite).toBe(false);
+    for (const profile of [
+      renderProfile(fast, true),
+      renderProfile({ ...fast, deviceMemory: 2 }),
+      renderProfile({ hardwareConcurrency: 4 }),
+    ]) {
+      expect(profile.lite).toBe(true);
+      expect(profile.maxPixelRatio).toBeLessThan(renderProfile(fast).maxPixelRatio);
+      expect(profile.shadowSize).toBeLessThan(renderProfile(fast).shadowSize);
+    }
+  });
+
   test("respects saveData, slow effective types, downlink floor, and preview timing fallback", () => {
     expect(canUpgrade({ saveData: true, effectiveType: "4g", downlink: 50 }, 10)).toBe(false);
     expect(canUpgrade({ effectiveType: "slow-2g", downlink: 10 }, 10)).toBe(false);

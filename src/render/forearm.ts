@@ -29,6 +29,8 @@ const SHAFT_A = new Float32Array(FOREARM_RINGS);
 const SHAFT_B = new Float32Array(FOREARM_RINGS);
 const SHAFT_FLEX = new Float32Array(FOREARM_RINGS);
 const SHAFT_BLEND = new Float32Array(FOREARM_RINGS);
+const PROFILE_X = new Float32Array(FOREARM_RINGS * SIDES);
+const PROFILE_Z = new Float32Array(FOREARM_RINGS * SIDES);
 const RIM_WEIGHT = new Float32Array(5);
 for (let r = 0; r < FOREARM_RINGS; r++) {
   const t = r / FOREARM_RINGS;
@@ -38,6 +40,13 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
   SHAFT_T[r] = t;
   SHAFT_A[r] = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * Math.sin(Math.PI * t);
   SHAFT_B[r] = 0.0197 + 0.013 * t + 0.007 * bulge;
+  for (let s = 0; s < SIDES; s++) {
+    const x = COS_PHI[s]! * SHAFT_B[r]!;
+    const z = SIN_PHI[s]! * SHAFT_A[r]!;
+    const inv = 1 / Math.hypot(x, z);
+    PROFILE_X[r * SIDES + s] = x * inv;
+    PROFILE_Z[r * SIDES + s] = z * inv;
+  }
   SHAFT_FLEX[r] = t * (1 - u) * (1 - u) * 0.78;
   SHAFT_BLEND[r] = u * (2 - u);
   if (r < 5) RIM_WEIGHT[r] = (1 - r / 5) * (1 - r / 5);
@@ -113,7 +122,7 @@ export function createForearm(material: Material) {
   const next = new Vector3();
   const deep = new Vector3();
   const centre = new Vector3();
-  const axis = new Vector3();
+  const transport = new Quaternion();
   const rim = new Vector3();
   const rimRotX = new Float32Array(SIDES);
   const rimRotY = new Float32Array(SIDES);
@@ -184,6 +193,7 @@ export function createForearm(material: Material) {
       upper.subVectors(SHOULDER, elbow).normalize();
       v0.copy(elbow).addScaledVector(shaft, -0.04);
       v2.copy(elbow).addScaledVector(upper, 0.04);
+      const contraction = (1 - shaft.dot(upper)) * 0.5;
       const wristToV0 = wrist.distanceTo(v0);
 
       // Rotate the 32 wrist-rim normals once per frame instead of once per ring.
@@ -236,22 +246,15 @@ export function createForearm(material: Material) {
           const k = section - 8;
           centre.copy(v2).addScaledVector(upper, (k / 7) * 0.09);
           next.copy(upper);
-          a = b = UPPER_RAD[k - 1]!;
+          a = b = UPPER_RAD[k - 1]! + (contraction * 0.004 * k) / 7;
         }
 
         // Parallel transport keeps the cross section from twisting.
-        axis.crossVectors(tangent, next);
-        const axLenSq = axis.lengthSq();
-        if (axLenSq > 1e-10) {
-          const angle = Math.acos(Math.max(-1, Math.min(1, tangent.dot(next))));
-          axis.multiplyScalar(1 / Math.sqrt(axLenSq));
-          wide.applyAxisAngle(axis, angle);
-          deep.applyAxisAngle(axis, angle);
-        }
+        transport.setFromUnitVectors(tangent, next);
+        wide.applyQuaternion(transport);
+        deep.applyQuaternion(transport);
         tangent.copy(next);
 
-        const invA = capTip ? 0 : 1 / a;
-        const invB = capTip ? 0 : 1 / b;
         const rimBlend = r < 5 ? RIM_WEIGHT[r]! : 0;
         const base = r * SIDES * 3;
         const cx = centre.x,
@@ -269,12 +272,6 @@ export function createForearm(material: Material) {
         const dbx = dx * b,
           dby = dy * b,
           dbz = dz * b;
-        const wnx = wx * invA,
-          wny = wy * invA,
-          wnz = wz * invA;
-        const dnx = dx * invB,
-          dny = dy * invB,
-          dnz = dz * invB;
 
         for (let s = 0; s < SIDES; s++) {
           const c = COS_PHI[s]!;
@@ -289,18 +286,16 @@ export function createForearm(material: Material) {
             normArr[idx + 1] = shaft.y;
             normArr[idx + 2] = shaft.z;
           } else {
-            let nx = wnx * c + dnx * sn;
-            let ny = wny * c + dny * sn;
-            let nz = wnz * c + dnz * sn;
-            let invN = 1 / Math.hypot(nx, ny, nz);
-            nx *= invN;
-            ny *= invN;
-            nz *= invN;
+            const u = section < 0 ? PROFILE_X[r * SIDES + s]! : c;
+            const v = section < 0 ? PROFILE_Z[r * SIDES + s]! : sn;
+            let nx = wx * u + dx * v;
+            let ny = wy * u + dy * v;
+            let nz = wz * u + dz * v;
             if (rimBlend > 0) {
               nx += (rimRotX[s]! - nx) * rimBlend;
               ny += (rimRotY[s]! - ny) * rimBlend;
               nz += (rimRotZ[s]! - nz) * rimBlend;
-              invN = 1 / Math.hypot(nx, ny, nz);
+              const invN = 1 / Math.hypot(nx, ny, nz);
               nx *= invN;
               ny *= invN;
               nz *= invN;
