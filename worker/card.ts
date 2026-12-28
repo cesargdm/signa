@@ -46,7 +46,7 @@ export function cardSvg(text: string, lang: string) {
     `<text x="${WIDTH / 2}" y="${y}" text-anchor="middle" font-size="${font}" fill="${fill}">${escape(value)}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" font-family="Inter" font-weight="900">
 <rect width="${WIDTH}" height="${HEIGHT}" fill="#fff"/>
-${line("En Señas", 104, 48, "#0f172a")}
+${line("Signa", 104, 48, "#0f172a")}
 ${lines.map((value, i) => line(value, top + i * size + size * 0.36, size, "#1d4ed8")).join("\n")}
 ${line(subtitle, 562, 36, "#475569")}
 </svg>`;

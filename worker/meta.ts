@@ -14,7 +14,7 @@ export function withCard(page: Response, text: string, lang: string) {
     "og:image:alt": title,
     "og:locale": lang === "asl" ? "en_US" : "es_MX",
   };
-  let rewriter = new HTMLRewriter().on("title", { element: (e) => void e.setInnerContent(`${title} · En Señas`) });
+  let rewriter = new HTMLRewriter().on("title", { element: (e) => void e.setInnerContent(`${title} · Signa`) });
   for (const [property, value] of Object.entries(content)) {
     rewriter = rewriter.on(`meta[property="${property}"]`, { element: (e) => void e.setAttribute("content", value) });
   }

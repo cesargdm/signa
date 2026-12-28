@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "En Señas",
-  "short_name": "En Señas",
+  "name": "Signa",
+  "short_name": "Signa",
   "description": "Escribe o habla y una persona 3D lo seña en Lengua de Señas Mexicana o ASL.",
   "lang": "es-MX",
   "dir": "ltr",
