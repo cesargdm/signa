@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSMicrophoneUsageDescription": "The microphone is used to turn your voice into signs.",
+    "NSSpeechRecognitionUsageDescription": "Dictation is used to turn your voice into signs."
+  }
+}
