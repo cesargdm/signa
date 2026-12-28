@@ -5,11 +5,18 @@ import type { Skeleton } from "./rig";
 import { ease, timeline, type Step } from "./timeline";
 import type { Token } from "./translate";
 
-export type MotionStep = Omit<Step, "state"> & { state: SolvedPose; startsSign: boolean; cue?: BodyCue };
+export type MotionStep = Omit<Step, "state"> & {
+  state: SolvedPose;
+  torsoTurn: number;
+  startsSign: boolean;
+  cue?: BodyCue;
+};
 
 export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
   const steps = timeline(bind, tokens);
   const motion: MotionStep[] = [];
+  let start = 0;
+  let reach = 0;
   for (const token of tokens) {
     if (token.kind !== "sign") continue;
     const frames = token.sign.frames;
@@ -18,13 +25,22 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
       const frame = frames[i]!;
       const step = steps[motion.length]!;
       const fitted = fitPose(step.state, frame.at?.touch, frame.other?.at?.touch);
+      const pose = clearBody(fitted);
+      reach += pose.hand.elbow.z - pose.other.elbow.z;
       motion.push({
         ...step,
-        state: clearBody(fitted),
+        state: pose,
+        torsoTurn: 0,
         startsSign: i === 0,
         cue: profile.points[i]?.cue ?? profile.primaryCue,
       });
     }
+    // Keep the shoulders steady through repeated strokes and fingerspelled words.
+    if (steps[motion.length]?.word === motion.at(-1)?.word) continue;
+    const turn = Math.max(-3, Math.min(3, (reach / (motion.length - start)) * 12));
+    for (let i = start; i < motion.length; i++) motion[i]!.torsoTurn = turn;
+    start = motion.length;
+    reach = 0;
   }
   return motion;
 }
@@ -50,8 +66,19 @@ export function sampleFigure(steps: MotionStep[], time: number) {
   const step = steps[index]!;
   const previous = steps[index - 1];
   let state = step.state;
+  let torsoTurn = step.torsoTurn;
   if (previous && time < step.travel) {
-    state = time <= 0 ? previous.state : moveBetween(previous.state, state, time / step.travel, step.startsSign);
+    const t = time / step.travel;
+    state = time <= 0 ? previous.state : moveBetween(previous.state, state, t, step.startsSign);
+    torsoTurn = previous.torsoTurn + (torsoTurn - previous.torsoTurn) * ease(t);
   }
-  return { state, blink, label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word, cue: step.cue };
+  return {
+    state,
+    torsoTurn,
+    blink,
+    label: step.label,
+    word: step.word,
+    wordEnd: step.wordEnd ?? step.word,
+    cue: step.cue,
+  };
 }

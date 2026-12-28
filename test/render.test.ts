@@ -320,14 +320,31 @@ test("a narrow profile view leaves room for the extended hand throughout DISTRAÃ
   camera.zoom = camera.aspect / Math.max(0.85, phraseAspect(camera, steps, bind.wrist.position));
   camera.updateProjectionMatrix();
   const reach = steps.map(
-    ({ state: { hand } }) =>
+    ({ state: { hand, view }, torsoTurn }) =>
       hand.joints["index-finger-tip"].position
         .clone()
         .sub(bind.wrist.position)
         .applyQuaternion(hand.rotation)
         .add(hand.position)
+        .applyAxisAngle(new Vector3(0, 1, 0), ((view + torsoTurn) * Math.PI) / 180)
         .project(camera).x,
   );
   expect(Math.max(...reach)).toBeGreaterThan(0.8);
   expect(Math.max(...reach)).toBeLessThan(0.97);
+});
+
+test("the shoulders turn between signs without rocking on repeated strokes", () => {
+  const steps = figureTimeline(bind, translate("casa distraÃ­do", languages.lsm));
+  const next = steps.findIndex((step, i) => i > 0 && step.startsSign);
+  expect(next).toBeGreaterThan(0);
+  const start = duration(steps.slice(0, next));
+  const reach = steps[next]!;
+  expect(sampleFigure(steps, start)!.torsoTurn).toBe(0);
+  expect(reach.torsoTurn).toBeGreaterThan(0);
+  const between = sampleFigure(steps, start + reach.travel / 2)!.torsoTurn;
+  expect(between).toBeGreaterThan(0);
+  expect(between).toBeLessThan(reach.torsoTurn);
+  for (const step of steps.slice(next)) expect(step.torsoTurn).toBe(reach.torsoTurn);
+  const spelling = figureTimeline(bind, translate("xyz", languages.lsm));
+  expect(new Set(spelling.map((step) => step.torsoTurn)).size).toBe(1);
 });
