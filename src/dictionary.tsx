@@ -139,7 +139,7 @@ export function DictionaryModal({
 
   const footer = (
     <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 18 }}>
-      {link(t("Código en GitHub"), "https://github.com/cesargdm/text-to-sign")}
+      {link(t("Código en GitHub"), "https://github.com/cesargdm/signa")}
       {link(t("Solo uso no comercial"), "https://polyformproject.org/licenses/noncommercial/1.0.0")}
       {link(t("Licencias de terceros"), `${SITE}/third-party-licenses.txt`)}
     </View>
