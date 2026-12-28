@@ -39,14 +39,20 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
   const bulge = Math.exp(-(dt * dt));
   const u = r < WRIST_RINGS ? r / WRIST_RINGS : 1;
   SHAFT_T[r] = t;
-  const a = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * Math.sin(Math.PI * t);
+  const taper = Math.sin(Math.PI * t);
+  const tendons = Math.sin(Math.PI * Math.min(1, t / 0.5)) ** 2;
+  const elbowBlend = Math.max(0, 4 * t - 3) ** 2;
+  const a = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * taper;
   const b = 0.0197 + 0.013 * t + 0.007 * bulge;
   for (let s = 0; s < SIDES; s++) {
     const c = COS_PHI[s]!;
     const sn = SIN_PHI[s]!;
-    const relief = Math.sin(Math.PI * t) * (0.0014 * c - 0.001 * sn * c + 0.0012 * (4 * c ** 3 - 3 * c));
-    SECTION_X[r * SIDES + s] = c * (a + relief);
-    SECTION_Z[r * SIDES + s] = sn * (b + relief);
+    const ridge = Math.exp(-(((c - 0.2 + 0.28 * t) / 0.21) ** 2));
+    const relief =
+      taper * (0.0014 * c - 0.002 * sn * c + 0.002 * (4 * c ** 3 - 3 * c)) +
+      tendons * (0.0013 * ridge - 0.0006 * sn ** 2);
+    SECTION_X[r * SIDES + s] = c * ((a + relief) * (1 - elbowBlend) + 0.036 * elbowBlend);
+    SECTION_Z[r * SIDES + s] = sn * ((b + relief) * (1 - elbowBlend) + 0.036 * elbowBlend);
   }
   SHAFT_FLEX[r] = t * (1 - u) * (1 - u) * 0.78;
   SHAFT_BLEND[r] = u * (2 - u);
@@ -76,13 +82,12 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
 
 const CAP_SIN = new Float32Array(RINGS - FOREARM_RINGS);
 const CAP_RAD = new Float32Array(RINGS - FOREARM_RINGS);
-const UPPER_RAD = new Float32Array(7);
+
 for (let s = 0; s < CAP_SIN.length; s++) {
   const angle = (s / (CAP_SIN.length - 1)) * (Math.PI * 0.5);
   CAP_SIN[s] = Math.sin(angle);
   CAP_RAD[s] = 0.036 * Math.cos(angle);
 }
-for (let k = 1; k <= 7; k++) UPPER_RAD[k - 1] = 0.036 + 0.009 * Math.sin((k / 7) * Math.PI * 0.59);
 
 const skinTones = new Uint8Array(RINGS * SIDES * 3);
 for (let r = 0; r < RINGS; r++) {
@@ -91,9 +96,9 @@ for (let r = 0; r < RINGS; r++) {
   const wrist = Math.sin(Math.min(1, r / WRIST_RINGS) * Math.PI);
   for (let s = 0; s < SIDES; s++) {
     const i = (r * SIDES + s) * 3;
-    const grain = Math.sin(41 * s + 17 * r) * Math.sin(23 * s - 11 * r);
+    const grain = Math.sin(i * i) * Math.cos(17 * i);
     const shade =
-      1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2 - Math.min(1, r / 6) * (0.035 + 0.033 * grain);
+      1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2 - Math.min(1, r / 6) * (0.045 + 0.045 * grain);
     skinTones[i] = 255 * shade;
     skinTones[i + 1] = 255 * shade * (1 - 0.16 * elbow);
     skinTones[i + 2] = 255 * shade * (1 - 0.08 * elbow);
@@ -218,6 +223,9 @@ export function createForearm(material: Material) {
       v0.copy(elbow).addScaledVector(shaft, -0.04);
       v2.copy(elbow).addScaledVector(upper, 0.04);
       const contraction = (1 - shaft.dot(upper)) * 0.5;
+      // Above 90° the outer bend stretches most at the midpoint of the Bézier.
+      const bendBias = 3 * Math.max(0, contraction - 0.5) ** 2;
+      const growth = 0.009 + contraction * 0.004;
       const wristToV0 = wrist.distanceTo(v0);
 
       // Rotate the 32 wrist-rim normals once per frame instead of once per ring.
@@ -250,7 +258,8 @@ export function createForearm(material: Material) {
           slope = CAP_SIN[section]!;
           radial = radius / 0.036;
         } else if (section <= 8) {
-          const u = section * 0.125;
+          const offset = section * 0.25 - 1;
+          const u = 0.5 + 0.5 * offset * (1 - bendBias * (1 - offset * offset));
           const mu = 1 - u;
           centre.set(
             mu * mu * v0.x + 2 * mu * u * elbow.x + u * u * v2.x,
@@ -266,10 +275,13 @@ export function createForearm(material: Material) {
             .normalize();
           radius = 0.036;
         } else {
-          const k = section - 8;
-          centre.copy(v2).addScaledVector(upper, (k / 7) * 0.09);
+          const t = (section - 8) / 7;
+          centre.copy(v2).addScaledVector(upper, t * 0.09);
           next.copy(upper);
-          radius = UPPER_RAD[k - 1]! + (contraction * 0.004 * k) / 7;
+          radius = 0.036 + growth * t * t * (3 - 2 * t);
+          const derivative = (6 * growth * t * (1 - t)) / 0.09;
+          radial = 1 / Math.sqrt(1 + derivative * derivative);
+          slope = -derivative * radial;
         }
 
         // Parallel transport keeps the cross section from twisting.
