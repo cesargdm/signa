@@ -1,5 +1,6 @@
 {
   "ios": {
+    "NSPhotoLibraryUsageDescription": "Signa only accesses your photos if you choose to save or share a file.",
     "NSMicrophoneUsageDescription": "The microphone is used to turn your voice into signs.",
     "NSSpeechRecognitionUsageDescription": "Dictation is used to turn your voice into signs."
   }
