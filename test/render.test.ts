@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PerspectiveCamera, Group, Mesh, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
+import { PerspectiveCamera, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, PLACES, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
@@ -90,6 +90,28 @@ describe("core/contacts: fitPose and flexFingers", () => {
 });
 
 describe("figure selection and motion", () => {
+  test("short hair covers the scalp above both ears at both detail levels", async () => {
+    for (const model of ["signer", "signer-lite"]) {
+      const { scene } = await new GLTFLoader().parseAsync(
+        await Bun.file("src/render/" + model + ".glb").arrayBuffer(),
+        "",
+      );
+      scene.updateMatrixWorld(true);
+      const hair = scene.getObjectByName("Hair")!;
+      const face = scene.getObjectByName("Face")!;
+      for (const side of [-1, 1]) {
+        for (const y of [0.322, 0.333, 0.345]) {
+          for (const z of [-0.02, 0, 0.015]) {
+            const ray = new Raycaster(new Vector3(side * 0.2, y, z), new Vector3(-side, 0, 0));
+            expect(ray.intersectObject(hair, false)[0]!.distance).toBeLessThan(
+              ray.intersectObject(face, false)[0]!.distance,
+            );
+          }
+        }
+      }
+    }
+  });
+
   test("createFigure toggles male/female face and hair visibility exclusively", () => {
     const scene = new Group();
     for (const name of ["Face", "FemaleFace", "Hair", "LongHair"]) {
