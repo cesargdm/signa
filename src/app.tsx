@@ -39,6 +39,7 @@ const SITE = "https://signa.cesargdm.com";
 const web = Platform.OS === "web";
 const params = new URLSearchParams(web ? location.search : "");
 const page = web ? wordPath(location.pathname) : undefined;
+if (web && location.pathname === "/en") params.set("lang", "asl");
 if (page) {
   params.set("lang", page.lang);
   params.set("text", page.word);

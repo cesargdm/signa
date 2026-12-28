@@ -2,7 +2,7 @@
 
 Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or American Sign Language (ASL).
 
-**Demo:** https://signa.cesargdm.com
+**Demo:** https://signa.cesargdm.com · [English](https://signa.cesargdm.com/en) · [LSM signs](https://signa.cesargdm.com/lsm) · [ASL signs](https://signa.cesargdm.com/asl)
 
 One Expo app for the web, iOS and Android. Signing works offline: on the web after the first visit.
 
