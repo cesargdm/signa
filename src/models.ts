@@ -22,8 +22,8 @@ async function pair(a: number, b: number, signal?: AbortSignal): Promise<Models>
   return { hand: first, figure: second };
 }
 
-/** The web starts with light meshes and upgrades when the link allows; native apps carry the full ones. */
-export async function loadModels(sheet: boolean) {
+export async function loadModels(lite: boolean, sheet: boolean) {
+  if (lite) return { models: await pair(lightHand, lightFigure).catch(() => pair(hand, figure)) };
   if (Platform.OS !== "web" || sheet) return { models: await pair(hand, figure) };
   const start = performance.now();
   const preview = await pair(lightHand, lightFigure).catch(() => null);
