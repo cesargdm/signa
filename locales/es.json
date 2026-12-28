@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSMicrophoneUsageDescription": "El micrófono se usa para convertir tu voz en señas.",
+    "NSSpeechRecognitionUsageDescription": "El dictado se usa para convertir tu voz en señas."
+  }
+}

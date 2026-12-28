@@ -5,6 +5,7 @@
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/", "/card.png"] },
   "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   "routes": [
+    { "pattern": "signa.cesargdm.com", "custom_domain": true },
     { "pattern": "ensenas.cesargdm.com", "custom_domain": true },
     { "pattern": "texttosign.cesargdm.com", "custom_domain": true }
   ],

@@ -5,7 +5,7 @@ const html = await Bun.file("public/index.html").text();
 
 test("every file the page and manifest point to on our domain exists", async () => {
   const manifest = await Bun.file("public/site.webmanifest").json();
-  const linked = [...html.matchAll(/(?:https:\/\/ensenas\.cesargdm\.com|href=")\/([\w.-]+\.\w+)/g)].map((m) => m[1]!);
+  const linked = [...html.matchAll(/(?:https:\/\/signa\.cesargdm\.com|href=")\/([\w.-]+\.\w+)/g)].map((m) => m[1]!);
   const missing = [];
   for (const file of [
     ...linked,
@@ -39,6 +39,7 @@ test("wrangler.jsonc points assets to ./dist and configures custom production do
   const wrangler = await Bun.file("wrangler.jsonc").json();
   expect(wrangler.assets?.directory).toBe("./dist");
   const domains = wrangler.routes.map((r: { pattern: string }) => r.pattern);
+  expect(domains).toContain("signa.cesargdm.com");
   expect(domains).toContain("ensenas.cesargdm.com");
   expect(domains).toContain("texttosign.cesargdm.com");
 });

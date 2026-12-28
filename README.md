@@ -1,8 +1,8 @@
-# Signa (text-to-sign)
+# Signa
 
 Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or American Sign Language (ASL).
 
-**Demo:** https://ensenas.cesargdm.com
+**Demo:** https://signa.cesargdm.com
 
 One Expo app for the web, iOS and Android. Signing works offline: on the web after the first visit.
 

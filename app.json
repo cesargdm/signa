@@ -1,14 +1,35 @@
 {
   "expo": {
     "name": "Signa",
-    "slug": "ensenas",
-    "scheme": "ensenas",
+    "slug": "signa",
+    "scheme": "signa",
     "version": "1.0.0",
-    "icon": "./public/icon-512.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "ios": { "bundleIdentifier": "com.cesargdm.ensenas", "supportsTablet": true },
-    "android": { "package": "com.cesargdm.ensenas" },
-    "web": { "output": "single", "bundler": "metro" },
+    "ios": {
+      "bundleIdentifier": "com.cesargdm.signa",
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "El dictado se usa para convertir tu voz en señas.",
+        "NSMicrophoneUsageDescription": "El micrófono se usa para convertir tu voz en señas.",
+        "CFBundleAllowMixedLocalizations": true
+      }
+    },
+    "android": {
+      "package": "com.cesargdm.signa",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2f3d52"
+      },
+      "permissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro"
+    },
     "plugins": [
       "expo-asset",
       "expo-status-bar",
@@ -20,6 +41,16 @@
           "speechRecognitionPermission": "El dictado se usa para convertir tu voz en señas."
         }
       ]
-    ]
+    ],
+    "owner": "cesargdm",
+    "extra": {
+      "eas": {
+        "projectId": "f3803299-8f00-4a7c-864e-179d0b6eddfa"
+      }
+    },
+    "locales": {
+      "es": "./locales/es.json",
+      "en": "./locales/en.json"
+    }
   }
 }
