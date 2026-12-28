@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Group, Mesh, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
+import { PerspectiveCamera, Group, Mesh, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, PLACES, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
@@ -12,6 +12,7 @@ import { shapes } from "../src/languages/shapes";
 import { fitPose, flexFingers } from "../src/core/contacts";
 import { clearBody, moveBetween } from "../src/core/biomechanics";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
+import { phraseAspect } from "../src/render/framing";
 import { createFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
 import { canUpgrade, renderProfile } from "../src/render/models";
@@ -308,4 +309,25 @@ describe("render/models: adaptive upgrade policy", () => {
     expect(canUpgrade(undefined, 3799)).toBe(true);
     expect(canUpgrade(undefined, 3800)).toBe(false);
   });
+});
+
+test("a narrow profile view leaves room for the extended hand throughout DISTRAÍDO", () => {
+  const steps = figureTimeline(bind, translate("distraído", languages.lsm));
+  const camera = new PerspectiveCamera(26, 375 / 932);
+  const target = new Vector3(0, 0.08, 0.165);
+  camera.position.set(-1, 0.05, 0).setLength(1.75).add(target);
+  camera.lookAt(target);
+  camera.zoom = camera.aspect / Math.max(0.85, phraseAspect(camera, steps, bind.wrist.position));
+  camera.updateProjectionMatrix();
+  const reach = steps.map(
+    ({ state: { hand } }) =>
+      hand.joints["index-finger-tip"].position
+        .clone()
+        .sub(bind.wrist.position)
+        .applyQuaternion(hand.rotation)
+        .add(hand.position)
+        .project(camera).x,
+  );
+  expect(Math.max(...reach)).toBeGreaterThan(0.8);
+  expect(Math.max(...reach)).toBeLessThan(0.97);
 });
