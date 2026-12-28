@@ -236,6 +236,18 @@ test("both hand meshes meet the arm through the sharp wrist bend in LSM Q", asyn
   }
 });
 
+test("ASL EAT keeps the thumb against both fingertip pads through the stroke", () => {
+  const steps = figureTimeline(bind, translate("eat", languages.asl));
+  for (const t of [0, 0.5, 1]) {
+    const { joints } = sampleFigure(steps, t * duration(steps))!.state.hand;
+    for (const finger of ["index-finger-tip", "middle-finger-tip"] as const) {
+      const gap = joints["thumb-tip"].position.distanceTo(joints[finger].position);
+      expect(gap).toBeGreaterThan(0.015);
+      expect(gap).toBeLessThan(0.018);
+    }
+  }
+});
+
 test("R crosses the index and middle fingers with room for both pads", () => {
   const steps = figureTimeline(bind, translate("r", languages.lsm));
   const { joints } = sampleFigure(steps, 0)!.state.hand;
