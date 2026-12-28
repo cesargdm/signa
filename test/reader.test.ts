@@ -9,6 +9,7 @@ import type { Skeleton } from "../src/core/rig";
 import { duration, signStates, type HandState } from "../src/core/timeline";
 import type { JointName } from "../src/core/types";
 import { languages } from "../src/languages";
+import { createCameraTracker } from "../src/reader/camera";
 import { analyzeHand, type Point3 } from "../src/reader/features";
 import { describeSequence, matchSequence, analyzeSequence, type Observation } from "../src/reader/sequence";
 import poses from "../src/reader/poses.json";
@@ -937,6 +938,7 @@ describe("unified real-time sign-to-speech pipeline", () => {
       pose[11] = toCam({ x: 0.181, y: 0.115 });
       pose[12] = toCam({ x: -0.181, y: 0.115 });
       return {
+        pose,
         body: bodyFrameFromPose(pose, aspect)!,
         toCam,
         toHand: (pts: Point3[]) => pts.map((p) => ({ x: ox + hs * p.x * scale, y: oy + p.y * scale, z: p.z * scale })),
@@ -953,6 +955,32 @@ describe("unified real-time sign-to-speech pipeline", () => {
       expect(String(camRes.cue)).toBe(place);
       expect(Math.abs(figRes.by - camRes.by)).toBeLessThan(0.02);
     }
+
+    const track = createCameraTracker();
+    const { pose, toHand: toCamera } = makePose();
+    const upperBody = pose.slice(0, 13).map((p) => ({ ...p, y: p.y * aspect }));
+    const father = languages.asl.words.father!;
+    const steps = figureTimeline(bind, [{ kind: "sign", text: father.gloss, sign: father }]);
+    const seated = createUnifiedReader(bind, "asl");
+    const seen: string[] = [];
+    for (let i = 0, t = steps[0]!.travel; t < duration(steps); i++, t += 80) {
+      const { hand, other } = sampleFigure(steps, t)!.state;
+      const active = toCamera(projectHand(hand));
+      const lap = toCamera(projectHand(other)).map((p) => ({ ...p, x: 1 - p.x, y: p.y - 0.1 }));
+      const { hands, body } = track(
+        t,
+        1,
+        i >= 2 && i <= 4 ? undefined : upperBody,
+        i % 2 ? [lap, active] : [active, lap],
+      );
+      expect(hands.map((h) => h.index)).toEqual([i % 2]);
+      const step = seated.step(hands[0]!.points, [], false, t, body);
+      if (step.commit) seen.push(step.commit.text);
+    }
+    const tail = seated.flush();
+    if (tail) seen.push(tail.text);
+    expect(seen).toEqual(["FATHER"]);
+    expect(track(duration(steps) + 500, 1, undefined, []).body).toBeUndefined();
 
     // 2. Text-to-Sign motion timeline exposes canonical body cues.
     const holaSteps = figureTimeline(bind, [{ kind: "sign", text: "hola", sign: languages.lsm.words.hola! }]);
@@ -1048,5 +1076,18 @@ describe("unified real-time sign-to-speech pipeline", () => {
     expect(unified.step(inSpace, [], false, 550, fig).commit).toBeUndefined();
     expect(unified.step(inSpace, [], false, 700, fig).commit).toBeUndefined();
     expect(unified.step(inSpace, [], false, 950, fig).commit).toEqual({ text: "B", kind: "letter" });
+
+    const fist = getTemplateLandmarks("lsm", "A")!;
+    const lowered = placeHandAt(fist, { x: -0.2, y: 0.11 });
+    expect(unified.step(lowered, [], false, 1000, fig).commit).toBeUndefined();
+    expect(unified.step([], [], false, 1600).commit).toBeUndefined();
+    expect(unified.step([], [], false, 2300).commit).toEqual({ text: " ", kind: "space" });
+    expect(unified.step([], [], false, 2600).commit).toBeUndefined();
+
+    const byEar = placeHandAt(fist, { x: -0.13, y: -0.29 });
+    for (const hand of [lowered, byEar]) {
+      const reader = createUnifiedReader(bind, "lsm");
+      for (let t = 0; t <= 480; t += 80) expect(reader.step(hand, [], false, t, fig).commit).toBeUndefined();
+    }
   });
 });

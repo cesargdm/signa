@@ -241,9 +241,9 @@ export function createUnifiedReader(
         rec.confidence = 95;
       }
 
-      // Head contact rules out fingerspelling.
-      if (bodySpace?.onHead) {
-        speller.reset();
+      // A hand lowering to the lap or touching the head can briefly resemble a held letter.
+      if (bodySpace && (bodySpace.onHead || bodySpace.by < -0.5 || bodySpace.zone === "headUpper")) {
+        speller.releaseHold();
         motion.reset();
         temporal.reset();
         return {

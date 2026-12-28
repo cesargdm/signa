@@ -821,15 +821,20 @@ export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") 
   let spaceInserted = true;
   let suppressedShapes: Set<string> | undefined;
 
+  function releaseHold() {
+    held = "";
+    since = 0;
+    written = "";
+    missStreak = 0;
+    suppressedShapes = undefined;
+  }
+
   return {
+    releaseHold,
     reset() {
-      held = "";
-      since = 0;
-      written = "";
-      missStreak = 0;
+      releaseHold();
       lastHandTime = -1;
       spaceInserted = true;
-      suppressedShapes = undefined;
     },
     step(
       letter: string,
@@ -855,10 +860,7 @@ export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") 
       }
 
       if (!hasHand) {
-        held = "";
-        written = "";
-        missStreak = 0;
-        suppressedShapes = undefined;
+        releaseHold();
         if (!spaceInserted && lastHandTime >= 0 && time - lastHandTime > 1200) {
           spaceInserted = true;
           return { commit: " ", candidate: "", progress: 0 };

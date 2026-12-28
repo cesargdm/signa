@@ -1,10 +1,11 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
-import { bodyFrameFromPose, smoothBodyFrame, type BodyLandmarks } from "../core/cues";
+import type { PosePoint } from "../core/cues";
 import { localize, translator } from "../i18n";
 import { languages } from "../languages";
 import { maxSpeechInputLength, speakOwned, stopOwned } from "../voice";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
+import { createCameraTracker } from "./camera";
 import type { Point3 } from "./features";
 import { analyzeAndRecognize, getTemplateLandmarks, supportedSymbols, symbolReadings } from "./recognize";
 import { createTranscriptSpeech, createUnifiedReader, type CommitEvent } from "./unified";
@@ -53,7 +54,6 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const seekTimerRef = useRef(0);
   const detectorRef = useRef<HandLandmarker | undefined>(undefined);
   const poseDetectorRef = useRef<PoseLandmarker | undefined>(undefined);
-  const bodyRef = useRef<BodyLandmarks | undefined>(undefined);
   const urlRef = useRef("");
   const readerRef = useRef<ReturnType<typeof createUnifiedReader> | undefined>(undefined);
   const speechStateRef = useRef(createTranscriptSpeech());
@@ -204,7 +204,6 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       detectorRef.current = undefined;
       poseDetectorRef.current?.close();
       poseDetectorRef.current = undefined;
-      bodyRef.current = undefined;
       sessionNoticeRef.current = message;
       setStatusText(message ? translator(liveRef.current.lang)(message) : "");
       setProgress(0);
@@ -345,7 +344,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           return;
         }
         const model = handModel;
-        bodyRef.current = undefined;
+        const track = createCameraTracker();
 
         const video = videoRef.current;
         if (!video) {
@@ -402,33 +401,27 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               const t0 = performance.now();
               const result = model.detectForVideo(video, mpTs);
               const aspect = video.videoHeight / video.videoWidth;
-              if (poseModel) {
-                try {
-                  const poseRes = poseModel.detectForVideo(video, mpTs);
-                  const rawPose = poseRes.landmarks[0];
-                  const nextBody = rawPose ? bodyFrameFromPose(rawPose, aspect) : undefined;
-                  bodyRef.current = nextBody ? smoothBodyFrame(bodyRef.current, nextBody) : undefined;
-                } catch {
-                  // Pose tracking is additive; keep hand recognition running on pose hiccups.
-                }
+              let pose: PosePoint[] | undefined;
+              try {
+                pose = poseModel?.detectForVideo(video, mpTs).landmarks[0];
+              } catch {
+                // A pose detection failure should not interrupt hand recognition.
               }
-              const hand = result.landmarks[0];
-              const otherRaw = result.landmarks[1];
-              const reportedLeft = result.handedness[0]?.[0]?.categoryName === "Left";
-              const scale = (p: Point3) => ({ x: p.x, y: p.y * aspect, z: p.z });
-              const pts = hand ? hand.map(scale) : [];
-              const otherPts = otherRaw ? otherRaw.map(scale) : [];
-              const worldPts = result.worldLandmarks?.[0];
-
-              const out = reader.step(pts, otherPts, reportedLeft, time, bodyRef.current, worldPts);
+              const {
+                body,
+                hands: [hand, other],
+              } = track(time, aspect, pose, result.landmarks);
+              const reportedLeft = hand ? result.handedness[hand.index]?.[0]?.categoryName === "Left" : false;
+              const worldPts = hand && result.worldLandmarks?.[hand.index];
+              const out = reader.step(hand?.points ?? [], other?.points ?? [], reportedLeft, time, body, worldPts);
               const inferenceMs = performance.now() - t0;
 
               syncCanvasSize(video.videoWidth, video.videoHeight);
               const trailRaw = out.trail.map((p) => ({ x: p.x, y: p.y / aspect, z: p.z }));
               const debugFrame = {
-                rawLandmarks: hand,
-                other: otherRaw,
-                body: bodyRef.current,
+                rawLandmarks: hand?.raw,
+                other: other?.raw,
+                body,
                 bodyAspect: aspect,
                 bodyCue: out.bodyCue,
                 result: out.recognition,
