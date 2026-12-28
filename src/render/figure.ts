@@ -6,6 +6,17 @@ export function createFigure(scene: Object3D) {
   const shortHair = scene.getObjectByName("Hair")!;
   const longHair = scene.getObjectByName("LongHair")!;
   const shirt = scene.getObjectByName("Jersey");
+  let asl = false;
+  function selectPortrait() {
+    if (shortHair instanceof Mesh) shortHair.material.color.setHex(asl ? 0xffdfc4 : 0xc5bdb9);
+    if (longHair instanceof Mesh) longHair.material.color.setHex(asl ? 0xf0d6c6 : 0xcfc6c3);
+    for (const head of [male, female]) {
+      if (!(head instanceof Mesh) || !head.material.map) continue;
+      // The two portraits share one atlas per head in both detail levels.
+      head.material.map.repeat.x = 0.5;
+      head.material.map.offset.x = asl ? 0.5 : 0;
+    }
+  }
   let original: BufferGeometry | undefined;
   let fitted: BufferGeometry | undefined;
   function fitShirt() {
@@ -46,10 +57,13 @@ export function createFigure(scene: Object3D) {
     retireShirt(retired: Set<BufferGeometry>) {
       if (original) retired.add(original);
       if (fitted) retired.add(fitted);
+      selectPortrait();
       fitShirt();
     },
     scene,
-    setFace(face: string) {
+    setFace(face: string, language = "lsm") {
+      asl = language === "asl";
+      selectPortrait();
       longHair.visible = female.visible = face === "female";
       shortHair.visible = male.visible = !female.visible;
       fitShirt();

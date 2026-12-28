@@ -10,7 +10,7 @@ import { languages } from "../src/languages";
 import { on, word } from "../src/languages/build";
 import { shapes } from "../src/languages/shapes";
 import { fitPose, flexFingers } from "../src/core/contacts";
-import { clearBody } from "../src/core/biomechanics";
+import { clearBody, moveBetween } from "../src/core/biomechanics";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
 import { createFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
@@ -121,6 +121,28 @@ describe("figure selection and motion", () => {
     expect(cleared.hand.position.z).toBeGreaterThan(penetrating.hand.position.z + 0.03);
     // Applying clearBody a second time is idempotent (already outside the ellipsoid).
     expect(clearBody(cleared).hand.position.z).toBeCloseTo(cleared.hand.position.z, 5);
+  });
+
+  test("thumb joints bend locally and wrist rolls stay continuous through signing transitions", () => {
+    for (const sign of [languages.lsm.words.zorro!, languages.lsm.words.febrero!, languages.asl.words.noise!]) {
+      const steps = figureTimeline(bind, [{ kind: "sign", sign, text: sign.gloss }]);
+      for (let i = 1; i < steps.length; i++) {
+        const from = steps[i - 1]!.state;
+        const to = steps[i]!.state;
+        let previous = from.hand;
+        for (let j = 1; j <= 12; j++) {
+          const hand = j === 12 ? to.hand : moveBetween(from, to, j / 12, false).hand;
+          expect(hand.rotation.length()).toBeCloseTo(1, 6);
+          expect(hand.rotation.angleTo(previous.rotation)).toBeLessThan(Math.PI / 3);
+          const joints = hand.joints;
+          const distal = joints["thumb-phalanx-distal"].position;
+          const incoming = distal.clone().sub(joints["thumb-phalanx-proximal"].position);
+          const outgoing = joints["thumb-tip"].position.clone().sub(distal);
+          expect(incoming.angleTo(outgoing)).toBeLessThan(Math.PI / 2);
+          previous = hand;
+        }
+      }
+    }
   });
 
   test("limits wrist flexion and side bend independently through downward letters and transitions", () => {

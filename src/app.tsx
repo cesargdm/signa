@@ -372,9 +372,9 @@ export function App() {
     }
   }, [scene, heights]);
   useEffect(() => {
-    scene?.setFace(face);
+    scene?.setFace(face, lang);
     player.current.dirty = true;
-  }, [scene, face]);
+  }, [scene, face, lang]);
   useEffect(() => {
     scene?.look(angle);
     player.current.dirty = true;
@@ -891,7 +891,7 @@ async function renderSheet(scene: Scene, lang: LanguageId) {
   const only = groups[params.get("only") as keyof typeof groups];
   const signs = new Set(only ?? [...Object.values(letters), ...Object.values(words)]);
   const canvas = document.querySelector("canvas")!;
-  scene.setFace(params.get("face") === "female" ? "female" : "male");
+  scene.setFace(params.get("face") === "female" ? "female" : "male", lang);
   const sheet = document.createElement("div");
   sheet.style.cssText =
     "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
