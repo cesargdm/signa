@@ -144,6 +144,7 @@ export function createForearm(material: Material) {
   const axisAtWrist = new Vector3();
   const flex = new Vector3();
   const upper = new Vector3();
+  const inward = new Vector3();
   const v0 = new Vector3();
   const v2 = new Vector3();
   const wide = new Vector3();
@@ -222,7 +223,13 @@ export function createForearm(material: Material) {
       upper.subVectors(SHOULDER, elbow).normalize();
       v0.copy(elbow).addScaledVector(shaft, -0.04);
       v2.copy(elbow).addScaledVector(upper, 0.04);
-      const contraction = (1 - shaft.dot(upper)) * 0.5;
+      const alignment = shaft.dot(upper);
+      const contraction = (1 - alignment) * 0.5;
+      inward
+        .copy(upper)
+        .multiplyScalar(alignment)
+        .sub(shaft)
+        .multiplyScalar(0.006 * contraction);
       // Above 90° the outer bend stretches most at the midpoint of the Bézier.
       const bendBias = 3 * Math.max(0, contraction - 0.5) ** 2;
       const growth = 0.009 + contraction * 0.004;
@@ -277,7 +284,13 @@ export function createForearm(material: Material) {
         } else {
           const t = (section - 8) / 7;
           centre.copy(v2).addScaledVector(upper, t * 0.09);
-          next.copy(upper);
+          // Follow the plane of elbow flexion, independent of forearm roll.
+          const arch = 4 * t * (1 - t);
+          centre.addScaledVector(inward, arch * arch);
+          next
+            .copy(upper)
+            .addScaledVector(inward, (8 * arch * (1 - 2 * t)) / 0.09)
+            .normalize();
           radius = 0.036 + growth * t * t * (3 - 2 * t);
           const derivative = (6 * growth * t * (1 - t)) / 0.09;
           radial = 1 / Math.sqrt(1 + derivative * derivative);

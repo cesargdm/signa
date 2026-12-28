@@ -279,6 +279,11 @@ describe("render/forearm: createForearm mesh generation", () => {
         longest = Math.max(longest, point(i).distanceTo(point(i + 32)));
       }
       expect(longest).toBeLessThan(0.022);
+      const middle = point(44 * 32).lerp(point(44 * 32 + 16), 0.5);
+      expect(middle.z).toBeGreaterThan(elbow.z);
+      expect(middle.x).toBeCloseTo(elbow.x, 5);
+      const cuff = point(47 * 32).lerp(point(47 * 32 + 16), 0.5);
+      expect(cuff.z).toBeCloseTo(elbow.z, 5);
     }
   });
 
