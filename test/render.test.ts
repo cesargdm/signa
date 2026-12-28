@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { PerspectiveCamera, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, SkinnedMesh, Vector3 } from "three";
+import {
+  PerspectiveCamera,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  Quaternion,
+  Raycaster,
+  SkinnedMesh,
+  Vector3,
+} from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, PLACES, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
@@ -254,6 +264,24 @@ describe("figure selection and motion", () => {
 });
 
 describe("render/forearm: createForearm mesh generation", () => {
+  test("deep flexion keeps the outer elbow rounded without stretching a single segment across the joint", () => {
+    const arm = createForearm(new MeshBasicMaterial());
+    const elbow = SHOULDER.clone().add(new Vector3(0, -UPPER_ARM, 0));
+    const positions = arm.mesh.geometry.getAttribute("position");
+    const point = (i: number) => new Vector3().fromBufferAttribute(positions, i);
+    for (const degrees of [90, 120, 135, 150, 159]) {
+      const angle = (degrees * Math.PI) / 180;
+      const along = new Vector3(0, Math.cos(angle), -Math.sin(angle));
+      const wrist = elbow.clone().addScaledVector(along, -FOREARM_LENGTH);
+      arm.update(wrist, along, elbow, new Quaternion().setFromUnitVectors(FOREARM, along), true);
+      let longest = 0;
+      for (let i = 32 * 32; i < 40 * 32; i++) {
+        longest = Math.max(longest, point(i).distanceTo(point(i + 32)));
+      }
+      expect(longest).toBeLessThan(0.022);
+    }
+  });
+
   test("produces finite vertices and unit normals for both upper-arm and rounded-elbow modes", () => {
     const arm = createForearm(new MeshBasicMaterial());
     const orientation = orient("front", "up");
