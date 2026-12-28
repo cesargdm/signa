@@ -15,9 +15,12 @@ import {
   type CommitEvent,
   type ReaderScope,
 } from "./unified";
+import { signForGloss } from "./words";
 import type { SignReaderProps } from "./view";
 
 declare const window: Window & { vision(): Promise<typeof import("@mediapipe/tasks-vision")> };
+
+type TranscriptEvent = CommitEvent | "flush";
 
 const SCOPES: readonly [ReaderScope, string][] = [
   ["all", "Todo"],
@@ -48,6 +51,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const [isLiveCamera, setIsLiveCamera] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [progress, setProgress] = useState(0);
+  const [choices, setChoices] = useState<string[]>([]);
+  const pending = useRef<(TranscriptEvent | string[])[]>([]);
   const [transcript, setTranscript] = useState("");
   const [speakingCount, setSpeakingCount] = useState(0);
   const [voiceError, setVoiceError] = useState(false);
@@ -69,6 +74,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const speechStateRef = useRef(createTranscriptSpeech());
   const voiceSessionRef = useRef(0);
   const sessionNoticeRef = useRef("");
+  const recognized = useRef<CommitEvent[] | undefined>([]);
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
 
@@ -92,6 +98,13 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     setSpeakingCount(0);
     setVoiceError(false);
   }, []);
+
+  const editTranscript = (value: string) => {
+    recognized.current = value ? undefined : [];
+    transcriptRef.current = value;
+    setTranscript(value);
+    cancelVoice();
+  };
 
   const readAloud = useCallback(
     (phrase: string) => {
@@ -122,8 +135,14 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     [canSpeak],
   );
 
-  const handleCommit = useCallback(
-    (event: CommitEvent) => {
+  const append = useCallback(
+    (event: TranscriptEvent) => {
+      if (event === "flush") {
+        const spoken = speechStateRef.current.flush(liveRef.current.autoSpeak);
+        if (spoken) readAloud(spoken);
+        return;
+      }
+      if (event.kind !== "space") recognized.current?.push(event);
       const { nextText, speak } = speechStateRef.current.apply(transcriptRef.current, event, liveRef.current.autoSpeak);
       transcriptRef.current = nextText;
       setTranscript(nextText);
@@ -131,6 +150,27 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     },
     [readAloud],
   );
+
+  const handleCommit = useCallback(
+    (event: TranscriptEvent | string[]) => {
+      if (!pending.current.length && !Array.isArray(event)) return append(event);
+      if (!pending.current.length && Array.isArray(event)) setChoices(event);
+      pending.current.push(event);
+    },
+    [append],
+  );
+
+  const choose = (text: string) => {
+    if (text) append({ kind: "word", text });
+    pending.current.shift();
+    while (pending.current.length) {
+      const next = pending.current[0]!;
+      if (Array.isArray(next)) return setChoices(next);
+      append(next);
+      pending.current.shift();
+    }
+    setChoices([]);
+  };
 
   const syncCanvasSize = (width: number, height: number) => {
     const canvas = overlayRef.current;
@@ -150,12 +190,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         if (tail) handleCommit(tail);
       }
       readerRef.current = undefined;
-      if (flush) {
-        const spoken = speechStateRef.current.flush(liveRef.current.autoSpeak);
-        if (spoken) readAloud(spoken);
-      } else {
-        cancelVoice();
-      }
+      if (flush) handleCommit("flush");
+      else cancelVoice();
       sessionRef.current++;
       setRunning(false);
       setIsLiveCamera(false);
@@ -189,7 +225,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         overlayRef.current.getContext("2d")?.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
       }
     },
-    [cancelVoice, handleCommit, readAloud],
+    [cancelVoice, handleCommit],
   );
 
   const runSamplePose = useCallback((symbol: string, preserveNotice = false) => {
@@ -356,7 +392,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
 
         let activeScope = selectedScope;
         let activeLang = selectedLang;
-        let reader = createUnifiedReader(curBind, activeLang, activeScope);
+        let reader = createUnifiedReader(curBind, activeLang, activeScope, handleCommit);
         readerRef.current = reader;
 
         const stepThrough =
@@ -372,7 +408,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           if (liveRef.current.scope !== activeScope || liveRef.current.lang !== activeLang) {
             activeScope = liveRef.current.scope;
             activeLang = liveRef.current.lang;
-            reader = createUnifiedReader(curBind!, activeLang, activeScope);
+            reader = createUnifiedReader(curBind!, activeLang, activeScope, handleCommit);
             readerRef.current = reader;
             setProgress(0);
           }
@@ -814,6 +850,20 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             createElement("div", { id: "hold-progress", style: { width: `${progress}%` } }),
           ),
       ),
+      choices.length > 0 &&
+        createElement(
+          "select",
+          {
+            className: "reader-btn",
+            value: "",
+            "aria-label": t("Elige la palabra"),
+            onChange: (e: ChangeEvent<HTMLSelectElement>) =>
+              choose(e.currentTarget.value === "-" ? "" : e.currentTarget.value),
+          },
+          createElement("option", { value: "", disabled: true }, t("Elige la palabra")),
+          ...choices.map((word) => createElement("option", { key: word, value: word }, word)),
+          createElement("option", { value: "-" }, t("Omitir")),
+        ),
       createElement("textarea", {
         rows: 2,
         className: "reader-transcript",
@@ -821,12 +871,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         "aria-label": t("Texto reconocido"),
         spellCheck: false,
         value: transcript,
-        onChange: (e: ChangeEvent<HTMLTextAreaElement>) => {
-          const v = e.currentTarget.value;
-          transcriptRef.current = v;
-          setTranscript(v);
-          cancelVoice();
-        },
+        onChange: (e: ChangeEvent<HTMLTextAreaElement>) => editTranscript(e.currentTarget.value),
       }),
       createElement(
         "div",
@@ -877,12 +922,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           {
             type: "button",
             className: "reader-btn",
-            onClick: () => {
-              const next = transcriptRef.current.slice(0, -1);
-              transcriptRef.current = next;
-              setTranscript(next);
-              cancelVoice();
-            },
+            onClick: () => editTranscript(transcriptRef.current.slice(0, -1)),
           },
           t("Borrar"),
         ),
@@ -892,10 +932,10 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             type: "button",
             className: "reader-btn",
             onClick: () => {
-              transcriptRef.current = "";
-              setTranscript("");
+              editTranscript("");
+              pending.current = [];
+              setChoices([]);
               readerRef.current?.reset();
-              cancelVoice();
             },
           },
           t("Limpiar"),
@@ -917,11 +957,16 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             type: "button",
             id: "use-text",
             className: "reader-btn reader-btn-primary",
-            disabled: !transcript.trim(),
+            disabled: !transcript.trim() || choices.length > 0,
             onClick: () => {
               const value = transcriptRef.current.trim();
               stopSession();
-              if (value) onUseText(value);
+              const signs = recognized.current?.flatMap(({ kind, text }) =>
+                kind === "word" || /^\d+$/.test(text)
+                  ? signForGloss(lang, text)
+                  : Array.from(text, (letter) => languages[lang].letters[letter.toLowerCase()]),
+              );
+              if (value) onUseText(value, signs?.every((sign) => sign !== undefined) ? signs : undefined);
             },
           },
           t("Ver en 3D"),

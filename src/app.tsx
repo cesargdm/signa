@@ -179,9 +179,9 @@ export function App() {
     setWords(next);
   };
 
-  const say = (phrase: string | Sign) => {
+  const say = (phrase: string | Sign, recognized?: Sign[]) => {
     if (!scene) return;
-    const plan = planPhrase(phrase, languages[live.current.lang]);
+    const plan = planPhrase(recognized ?? phrase, languages[live.current.lang]);
     const steps = figureTimeline(scene.bind, plan.tokens);
     scene.frame(steps);
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
@@ -799,10 +799,10 @@ export function App() {
                 bind={scene?.bind}
                 lang={lang}
                 topOffset={headerHeight}
-                onUseText={(value) => {
+                onUseText={(value, signs) => {
                   setAppMode("text-to-sign");
                   setText(value);
-                  say(value);
+                  say(value, signs);
                 }}
               />
             )}

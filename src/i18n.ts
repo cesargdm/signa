@@ -197,6 +197,8 @@ export const ENGLISH: Record<string, string> = {
   "Preparando el lector…": "Getting the reader ready…",
   "Video terminado": "Video finished",
   "Haz una seña": "Make a sign",
+  "Elige la palabra": "Choose a word",
+  Omitir: "Skip",
   "Baja la mano": "Lower your hand",
   "Muestra una mano": "Show a hand",
   "Ajusta la mano": "Adjust your hand",
