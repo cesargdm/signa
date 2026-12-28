@@ -263,7 +263,8 @@ describe("render/models: adaptive upgrade policy", () => {
     expect(canUpgrade({ effectiveType: "slow-2g", downlink: 10 }, 10)).toBe(false);
     expect(canUpgrade({ effectiveType: "2g", downlink: 10 }, 10)).toBe(false);
     expect(canUpgrade({ effectiveType: "3g", downlink: 10 }, 10)).toBe(false);
-    expect(canUpgrade({ effectiveType: "4g", downlink: 2.99 }, 10)).toBe(false);
+    expect(canUpgrade({ effectiveType: "4g", downlink: 2.99 }, 4000)).toBe(false);
+    expect(canUpgrade({ effectiveType: "4g", downlink: 1.45 }, 1200)).toBe(true);
     expect(canUpgrade({ effectiveType: "4g", downlink: 3 }, 9000)).toBe(true);
     expect(canUpgrade(undefined, 3799)).toBe(true);
     expect(canUpgrade(undefined, 3800)).toBe(false);
