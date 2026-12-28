@@ -185,3 +185,30 @@ lsm.words = lazyWords(
   [EXTRA_NUMBER_DIGITS, cdmxAliasTable, lsmSynonymTable],
   numberOverrides,
 );
+
+// Manos con voz, p. 94. Each greeting starts with BUENO, then the time of day.
+// https://libreacceso.org/wp-content/uploads/2020/12/diccionario-de-senas-ManosVoz.pdf
+const compound = (gloss: string, first: Sign, second: Sign): Sign => ({
+  gloss,
+  frames: [...first.frames, ...second.frames],
+});
+const words = lsm.words;
+words["buenos dias"] = compound("BUENOS DÍAS", words.bueno!, words.dia!);
+words["buenas tardes"] = compound("BUENAS TARDES", words.bueno!, words.tarde!);
+words["buenas noches"] = compound("BUENAS NOCHES", words.bueno!, words.noche!);
+
+// Transcribed from the LSM reader samples by Carlos Gonzalez (CC BY 3.0).
+// https://www.youtube.com/watch?v=a-u1XEufCM8
+words["ayer noche"] = compound("AYER NOCHE", words.ayer!, words.noche!);
+// https://www.youtube.com/watch?v=keA_6TSnvTo
+words["semana pasada"] = compound("SEMANA PASADA", words.semana!, words.pasado!);
+// https://www.youtube.com/watch?v=QIFhpVwNRGA
+words["año pasado"] = compound(
+  "AÑO PASADO",
+  moving(word("UNO", on("cheek", "index-finger-phalanx-proximal", shapes.one, "in", "up", [-1, -3, 8])), {
+    shape: a,
+    palm: "front",
+    offset: [-1, -6, 5],
+  }),
+  words.año!,
+);

@@ -7,6 +7,7 @@ import {
 } from "../core/cues";
 import type { Skeleton } from "../core/rig";
 import { signStates } from "../core/timeline";
+import type { Sign } from "../core/types";
 import { normalize } from "../core/translate";
 import { languages, type LanguageId } from "../languages";
 import { dictionaryMatches, landmarks, project, wordSigns } from "./dictionary";
@@ -289,17 +290,23 @@ function motionReader(bind: Skeleton, language: LanguageId) {
 }
 
 export function supportedWords(language: LanguageId) {
-  return [...new Set([...wordSigns(language).map((sign) => sign.gloss), ...Object.keys(recordings[language])])].sort(
-    (a, b) => a.localeCompare(b, languages[language].locale),
-  );
+  return wordSigns(language)
+    .map((sign) => sign.gloss)
+    .sort((a, b) => a.localeCompare(b, languages[language].locale));
+}
+
+const glosses: Partial<Record<LanguageId, Map<string, Sign>>> = {};
+
+// An exact gloss wins over written aliases like ASL ONE → 1 and THANKS → GRATEFUL.
+export function signForGloss(language: LanguageId, label: string) {
+  const index = (glosses[language] ??= new Map(wordSigns(language).map((sign) => [sign.gloss, sign])));
+  return index.get(label) ?? languages[language].words[normalize(label)];
 }
 
 function buildRecordingBodyProfiles(bind: Skeleton, language: LanguageId): Map<string, SignBodyProfile> {
   const out = new Map<string, SignBodyProfile>();
-  const dict = languages[language].words;
   for (const label of Object.keys(recordings[language])) {
-    const key = normalize(label);
-    const sign = dict[key] ?? dict[key.replace(/\s+/g, "")];
+    const sign = signForGloss(language, label);
     if (sign) out.set(label, signBodyProfile(bind, sign));
   }
   return out;

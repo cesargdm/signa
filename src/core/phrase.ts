@@ -14,11 +14,7 @@ function introduction(raw: string[], asl: boolean) {
 }
 
 // The player indexes words by pauses. Build the strip and playback together.
-export function planPhrase(text: string | Sign, language: SignLanguage, previous = "") {
-  // A dictionary selection already identifies the sign, including homonyms like ONE and 1.
-  if (typeof text !== "string") {
-    return { words: [text.gloss], tokens: [{ kind: "sign", text: text.gloss, sign: text } satisfies Token] };
-  }
+export function planPhrase(text: string | Sign | Sign[], language: SignLanguage, previous = "") {
   const words: string[] = [];
   const tokens: Token[] = [];
   function append(labels: string[], signs: Token[]) {
@@ -33,9 +29,17 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
       tokens.push(token);
     }
   }
+  if (typeof text !== "string") {
+    for (const sign of Array.isArray(text) ? text : [text]) {
+      append([sign.gloss], [{ kind: "sign", text: sign.gloss, sign }]);
+    }
+    return { words, tokens };
+  }
   const spelling = { ...language, words: {} };
   const asl = language.id === "asl";
-  const boundary = asl ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu : /([.!?¿¡;:\n]+|\b(?:y|pero|luego)\b)/iu;
+  const boundary = asl
+    ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu
+    : /([.!?¿¡;:\n]+|\b(?:y|pero|hasta[ \t]+luego|luego)\b)/iu;
   /**
    * The clause as one reading, when it holds a multi-word sign. Names may be fingerspelled inside it;
    * grammar words may not, since the gloss rules deal with those.
@@ -71,7 +75,7 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
       append(splitWords(gloss.join(" "), language.id), reading);
       continue;
     }
-    const planned = wordsIn(gloss.length ? gloss.join(" ") : part);
+    const planned = !gloss.length ? raw : asl ? wordsIn(gloss.join(" ")) : gloss;
     for (const [j, word] of planned.entries()) {
       // Lookup folds accents, but conditional si is never affirmative SÍ.
       const ambiguous = !asl && planned.length > 1 && (/^si$/i.test(word) || (j > 0 && /^(que|como)$/i.test(word)));
@@ -80,7 +84,7 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
       const spell = (intro && j >= 2) || ambiguous || inherited;
       // The raw ASL-LEX alias for thanks points to GRATEFUL. The phrase player has a specific THANKS movement.
       const lookup = asl && key === "thanks" && !spell ? "thankyou" : word;
-      append([word], translate(lookup, spell ? spelling : language));
+      append(word.split(" "), translate(lookup, spell ? spelling : language));
     }
   }
   return { words, tokens };

@@ -15,9 +15,12 @@ import {
   type CommitEvent,
   type ReaderScope,
 } from "./unified";
+import { signForGloss } from "./words";
 import type { SignReaderProps } from "./view";
 
 declare const window: Window & { vision(): Promise<typeof import("@mediapipe/tasks-vision")> };
+
+type TranscriptEvent = CommitEvent | "flush";
 
 const SCOPES: readonly [ReaderScope, string][] = [
   ["all", "Todo"],
@@ -49,7 +52,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const [statusText, setStatusText] = useState("");
   const [progress, setProgress] = useState(0);
   const [choices, setChoices] = useState<string[]>([]);
-  const pending = useRef<(CommitEvent | string[])[]>([]);
+  const pending = useRef<(TranscriptEvent | string[])[]>([]);
   const [transcript, setTranscript] = useState("");
   const [speakingCount, setSpeakingCount] = useState(0);
   const [voiceError, setVoiceError] = useState(false);
@@ -71,6 +74,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const speechStateRef = useRef(createTranscriptSpeech());
   const voiceSessionRef = useRef(0);
   const sessionNoticeRef = useRef("");
+  const recognized = useRef<CommitEvent[] | undefined>([]);
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
 
@@ -94,6 +98,13 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     setSpeakingCount(0);
     setVoiceError(false);
   }, []);
+
+  const editTranscript = (value: string) => {
+    recognized.current = value ? undefined : [];
+    transcriptRef.current = value;
+    setTranscript(value);
+    cancelVoice();
+  };
 
   const readAloud = useCallback(
     (phrase: string) => {
@@ -125,7 +136,13 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   );
 
   const append = useCallback(
-    (event: CommitEvent) => {
+    (event: TranscriptEvent) => {
+      if (event === "flush") {
+        const spoken = speechStateRef.current.flush(liveRef.current.autoSpeak);
+        if (spoken) readAloud(spoken);
+        return;
+      }
+      if (event.kind !== "space") recognized.current?.push(event);
       const { nextText, speak } = speechStateRef.current.apply(transcriptRef.current, event, liveRef.current.autoSpeak);
       transcriptRef.current = nextText;
       setTranscript(nextText);
@@ -135,7 +152,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   );
 
   const handleCommit = useCallback(
-    (event: CommitEvent | string[]) => {
+    (event: TranscriptEvent | string[]) => {
       if (!pending.current.length && !Array.isArray(event)) return append(event);
       if (!pending.current.length && Array.isArray(event)) setChoices(event);
       pending.current.push(event);
@@ -173,12 +190,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         if (tail) handleCommit(tail);
       }
       readerRef.current = undefined;
-      if (flush) {
-        const spoken = speechStateRef.current.flush(liveRef.current.autoSpeak);
-        if (spoken) readAloud(spoken);
-      } else {
-        cancelVoice();
-      }
+      if (flush) handleCommit("flush");
+      else cancelVoice();
       sessionRef.current++;
       setRunning(false);
       setIsLiveCamera(false);
@@ -212,7 +225,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         overlayRef.current.getContext("2d")?.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
       }
     },
-    [cancelVoice, handleCommit, readAloud],
+    [cancelVoice, handleCommit],
   );
 
   const runSamplePose = useCallback((symbol: string, preserveNotice = false) => {
@@ -858,12 +871,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         "aria-label": t("Texto reconocido"),
         spellCheck: false,
         value: transcript,
-        onChange: (e: ChangeEvent<HTMLTextAreaElement>) => {
-          const v = e.currentTarget.value;
-          transcriptRef.current = v;
-          setTranscript(v);
-          cancelVoice();
-        },
+        onChange: (e: ChangeEvent<HTMLTextAreaElement>) => editTranscript(e.currentTarget.value),
       }),
       createElement(
         "div",
@@ -914,12 +922,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           {
             type: "button",
             className: "reader-btn",
-            onClick: () => {
-              const next = transcriptRef.current.slice(0, -1);
-              transcriptRef.current = next;
-              setTranscript(next);
-              cancelVoice();
-            },
+            onClick: () => editTranscript(transcriptRef.current.slice(0, -1)),
           },
           t("Borrar"),
         ),
@@ -929,12 +932,10 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             type: "button",
             className: "reader-btn",
             onClick: () => {
-              transcriptRef.current = "";
-              setTranscript("");
+              editTranscript("");
               pending.current = [];
               setChoices([]);
               readerRef.current?.reset();
-              cancelVoice();
             },
           },
           t("Limpiar"),
@@ -960,7 +961,12 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             onClick: () => {
               const value = transcriptRef.current.trim();
               stopSession();
-              if (value) onUseText(value);
+              const signs = recognized.current?.flatMap(({ kind, text }) =>
+                kind === "word" || /^\d+$/.test(text)
+                  ? signForGloss(lang, text)
+                  : Array.from(text, (letter) => languages[lang].letters[letter.toLowerCase()]),
+              );
+              if (value) onUseText(value, signs?.every((sign) => sign !== undefined) ? signs : undefined);
             },
           },
           t("Ver en 3D"),

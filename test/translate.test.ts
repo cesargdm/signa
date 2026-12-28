@@ -259,7 +259,8 @@ test("the middle finger unfolds away from the palm during ESTUFA without shrinki
 test("phrase plans use complete signs, keeping negation and marking tense once", () => {
   const examples = {
     lsm: {
-      "buenos días": "BUENO DÍA",
+      "buenos días": "BUENOS DÍAS",
+      "la semana pasada yo comí pizza": "SEMANA PASADA YO COMER PIZZA",
       "¿cómo estás?": "TÚ CÓMO ESTAR",
       "como estas": "TÚ CÓMO ESTAR",
       "como pizza": "YO COMER PIZZA",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Euler, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { planPhrase } from "../src/core/phrase";
 import { PLACES } from "../src/core/body";
 import { bodyFrameFromPose, figureBodyFrame, handInBodySpace, signBodyProfile } from "../src/core/cues";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
@@ -25,7 +26,7 @@ import {
   supportedSymbols,
 } from "../src/reader/recognize";
 import { createTranscriptSpeech, createUnifiedReader, scopeSymbols } from "../src/reader/unified";
-import { createWordReader, wordReader, motionSigns } from "../src/reader/words";
+import { createWordReader, wordReader, motionSigns, signForGloss } from "../src/reader/words";
 
 test("two-hand recognition handles a mirrored, tilted, faster performance but rejects ambiguity", () => {
   const left = getTemplateLandmarks("asl", "letters", "A")!;
@@ -780,6 +781,18 @@ describe("unified real-time sign-to-speech pipeline", () => {
     expect(emitted).toEqual(["AGAIN", "CAR"]);
   });
 
+  test("replaying recognized words keeps their exact signs and boundaries", () => {
+    const labels = ["SAW", "ONE", "THANKS", "LAST WEEK"];
+    const plan = planPhrase(
+      labels.map((label) => signForGloss("asl", label)!),
+      languages.asl,
+    );
+    expect(plan.words).toEqual(labels);
+    expect(plan.tokens.filter((t) => t.kind === "sign").map((t) => [t.sign.gloss, t.word])).toEqual(
+      labels.map((label, i) => [label, i]),
+    );
+  });
+
   test("every signed word returns through the unified reader, with explicit choices for shared motions", async () => {
     const data = await Bun.file("src/render/right.glb").arrayBuffer();
     const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
@@ -789,6 +802,17 @@ describe("unified real-time sign-to-speech pipeline", () => {
     ) as Skeleton;
     for (const lang of ["lsm", "asl"] as const) {
       const vocabulary = new Set(scopeSymbols(lang, "words").words);
+      const signs = new Set(Object.values(languages[lang].words));
+      expect(vocabulary.size).toBe(signs.size);
+      for (const label of Object.keys(recordings[lang])) {
+        const sign = signForGloss(lang, label)!;
+        expect(vocabulary.has(sign.gloss), label).toBe(true);
+        if (lang === "lsm" && label.includes(" ")) {
+          const { tokens } = planPhrase(label, languages[lang]);
+          expect(tokens, label).toHaveLength(1);
+          expect(tokens[0]).toMatchObject({ kind: "sign", sign, word: 0, wordEnd: 1 });
+        }
+      }
       const held = getTemplateLandmarks(lang, "letters", "D")!;
       const isolated = createWordReader(bind, lang);
       for (let i = 0; i < 8; i++) isolated(held, i * 70);
@@ -796,8 +820,9 @@ describe("unified real-time sign-to-speech pipeline", () => {
       const results: string[][] = [];
       const reader = createUnifiedReader(bind, lang, "all", (choices) => results.push(choices));
       let time = 0;
-      for (const sign of new Set(Object.values(languages[lang].words))) {
+      for (const sign of signs) {
         expect(vocabulary.has(sign.gloss), sign.gloss).toBe(true);
+        expect(signForGloss(lang, sign.gloss)).toBe(sign);
         const steps = figureTimeline(bind, [{ kind: "sign", text: sign.gloss, sign }]);
         const end = duration(steps);
         results.length = 0;
