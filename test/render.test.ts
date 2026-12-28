@@ -247,6 +247,13 @@ describe("render/forearm: createForearm mesh generation", () => {
       const pos = arm.mesh.geometry.getAttribute("position");
       const norm = arm.mesh.geometry.getAttribute("normal");
       expect(pos.count).toBe(48 * 32);
+      const sample = 18 * 32 + 7;
+      const tangent = new Vector3()
+        .fromBufferAttribute(pos, sample + 32)
+        .sub(new Vector3().fromBufferAttribute(pos, sample - 32))
+        .normalize();
+      const normal = new Vector3().fromBufferAttribute(norm, sample);
+      expect(Math.abs(tangent.dot(normal))).toBeLessThan(0.001);
       for (let i = 0; i < pos.count; i += 17) {
         expect(Number.isFinite(pos.getX(i))).toBe(true);
         expect(Number.isFinite(pos.getY(i))).toBe(true);
