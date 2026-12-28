@@ -1,6 +1,7 @@
 import { Asset } from "expo-asset";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
+import legs from "./render/legs.glb";
 import hand from "./render/right.glb";
 import lightHand from "./render/right-lite.glb";
 import { canUpgrade } from "./render/models";
@@ -16,6 +17,8 @@ async function read(module: number, signal?: AbortSignal) {
   if (!response.ok) throw new Error(`Model download failed (${response.status})`);
   return response.arrayBuffer();
 }
+
+export const loadLegs = () => read(legs);
 
 async function pair(a: number, b: number, signal?: AbortSignal): Promise<Models> {
   const [first, second] = await Promise.all([read(a, signal), read(b, signal)]);

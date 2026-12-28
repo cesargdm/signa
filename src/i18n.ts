@@ -4,6 +4,7 @@ import type { LanguageId } from "./languages";
 export const ENGLISH: Record<string, string> = {
   "De frente": "Front",
   "Tres cuartos": "Three quarters",
+  "Cuerpo entero": "Full body",
   "De lado": "Side",
   "Como señante": "As signer",
   Masculino: "Male",
