@@ -352,7 +352,7 @@ export function App() {
         playing.dirty = false;
         const current = sampleFigure(playing.steps, playing.time);
         if (current) {
-          scene.render(current.state, live.current.closeUp);
+          scene.render(current.state, live.current.closeUp, current.blink);
           setNow(current.label);
           setWord(current.word);
           setWordEnd(current.wordEnd);
