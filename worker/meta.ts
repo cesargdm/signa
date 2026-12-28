@@ -1,6 +1,6 @@
 import { shared } from "../src/share";
 
-const SITE = "https://ensenas.cesargdm.com";
+const SITE = "https://signa.cesargdm.com";
 
 /** Crawlers don't run the app, so a link to a word gets its card written into the page here. */
 export function withCard(page: Response, text: string, lang: string) {

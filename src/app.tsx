@@ -35,7 +35,7 @@ import { canListen, listen, type Status } from "./speech";
 import { Stage } from "./stage";
 import { speakOwned, stopAllVoice, stopOwned } from "./voice";
 
-const SITE = "https://ensenas.cesargdm.com";
+const SITE = "https://signa.cesargdm.com";
 const web = Platform.OS === "web";
 const params = new URLSearchParams(web ? location.search : "");
 /** Choices kept between visits. The address still wins over them. */

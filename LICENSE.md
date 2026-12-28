@@ -74,4 +74,4 @@ The **licensor** is the individual or entity offering these terms, and the **sof
 
 ---
 
-Required Notice: Copyright Cesar Guadarrama (https://ensenas.cesargdm.com)
+Required Notice: Copyright Cesar Guadarrama (https://signa.cesargdm.com)

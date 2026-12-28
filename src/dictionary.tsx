@@ -23,7 +23,7 @@ import { Pictogram } from "./pictograms";
 import { searchKey } from "./settle";
 import { buildLexicalTree, resolvePath, searchLexicalTree, type DictionaryItem, type GroupMatch, type LexicalNode } from "./taxonomy";
 
-const SITE = "https://ensenas.cesargdm.com";
+const SITE = "https://signa.cesargdm.com";
 
 export type Palette = {
   bg: string;
