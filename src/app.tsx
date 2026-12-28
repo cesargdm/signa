@@ -327,12 +327,9 @@ export function App() {
     if (!scene) return;
     if (web && params.has("sheet")) return void renderSheet(scene, lang);
     // A sign's own page plays that entry, which phrase translation could rewrite ("us" → WE).
-    say(
-      ((page && Object.hasOwn(languages[page.lang].words, page.word) && languages[page.lang].words[page.word]) ||
-        undefined) ??
-        params.get("text") ??
-        (lang === "asl" ? "hello" : "hola"),
-    );
+    const entry =
+      page && Object.hasOwn(languages[page.lang].words, page.word) ? languages[page.lang].words[page.word] : undefined;
+    say(entry ?? params.get("text") ?? (lang === "asl" ? "hello" : "hola"));
     let last = performance.now();
     let frame = requestAnimationFrame(function draw(at: number) {
       // Pause 3D rendering while full-screen sign-to-text camera mode is active.
