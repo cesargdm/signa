@@ -15,3 +15,14 @@ export function shared(text: string, lang: string) {
     query: String(new URLSearchParams({ lang: asl ? "asl" : "lsm", ...(word && { text: word }) })),
   };
 }
+
+/** `/lsm/agua` is the page for one sign. */
+export function wordPath(pathname: string) {
+  const [, lang, encoded] = /^\/(lsm|asl)\/([^/]+)\/?$/.exec(pathname) ?? [];
+  if (!lang || !encoded) return;
+  try {
+    return { lang: lang as "lsm" | "asl", word: decodeURIComponent(encoded) };
+  } catch {
+    return;
+  }
+}

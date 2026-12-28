@@ -1,5 +1,6 @@
 /** Finishes the web export: license notices and a service worker that keeps every file for offline use. */
 import { Glob } from "bun";
+import { languages } from "../src/languages";
 import postures from "../src/reader/postures.json";
 import recordings from "../src/reader/recordings.json";
 import variants from "../src/reader/variants.json";
@@ -75,6 +76,19 @@ Licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0): https://cr
 ==> Princeton WordNet 3.0 (WordNet License) <==
 English synonym links derived from Princeton WordNet 3.0: https://wordnet.princeton.edu/
 WordNet Release 3.0 Copyright 2006 by Princeton University. All rights reserved.`;
+
+// One page and one sitemap entry per sign, named by the first word that asks for it.
+const words = Object.fromEntries(
+  Object.entries(languages).map(([lang, { words }]) => {
+    const seen = new Set<unknown>();
+    const names = Object.keys(words).filter((name) => {
+      const sign = words[name];
+      return !seen.has(sign) && seen.add(sign);
+    });
+    return [lang, names];
+  }),
+);
+await Bun.write("dist/words.json", JSON.stringify(words));
 
 await Bun.write("dist/third-party-licenses.txt", [...notices.filter(Boolean), lexiconNotices].join("\n\n"));
 

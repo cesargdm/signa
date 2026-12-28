@@ -23,3 +23,20 @@ export function withCard(page: Response, text: string, lang: string) {
   headers.delete("etag");
   return rewriter.transform(new Response(page.body, { status: page.status, headers }));
 }
+
+/** A sign's own address: its card, plus what a search engine needs to list it apart from the home page. */
+export function wordPage(page: Response, word: string, lang: "lsm" | "asl") {
+  const url = `${SITE}/${lang}/${encodeURIComponent(word)}`;
+  const description =
+    lang === "asl"
+      ? `See how to sign “${word}” in American Sign Language with a 3D signer.`
+      : `Mira cómo se seña «${word}» en Lengua de Señas Mexicana con una persona 3D.`;
+  return new HTMLRewriter()
+    .on("html", { element: (e) => void e.setAttribute("lang", lang === "asl" ? "en" : "es-MX") })
+    .on('link[rel="canonical"]', { element: (e) => void e.setAttribute("href", url) })
+    .on('meta[name="description"]', { element: (e) => void e.setAttribute("content", description) })
+    .on('meta[property="og:description"]', { element: (e) => void e.setAttribute("content", description) })
+    .on('meta[property="og:url"]', { element: (e) => void e.setAttribute("content", url) })
+    .on('script[type="application/ld+json"]', { element: (e) => void e.remove() })
+    .transform(withCard(page, word, lang));
+}
