@@ -188,9 +188,7 @@ function basePose(spec: MorphemeSpec): HandPose {
       : spec.y === "sym" && !anchor.place
         ? [5, ay, az]
         : [ax, ay, az];
-  return anchor.place
-    ? on(anchor.place, anchor.touch!, sh, p, f, offset)
-    : { shape: sh, palm: p, fingers: f, offset };
+  return anchor.place ? on(anchor.place, anchor.touch!, sh, p, f, offset) : { shape: sh, palm: p, fingers: f, offset };
 }
 
 function nonDominantBase(spec: MorphemeSpec): HandPose {
@@ -241,146 +239,146 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
 
     const rawSteps = (): Partial<Keyframe>[] => {
       switch (spec.m) {
-      case "still":
-        if (endShape || spec.ep || spec.ef) return [withEnd({ ms: 340 })];
-        return [];
-      case "tap":
-        return repeatPair(
-          { offset: shift(home, [0, 2, 4]), ms: 160 },
-          withEnd({ offset: home, ms: 160 }),
-          2,
-        );
-      case "down":
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [0, -7, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [0, -9, 0]), ms: 340 })];
-      case "up":
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [0, 7, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [0, 9, 0]), ms: 340 })];
-      case "front":
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [0, 0, 7]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [0, 0, 9]), ms: 340 })];
-      case "back": {
-        const dz = start.at ? -2.5 : -6;
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [0, 0, dz]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [0, 0, dz]), ms: 340 })];
-      }
-      case "out":
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [-7, 0, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [-9, 0, 0]), ms: 340 })];
-      case "in":
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [6, 0, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [8, 0, 0]), ms: 340 })];
-      case "apart":
-        return [withEnd({ offset: shift(home, [-9, 0, 0]), ms: 360 })];
-      case "together":
-        return repeatPair(withEnd({ offset: shift(home, [5, 0, 0]), ms: 180 }), { offset: home, ms: 180 }, reps);
-      case "arc":
-        return [
-          { offset: shift(home, [-4, 5, 3]), ms: 200 },
-          withEnd({ offset: shift(home, [-8, 0, 3]), ms: 220 }),
-        ];
-      case "arcDown":
-        return [
-          { offset: shift(home, [-4, -4, 4]), ms: 200 },
-          withEnd({ offset: shift(home, [-8, -8, 2]), ms: 220 }),
-        ];
-      case "arcUp":
-        return [
-          { offset: shift(home, [-3, 4, 4]), ms: 200 },
-          withEnd({ offset: shift(home, [-6, 8, 2]), ms: 220 }),
-        ];
-      case "circle":
-        return [
-          { offset: shift(home, [3, 3, 0]), ms: 160 },
-          { offset: shift(home, [0, 6, 0]), ms: 160 },
-          { offset: shift(home, [-3, 3, 0]), ms: 160 },
-          withEnd({ offset: home, ms: 160 }),
-        ];
-      case "circleFront":
-        return [
-          { offset: shift(home, [0, 3, 3]), ms: 160 },
-          { offset: shift(home, [0, 0, 6]), ms: 160 },
-          { offset: shift(home, [0, -3, 3]), ms: 160 },
-          withEnd({ offset: home, ms: 160 }),
-        ];
-      case "shake":
-        return repeatPair(
-          { offset: shift(home, [-3, 0, 0]), ms: 130 },
-          { offset: shift(home, [3, 0, 0]), ms: 130 },
-          2,
-        );
-      case "twist": {
-        const preferred: Aim =
-          spec.ep ??
-          (start.palm === "front" ? "self" : start.palm === "self" ? "front" : start.palm === "up" ? "down" : start.palm === "down" ? "up" : "down");
-        const fallbacks = (["down", "up", "out", "in", "front", "self"] as Direction[]).filter((d) => d !== start.palm);
-        const p1 = nonCollinear(preferred, start.fingers, fallbacks);
-        return spec.r
-          ? repeatPair({ palm: p1, ms: 200 }, { palm: start.palm, ms: 200 }, 2)
-          : [withEnd({ palm: p1, ms: 320 })];
-      }
-      case "nod": {
-        const preferred: Aim = spec.ef ?? (start.fingers === "up" ? ["up", "front"] : ["front", "down"]);
-        const fallbacks = (["up", "down", "front", "in"] as Direction[]).filter((d) => d !== start.fingers);
-        const f1 = nonCollinear(preferred, start.palm, fallbacks);
-        return repeatPair({ fingers: f1, ms: 180 }, { fingers: start.fingers, ms: 180 }, 2);
-      }
-      case "vibrate":
-        return repeatPair(
-          { offset: shift(home, [-1.2, 0.8, 0.8]), ms: 100 },
-          { offset: shift(home, [1.2, -0.8, 0]), ms: 100 },
-          3,
-        );
-      case "wave":
-        return [
-          { offset: shift(home, [-3, 3, 2]), ms: 180 },
-          { offset: shift(home, [-6, -2, 4]), ms: 180 },
-          withEnd({ offset: shift(home, [-9, 3, 6]), ms: 180 }),
-        ];
-      case "zigzag":
-        return [
-          { offset: shift(home, [-5, -2, 0]), ms: 170 },
-          { offset: shift(home, [1, -5, 0]), ms: 170 },
-          withEnd({ offset: shift(home, [-5, -8, 0]), ms: 170 }),
-        ];
-      case "cross":
-        return [
-          { offset: shift(home, [-5, -5, 0]), ms: 200 },
-          { offset: shift(home, [-5, 0, 0]), ms: 180 },
-          withEnd({ offset: shift(home, [0, -5, 0]), ms: 200 }),
-        ];
-      case "rub":
-        return repeatPair(
-          { offset: shift(home, [2, 0, 3]), ms: 170 },
-          { offset: shift(home, [-2, 0, -1]), ms: 170 },
-          2,
-        );
-      case "slide":
-        return spec.r
-          ? repeatPair(withEnd({ offset: shift(home, [-4, 0, 4]), ms: 200 }), { offset: home, ms: 200 }, 2)
-          : [withEnd({ offset: shift(home, [-4, 0, 5]), ms: 340 })];
-      case "open": {
-        const opened = endShape ?? handshapes["5"];
-        return spec.r
-          ? repeatPair({ shape: opened, ms: 220 }, { shape: start.shape, ms: 220 }, 2)
-          : [{ shape: opened, ms: 320 }];
-      }
-      case "close": {
-        const closed = endShape ?? handshapes.s;
-        return spec.r
-          ? repeatPair({ shape: closed, ms: 220 }, { shape: start.shape, ms: 220 }, 2)
-          : [{ shape: closed, ms: 320 }];
-      }
-      case "wiggle": {
-        const altShape = endShape ?? handshapes.curved_5;
-        return repeatPair({ shape: altShape, ms: 140 }, { shape: start.shape, ms: 140 }, 2);
-      }
+        case "still":
+          if (endShape || spec.ep || spec.ef) return [withEnd({ ms: 340 })];
+          return [];
+        case "tap":
+          return repeatPair({ offset: shift(home, [0, 2, 4]), ms: 160 }, withEnd({ offset: home, ms: 160 }), 2);
+        case "down":
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [0, -7, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [0, -9, 0]), ms: 340 })];
+        case "up":
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [0, 7, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [0, 9, 0]), ms: 340 })];
+        case "front":
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [0, 0, 7]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [0, 0, 9]), ms: 340 })];
+        case "back": {
+          const dz = start.at ? -2.5 : -6;
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [0, 0, dz]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [0, 0, dz]), ms: 340 })];
+        }
+        case "out":
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [-7, 0, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [-9, 0, 0]), ms: 340 })];
+        case "in":
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [6, 0, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [8, 0, 0]), ms: 340 })];
+        case "apart":
+          return [withEnd({ offset: shift(home, [-9, 0, 0]), ms: 360 })];
+        case "together":
+          return repeatPair(withEnd({ offset: shift(home, [5, 0, 0]), ms: 180 }), { offset: home, ms: 180 }, reps);
+        case "arc":
+          return [{ offset: shift(home, [-4, 5, 3]), ms: 200 }, withEnd({ offset: shift(home, [-8, 0, 3]), ms: 220 })];
+        case "arcDown":
+          return [
+            { offset: shift(home, [-4, -4, 4]), ms: 200 },
+            withEnd({ offset: shift(home, [-8, -8, 2]), ms: 220 }),
+          ];
+        case "arcUp":
+          return [{ offset: shift(home, [-3, 4, 4]), ms: 200 }, withEnd({ offset: shift(home, [-6, 8, 2]), ms: 220 })];
+        case "circle":
+          return [
+            { offset: shift(home, [3, 3, 0]), ms: 160 },
+            { offset: shift(home, [0, 6, 0]), ms: 160 },
+            { offset: shift(home, [-3, 3, 0]), ms: 160 },
+            withEnd({ offset: home, ms: 160 }),
+          ];
+        case "circleFront":
+          return [
+            { offset: shift(home, [0, 3, 3]), ms: 160 },
+            { offset: shift(home, [0, 0, 6]), ms: 160 },
+            { offset: shift(home, [0, -3, 3]), ms: 160 },
+            withEnd({ offset: home, ms: 160 }),
+          ];
+        case "shake":
+          return repeatPair(
+            { offset: shift(home, [-3, 0, 0]), ms: 130 },
+            { offset: shift(home, [3, 0, 0]), ms: 130 },
+            2,
+          );
+        case "twist": {
+          const preferred: Aim =
+            spec.ep ??
+            (start.palm === "front"
+              ? "self"
+              : start.palm === "self"
+                ? "front"
+                : start.palm === "up"
+                  ? "down"
+                  : start.palm === "down"
+                    ? "up"
+                    : "down");
+          const fallbacks = (["down", "up", "out", "in", "front", "self"] as Direction[]).filter(
+            (d) => d !== start.palm,
+          );
+          const p1 = nonCollinear(preferred, start.fingers, fallbacks);
+          return spec.r
+            ? repeatPair({ palm: p1, ms: 200 }, { palm: start.palm, ms: 200 }, 2)
+            : [withEnd({ palm: p1, ms: 320 })];
+        }
+        case "nod": {
+          const preferred: Aim = spec.ef ?? (start.fingers === "up" ? ["up", "front"] : ["front", "down"]);
+          const fallbacks = (["up", "down", "front", "in"] as Direction[]).filter((d) => d !== start.fingers);
+          const f1 = nonCollinear(preferred, start.palm, fallbacks);
+          return repeatPair({ fingers: f1, ms: 180 }, { fingers: start.fingers, ms: 180 }, 2);
+        }
+        case "vibrate":
+          return repeatPair(
+            { offset: shift(home, [-1.2, 0.8, 0.8]), ms: 100 },
+            { offset: shift(home, [1.2, -0.8, 0]), ms: 100 },
+            3,
+          );
+        case "wave":
+          return [
+            { offset: shift(home, [-3, 3, 2]), ms: 180 },
+            { offset: shift(home, [-6, -2, 4]), ms: 180 },
+            withEnd({ offset: shift(home, [-9, 3, 6]), ms: 180 }),
+          ];
+        case "zigzag":
+          return [
+            { offset: shift(home, [-5, -2, 0]), ms: 170 },
+            { offset: shift(home, [1, -5, 0]), ms: 170 },
+            withEnd({ offset: shift(home, [-5, -8, 0]), ms: 170 }),
+          ];
+        case "cross":
+          return [
+            { offset: shift(home, [-5, -5, 0]), ms: 200 },
+            { offset: shift(home, [-5, 0, 0]), ms: 180 },
+            withEnd({ offset: shift(home, [0, -5, 0]), ms: 200 }),
+          ];
+        case "rub":
+          return repeatPair(
+            { offset: shift(home, [2, 0, 3]), ms: 170 },
+            { offset: shift(home, [-2, 0, -1]), ms: 170 },
+            2,
+          );
+        case "slide":
+          return spec.r
+            ? repeatPair(withEnd({ offset: shift(home, [-4, 0, 4]), ms: 200 }), { offset: home, ms: 200 }, 2)
+            : [withEnd({ offset: shift(home, [-4, 0, 5]), ms: 340 })];
+        case "open": {
+          const opened = endShape ?? handshapes["5"];
+          return spec.r
+            ? repeatPair({ shape: opened, ms: 220 }, { shape: start.shape, ms: 220 }, 2)
+            : [{ shape: opened, ms: 320 }];
+        }
+        case "close": {
+          const closed = endShape ?? handshapes.s;
+          return spec.r
+            ? repeatPair({ shape: closed, ms: 220 }, { shape: start.shape, ms: 220 }, 2)
+            : [{ shape: closed, ms: 320 }];
+        }
+        case "wiggle": {
+          const altShape = endShape ?? handshapes.curved_5;
+          return repeatPair({ shape: altShape, ms: 140 }, { shape: start.shape, ms: 140 }, 2);
+        }
       }
     };
 
@@ -395,7 +393,9 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
     const startLoc: Partial<Keyframe> = { at: start.at, offset: home };
     if (!baseSteps.length) {
       const endStep = withEnd({ ...endLoc, ms: 360 });
-      return spec.r ? [endStep, { ...startLoc, shape: start.shape, palm: start.palm, fingers: start.fingers, ms: 260 }, endStep] : [endStep];
+      return spec.r
+        ? [endStep, { ...startLoc, shape: start.shape, palm: start.palm, fingers: start.fingers, ms: 260 }, endStep]
+        : [endStep];
     }
     if (baseSteps.length === 1) return [{ ...baseSteps[0], ...endLoc }];
     if (spec.r && baseSteps.length % 2 === 0) {

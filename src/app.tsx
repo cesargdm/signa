@@ -48,14 +48,41 @@ const saved: { lang?: string; face?: string; speed?: number } = (() => {
 })();
 
 const palettes = {
-  light: { bg: "#ffffff", surface: "#edf2f7", ink: "#0f172a", muted: "#475569", accent: "#1d4ed8", onAccent: "#fff", mic: "#0f766e" },
-  dark: { bg: "#0b0f17", surface: "#172033", ink: "#f1f5f9", muted: "#a8b4c7", accent: "#f59e0b", onAccent: "#0b0f17", mic: "#34d399" },
+  light: {
+    bg: "#ffffff",
+    surface: "#edf2f7",
+    ink: "#0f172a",
+    muted: "#475569",
+    accent: "#1d4ed8",
+    onAccent: "#fff",
+    mic: "#0f766e",
+  },
+  dark: {
+    bg: "#0b0f17",
+    surface: "#172033",
+    ink: "#f1f5f9",
+    muted: "#a8b4c7",
+    accent: "#f59e0b",
+    onAccent: "#0b0f17",
+    mic: "#34d399",
+  },
 };
 
-const ANGLES = [["front", "De frente"], ["quarter", "Tres cuartos"], ["side", "De lado"], ["own", "Como señante"]] as const;
-const FACES = [["male", "Masculino"], ["female", "Femenino"]] as const;
+const ANGLES = [
+  ["front", "De frente"],
+  ["quarter", "Tres cuartos"],
+  ["side", "De lado"],
+  ["own", "Como señante"],
+] as const;
+const FACES = [
+  ["male", "Masculino"],
+  ["female", "Femenino"],
+] as const;
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5].map((s) => [s, `${s}×`] as const);
-const LANGUAGES = [["lsm", "LSM"], ["asl", "ASL"]] as const;
+const LANGUAGES = [
+  ["lsm", "LSM"],
+  ["asl", "ASL"],
+] as const;
 type AppMode = "text-to-sign" | "sign-to-text";
 
 /** A dropdown that is open, anchored where it was pressed. */
@@ -71,9 +98,13 @@ const STATUS: Record<Status, string> = {
 const PROBLEMS: Record<string, string> = {
   tap: "Toca el micrófono otra vez para activar el dictado.",
   "not-allowed": "Permite el micrófono para hablar.",
-  network: web ? "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari." : "No se pudo dictar. Revisa tu conexión.",
+  network: web
+    ? "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari."
+    : "No se pudo dictar. Revisa tu conexión.",
   deaf: "Este navegador te oye pero no escribe nada. Prueba en Chrome o Safari.",
-  aborted: web ? "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari." : "El dictado se cierra solo. Cierra otras apps que usen el micrófono.",
+  aborted: web
+    ? "El dictado se cierra solo. Cierra otras pestañas que usen el micrófono o prueba en Chrome o Safari."
+    : "El dictado se cierra solo. Cierra otras apps que usen el micrófono.",
 };
 
 type Scene = Awaited<ReturnType<typeof createSignerScene>>;
@@ -85,11 +116,19 @@ export function App() {
 
   // A first visit in English starts with ASL.
   const [lang, setLang] = useState<LanguageId>(
-    (params.get("lang") ?? saved.lang ?? ((web ? navigator.language : Intl.DateTimeFormat().resolvedOptions().locale).startsWith("en") ? "asl" : "lsm")) === "asl" ? "asl" : "lsm",
+    (params.get("lang") ??
+      saved.lang ??
+      ((web ? navigator.language : Intl.DateTimeFormat().resolvedOptions().locale).startsWith("en")
+        ? "asl"
+        : "lsm")) === "asl"
+      ? "asl"
+      : "lsm",
   );
   const t = translator(lang);
   const [face, setFace] = useState((params.get("face") ?? saved.face) === "female" ? "female" : "male");
-  const [angle, setAngle] = useState<Angle>((params.get("view") ?? "") in VIEWS ? (params.get("view") as Angle) : "front");
+  const [angle, setAngle] = useState<Angle>(
+    (params.get("view") ?? "") in VIEWS ? (params.get("view") as Angle) : "front",
+  );
   const [speed, setSpeed] = useState(SPEEDS.find(([s]) => s === saved.speed)?.[0] ?? 1);
   const [closeUp, setCloseUp] = useState(params.has("close"));
   const [aloud, setAloud] = useState(false);
@@ -159,7 +198,9 @@ export function App() {
       setWords([]);
     }
     const offset = count.current;
-    playing.steps.push(...next.map((step) => ({ ...step, word: step.word + offset, wordEnd: (step.wordEnd ?? step.word) + offset })));
+    playing.steps.push(
+      ...next.map((step) => ({ ...step, word: step.word + offset, wordEnd: (step.wordEnd ?? step.word) + offset })),
+    );
     playing.total += duration(next);
     playing.dirty = true;
     count.current += plan.words.length;
@@ -375,13 +416,34 @@ export function App() {
       accessibilityLabel={title}
       accessibilityState={{ selected: on }}
       onPress={press}
-      style={[surface, { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", paddingHorizontal: icon ? 0 : 12, borderRadius: 20 }, on && { backgroundColor: c.ink }]}
+      style={[
+        surface,
+        {
+          minHeight: 40,
+          minWidth: 40,
+          justifyContent: "center",
+          alignItems: "center",
+          paddingHorizontal: icon ? 0 : 12,
+          borderRadius: 20,
+        },
+        on && { backgroundColor: c.ink },
+      ]}
     >
-      {icon ? <Icon name={icon} color={on ? c.bg : c.ink} /> : <Text style={[label, on && { color: c.bg }]}>{title}</Text>}
+      {icon ? (
+        <Icon name={icon} color={on ? c.bg : c.ink} />
+      ) : (
+        <Text style={[label, on && { color: c.bg }]}>{title}</Text>
+      )}
     </Pressable>
   );
 
-  function dropdown<T>(name: string, options: readonly (readonly [T, string])[], value: T, pick: (value: T) => void, surface = flat) {
+  function dropdown<T>(
+    name: string,
+    options: readonly (readonly [T, string])[],
+    value: T,
+    pick: (value: T) => void,
+    surface = flat,
+  ) {
     const current = options.find(([id]) => id === value)![1];
     return (
       <Pressable
@@ -394,7 +456,17 @@ export function App() {
             options: options.map(([id, title]) => ({ title, on: id === value, pick: () => pick(id) })),
           })
         }
-        style={[surface, { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 20 }]}
+        style={[
+          surface,
+          {
+            minHeight: 40,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 12,
+            borderRadius: 20,
+          },
+        ]}
       >
         <Text style={label}>{current}</Text>
         <Text style={small}>▾</Text>
@@ -422,10 +494,12 @@ export function App() {
       accessibilityRole="tablist"
       style={[headerFlat, { flexDirection: "row", padding: 3, borderRadius: 22, gap: 2 }]}
     >
-      {([
-        ["text-to-sign", "Texto → Señas"],
-        ["sign-to-text", "Señas → Texto"],
-      ] as const).map(([id, title]) => {
+      {(
+        [
+          ["text-to-sign", "Texto → Señas"],
+          ["sign-to-text", "Señas → Texto"],
+        ] as const
+      ).map(([id, title]) => {
         const active = appMode === id;
         return (
           <Pressable
@@ -454,20 +528,29 @@ export function App() {
       onLayout={({ nativeEvent }) => setHeaderHeight(nativeEvent.layout.height + 12)}
       style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}
     >
-      <Text accessibilityRole="header" style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}>
+      <Text
+        accessibilityRole="header"
+        style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}
+      >
         Signa
       </Text>
       {modeSwitch}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {dropdown(t("Lengua"), LANGUAGES, lang, (id) => {
-          stop.current?.();
-          // Cleared now so the phrase below can be read aloud.
-          stop.current = undefined;
-          setStatus(undefined);
-          live.current.lang = id;
-          setLang(id);
-          if (live.current.appMode === "text-to-sign") say(text || "a");
-        }, headerFlat)}
+        {dropdown(
+          t("Lengua"),
+          LANGUAGES,
+          lang,
+          (id) => {
+            stop.current?.();
+            // Cleared now so the phrase below can be read aloud.
+            stop.current = undefined;
+            setStatus(undefined);
+            live.current.lang = id;
+            setLang(id);
+            if (live.current.appMode === "text-to-sign") say(text || "a");
+          },
+          headerFlat,
+        )}
         {chip(t("Señas"), false, () => setDictionary(true), "signs", "signs", headerFlat)}
         {chip(t("Ajustes"), false, () => setSettings(true), "settings", "settings", headerFlat)}
       </View>
@@ -487,16 +570,23 @@ export function App() {
       {appMode === "text-to-sign" && (
         <>
           <View pointerEvents="box-none" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {dropdown(t("Vista"), ANGLES.map(([id, name]) => [id, t(name)] as const), angle, (id) => {
-              setAngle(id);
-              // Picking the current view again undoes a drag.
-              scene?.look(id);
-              player.current.dirty = true;
-            })}
+            {dropdown(
+              t("Vista"),
+              ANGLES.map(([id, name]) => [id, t(name)] as const),
+              angle,
+              (id) => {
+                setAngle(id);
+                // Picking the current view again undoes a drag.
+                scene?.look(id);
+                player.current.dirty = true;
+              },
+            )}
             {dropdown(t("Velocidad"), SPEEDS, speed, setSpeed)}
             {chip(t("Acercar mano"), closeUp, () => setCloseUp(!closeUp), "zoom", "zoom")}
           </View>
-          <Text style={small}>{t("Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.")}</Text>
+          <Text style={small}>
+            {t("Ninguna seña ha sido revisada por personas sordas. No sustituye a una persona intérprete.")}
+          </Text>
         </>
       )}
     </View>
@@ -511,27 +601,60 @@ export function App() {
       }}
       style={[column, { gap: 6, paddingBottom: 8 }]}
     >
-      <View pointerEvents="box-none" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
+      <View
+        pointerEvents="box-none"
+        style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}
+      >
         <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
-          <Text accessibilityLiveRegion="polite" style={[{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 40, flexShrink: 1 }, !!now && veil]}>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[{ color: c.ink, fontSize: 30, fontWeight: "800", minHeight: 40, flexShrink: 1 }, !!now && veil]}
+          >
             {now}
           </Text>
-          {!status && sharing.trim() ? chip(t("Pronunciar"), false, () => speak(sharing, true), "speaker", "speaker") : null}
+          {!status && sharing.trim()
+            ? chip(t("Pronunciar"), false, () => speak(sharing, true), "speaker", "speaker")
+            : null}
         </View>
         {status && (
-          <Text style={{ color: c.bg, backgroundColor: c.mic, borderRadius: 999, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: "700" }}>
+          <Text
+            style={{
+              color: c.bg,
+              backgroundColor: c.mic,
+              borderRadius: 999,
+              overflow: "hidden",
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              fontSize: 12,
+              fontWeight: "700",
+            }}
+          >
             {t(STATUS[status])}
           </Text>
         )}
       </View>
-      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, minHeight: 28 }} contentContainerStyle={{ gap: 6 }}>
+      <ScrollView
+        ref={strip}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0, minHeight: 28 }}
+        contentContainerStyle={{ gap: 6 }}
+      >
         {words.map((w, i) => {
           const on = i >= word && i <= wordEnd;
           return (
             <Text
               key={`${i} ${w}`}
               onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
-              style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, overflow: "hidden", fontWeight: "600", backgroundColor: on ? c.accent : c.bg, color: on ? c.onAccent : c.muted }}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 6,
+                overflow: "hidden",
+                fontWeight: "600",
+                backgroundColor: on ? c.accent : c.bg,
+                color: on ? c.onAccent : c.muted,
+              }}
             >
               {w}
             </Text>
@@ -543,7 +666,11 @@ export function App() {
           {caption}
         </Text>
       ) : null}
-      {log.length ? <Text selectable style={small}>{log.slice(-6).join("\n")}</Text> : null}
+      {log.length ? (
+        <Text selectable style={small}>
+          {log.slice(-6).join("\n")}
+        </Text>
+      ) : null}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={[flat, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
           <TextInput
@@ -557,7 +684,18 @@ export function App() {
             autoCorrect={false}
             style={{ flex: 1, minWidth: 0, paddingHorizontal: 10, fontSize: 16, color: c.ink }}
           />
-          <Pressable accessibilityRole="button" accessibilityLabel={t("Señar")} onPress={() => say(text)} style={{ justifyContent: "center", paddingHorizontal: 14, minHeight: 44, borderRadius: 10, backgroundColor: c.accent }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("Señar")}
+            onPress={() => say(text)}
+            style={{
+              justifyContent: "center",
+              paddingHorizontal: 14,
+              minHeight: 44,
+              borderRadius: 10,
+              backgroundColor: c.accent,
+            }}
+          >
             <Icon name="send" color={c.onAccent} />
           </Pressable>
         </View>
@@ -566,13 +704,21 @@ export function App() {
             accessibilityRole="button"
             accessibilityLabel={t(status ? "Detener" : "Hablar")}
             onPress={dictate}
-            style={{ width: 56, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: status ? "#dc2626" : c.mic }}
+            style={{
+              width: 56,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 14,
+              backgroundColor: status ? "#dc2626" : c.mic,
+            }}
           >
             <Icon name={status ? "stop" : "mic"} color={status ? "#fff" : c.bg} size={24} />
           </Pressable>
         )}
       </View>
-      {web && canListen() ? <Text style={small}>{t("Al hablar, tu navegador puede enviar el audio a sus servidores.")}</Text> : null}
+      {web && canListen() ? (
+        <Text style={small}>{t("Al hablar, tu navegador puede enviar el audio a sus servidores.")}</Text>
+      ) : null}
     </View>
   );
 
@@ -615,7 +761,9 @@ export function App() {
               />
             )}
             {appMode === "text-to-sign" && !scene && (
-              <Text style={[label, { position: "absolute", alignSelf: "center", top: "45%" }]}>{t(failed || "Cargando…")}</Text>
+              <Text style={[label, { position: "absolute", alignSelf: "center", top: "45%" }]}>
+                {t(failed || "Cargando…")}
+              </Text>
             )}
             <View pointerEvents="box-none" style={{ flex: 1, justifyContent: "space-between", zIndex: 20 }}>
               {top}
@@ -627,14 +775,17 @@ export function App() {
           <Pressable accessibilityLabel={t("Cerrar")} style={{ flex: 1 }} onPress={() => setMenu(undefined)}>
             {menu && (
               <View
-                style={[popover, {
-                  position: "absolute",
-                  width: 170,
-                  left: Math.max(8, Math.min(menu.x - 85, window.width - 178)),
-                  top: Math.max(8, Math.min(menu.y + 20, window.height - menu.options.length * 44 - 24)),
-                  padding: 4,
-                  borderRadius: 14,
-                }]}
+                style={[
+                  popover,
+                  {
+                    position: "absolute",
+                    width: 170,
+                    left: Math.max(8, Math.min(menu.x - 85, window.width - 178)),
+                    top: Math.max(8, Math.min(menu.y + 20, window.height - menu.options.length * 44 - 24)),
+                    padding: 4,
+                    borderRadius: 14,
+                  },
+                ]}
               >
                 {menu.options.map((option) => (
                   <Pressable
@@ -645,7 +796,13 @@ export function App() {
                       option.pick();
                       setMenu(undefined);
                     }}
-                    style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 12, borderRadius: 10, backgroundColor: option.on ? c.surface : "transparent" }}
+                    style={{
+                      minHeight: 44,
+                      justifyContent: "center",
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      backgroundColor: option.on ? c.surface : "transparent",
+                    }}
                   >
                     <Text style={label}>{option.title}</Text>
                   </Pressable>
@@ -656,10 +813,26 @@ export function App() {
         </Modal>
         <Modal visible={settings} transparent animationType="fade" onRequestClose={() => setSettings(false)}>
           <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
-            <Pressable accessibilityLabel={t("Cerrar ajustes")} onPress={() => setSettings(false)} style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)" }} />
-            <View style={{ width: "100%", maxWidth: 360, alignSelf: "center", gap: 12, padding: 16, borderRadius: 18, backgroundColor: c.surface }}>
+            <Pressable
+              accessibilityLabel={t("Cerrar ajustes")}
+              onPress={() => setSettings(false)}
+              style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)" }}
+            />
+            <View
+              style={{
+                width: "100%",
+                maxWidth: 360,
+                alignSelf: "center",
+                gap: 12,
+                padding: 16,
+                borderRadius: 18,
+                backgroundColor: c.surface,
+              }}
+            >
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text accessibilityRole="header" style={[label, { fontSize: 16 }]}>{t("Ajustes")}</Text>
+                <Text accessibilityRole="header" style={[label, { fontSize: 16 }]}>
+                  {t("Ajustes")}
+                </Text>
                 {chip(t("Cerrar"), false, () => setSettings(false), "close", "close")}
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -672,7 +845,11 @@ export function App() {
                   setAloud(!aloud);
                 })}
                 {/* Closes afterwards, so the "copied" notice is not hidden behind this. */}
-                {chip(sharing.trim() ? `${t("Compartir")} «${shared(sharing, lang).word}»` : t("Compartir"), false, () => void share().finally(() => setSettings(false)))}
+                {chip(
+                  sharing.trim() ? `${t("Compartir")} «${shared(sharing, lang).word}»` : t("Compartir"),
+                  false,
+                  () => void share().finally(() => setSettings(false)),
+                )}
               </View>
             </View>
           </View>
@@ -703,7 +880,8 @@ async function renderSheet(scene: Scene, lang: LanguageId) {
   const canvas = document.querySelector("canvas")!;
   scene.setFace(params.get("face") === "female" ? "female" : "male");
   const sheet = document.createElement("div");
-  sheet.style.cssText = "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
+  sheet.style.cssText =
+    "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
   for (const sign of signs) {
     const steps = figureTimeline(scene.bind, [{ kind: "sign", sign, text: sign.gloss }]);
     // The renderer poses skinned meshes once per frame.

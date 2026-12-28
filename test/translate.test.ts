@@ -44,7 +44,9 @@ const spelled = (text: string) =>
   translate(text, languages.lsm).map((t) => (t.kind === "sign" ? t.sign.gloss : t.kind === "pause" ? " " : "?"));
 
 test("text keeps ñ, drops accents, prefers word signs", () => {
-  expect(spelled("Ñandú, José 10 dos")).toEqual([..."ÑANDU JOSE 10 2"].flatMap((c, i, all) => (c === "1" ? ["10"] : c === "0" && all[i - 1] === "1" ? [] : [c])));
+  expect(spelled("Ñandú, José 10 dos")).toEqual(
+    [..."ÑANDU JOSE 10 2"].flatMap((c, i, all) => (c === "1" ? ["10"] : c === "0" && all[i - 1] === "1" ? [] : [c])),
+  );
   expect(spelled("n\u0303u")).toEqual(["Ñ", "U"]);
   expect(spelled("a1β")).toEqual(["A", "1", "?"]);
 });
@@ -61,7 +63,8 @@ test("both arms can reach every frame of every sign", () => {
       for (const { hand, other } of signStates(bind, sign)) {
         for (const { position } of [hand, other]) {
           const reach = position.distanceTo(SHOULDER);
-          if (reach > UPPER_ARM + FOREARM_LENGTH || reach < 0.09) misses.push(`${language.id} ${key} ${reach.toFixed(2)}m`);
+          if (reach > UPPER_ARM + FOREARM_LENGTH || reach < 0.09)
+            misses.push(`${language.id} ${key} ${reach.toFixed(2)}m`);
         }
       }
     }
@@ -94,7 +97,11 @@ test("PAPÁ to CAMA clears the face without shifting the contact poses", async (
   const start = duration(steps.slice(0, -1));
   const at = (t: number) => sampleFigure(steps, start + t * last.travel)!.state.hand;
   const { joints, position, rotation } = at(0.5);
-  const tip = joints["index-finger-tip"].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
+  const tip = joints["index-finger-tip"].position
+    .clone()
+    .sub(joints.wrist.position)
+    .applyQuaternion(rotation)
+    .add(position);
   const signer = await model("src/render/signer.glb");
   const ray = new Raycaster(new Vector3(tip.x, tip.y, 1), new Vector3(0, 0, -1));
   for (const name of ["Face", "FemaleFace"]) {
@@ -112,7 +119,7 @@ test("overhead motions keep both arm lengths and avoid elbow flips", () => {
     for (const step of steps) {
       let previous = sampleFigure(steps, time)!.state;
       for (let k = 1; k <= 16; k++) {
-        const at = time + step.travel * k / 16;
+        const at = time + (step.travel * k) / 16;
         const current = sampleFigure(steps, at)!.state;
         for (const side of ["hand", "other"] as const) {
           const { elbow, position } = current[side];
@@ -135,7 +142,7 @@ test("a high-to-low transition follows the same arc even when its labels match",
   const renamed = steps.map((step) => ({ ...step, label: "same" }));
   let previous = sampleFigure(steps, start)!.state.hand;
   for (let i = 1; i <= 32; i++) {
-    const time = start + steps[next]!.travel * i / 32;
+    const time = start + (steps[next]!.travel * i) / 32;
     const current = sampleFigure(steps, time)!.state.hand;
     expect(current.elbow.distanceTo(previous.elbow)).toBeLessThan(0.09);
     expect(sampleFigure(renamed, time)!.state.hand.elbow).toEqual(current.elbow);
@@ -152,7 +159,7 @@ test("the wrist roll in LSM 10 keeps the elbow steady and the forearm straight",
   let radius = 0;
   const start = duration(steps.slice(0, 1));
   for (let i = 0; i <= 12; i++) {
-    const time = start + steps[1]!.travel * i / 12;
+    const time = start + (steps[1]!.travel * i) / 12;
     const { position, rotation, elbow } = sampleFigure(steps, time)!.state.hand;
     const along = FOREARM.clone().applyQuaternion(rotation);
     first ??= elbow;
@@ -239,7 +246,7 @@ test("R crosses the index and middle fingers with room for both pads", () => {
 
 test("the middle finger unfolds away from the palm during ESTUFA without shrinking", () => {
   const steps = figureTimeline(bind, translate("estufa", languages.lsm));
-  const time = duration(steps.slice(0, 3)) + steps[3]!.travel * 3 / 8;
+  const time = duration(steps.slice(0, 3)) + (steps[3]!.travel * 3) / 8;
   const { joints } = sampleFigure(steps, time)!.state.hand;
   const tip = joints["middle-finger-tip"].position;
   const distal = joints["middle-finger-phalanx-distal"].position;
@@ -264,7 +271,7 @@ test("phrase plans use complete signs, keeping negation and marking tense once",
       "una gatota": "GATO GRANDE",
       "dame agua": "DAR YO AGUA",
       "¿dónde está el baño?": "DÓNDE ESTAR BAÑO",
-      "perrito": "PERRO PEQUEÑO",
+      perrito: "PERRO PEQUEÑO",
       "las gatitas": "GATO PEQUEÑO PLURAL",
       "yo corrí ayer": "YO CORRER AYER",
       "mañana comeré pizza": "YO MAÑANA COMER PIZZA",
@@ -297,7 +304,10 @@ test("phrase plans use complete signs, keeping negation and marking tense once",
   for (const [id, phrases] of Object.entries(examples)) {
     for (const [input, gloss] of Object.entries(phrases)) {
       const { tokens } = planPhrase(input, languages[id as keyof typeof languages]);
-      expect(tokens.flatMap(t => t.kind === "sign" ? [t.sign.gloss] : t.kind === "pause" ? [] : ["?"]).join(" "), input).toBe(gloss);
+      expect(
+        tokens.flatMap((t) => (t.kind === "sign" ? [t.sign.gloss] : t.kind === "pause" ? [] : ["?"])).join(" "),
+        input,
+      ).toBe(gloss);
     }
   }
 });
@@ -328,7 +338,7 @@ test("introductions fingerspell names even when a sign shares the spelling", () 
     [languages.asl, "My name is Will", "WILL"],
   ] as const) {
     const { tokens } = planPhrase(input, language);
-    const signs = tokens.flatMap(t => t.kind === "sign" ? [t.sign.gloss] : []);
+    const signs = tokens.flatMap((t) => (t.kind === "sign" ? [t.sign.gloss] : []));
     expect(signs.slice(2)).toEqual([...name]);
   }
 });
@@ -349,8 +359,9 @@ test("dictionary buttons still play their own signs, including isolated letters"
 });
 
 test("isolated words round-trip through the signer at different speeds, rolls and handedness", () => {
-  const names = hand.bones.map(bone => bone.name as JointName)
-    .filter(name => name === "thumb-metacarpal" || !name.endsWith("-metacarpal"));
+  const names = hand.bones
+    .map((bone) => bone.name as JointName)
+    .filter((name) => name === "thumb-metacarpal" || !name.endsWith("-metacarpal"));
   for (const id of ["asl", "lsm"] as const) {
     const read = wordReader(bind, id);
     let clock = 0;
@@ -366,7 +377,7 @@ test("isolated words round-trip through the signer at different speeds, rolls an
         const interval = left ? 60 : 120;
         for (let t = 320; t < duration(steps); t += interval) {
           const { joints, rotation, position } = sample(steps, t)!.state.hand;
-          const points = names.map(name => {
+          const points = names.map((name) => {
             const p = joints[name].position.clone().sub(joints.wrist.position).applyQuaternion(rotation).add(position);
             const x = p.x * Math.cos(angle) + p.y * Math.sin(angle);
             const y = p.x * Math.sin(angle) - p.y * Math.cos(angle);
@@ -387,14 +398,19 @@ test("isolated words round-trip through the signer at different speeds, rolls an
 test("planned word spans carry over to a phrase sign and a composite number in the next clause", () => {
   const { words, tokens } = planPhrase("Hello! I love you. 42", languages.asl);
   expect(words).toHaveLength(5);
-  expect(tokens.flatMap(t => t.kind === "sign" ? [[t.sign.gloss, t.word, t.wordEnd]] : [])).toEqual([
-    ["HELLO", 0, 0], ["I LOVE YOU", 1, 3], ["40", 4, 4], ["2", 4, 4],
+  expect(tokens.flatMap((t) => (t.kind === "sign" ? [[t.sign.gloss, t.word, t.wordEnd]] : []))).toEqual([
+    ["HELLO", 0, 0],
+    ["I LOVE YOU", 1, 3],
+    ["40", 4, 4],
+    ["2", 4, 4],
   ]);
 });
 
 test("everyday English signs without fingerspelling", () => {
   const signed = (text: string) =>
-    planPhrase(text, languages.asl).tokens.flatMap((t) => (t.kind === "sign" ? [t.sign.gloss] : t.kind === "unknown" ? ["?"] : []));
+    planPhrase(text, languages.asl).tokens.flatMap((t) =>
+      t.kind === "sign" ? [t.sign.gloss] : t.kind === "unknown" ? ["?"] : [],
+    );
   expect(signed("I don't understand")).toEqual(["ME", "NOT UNDERSTAND"]);
   expect(signed("I am learning sign language")).toEqual(["ME", "LEARN", "SIGN LANGUAGE"]);
   expect(signed("I'd like a sandwich")).toEqual(["ME", "WANT", "SANDWICH"]);

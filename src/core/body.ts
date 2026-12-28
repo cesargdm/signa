@@ -44,16 +44,16 @@ function setRestingPole(wrist: Vector3, along: Vector3) {
   const across = wrist.x > SHOULDER.x ? wrist.x - SHOULDER.x : 0;
   const lift = MathUtils.smoothstep(along.y, 0, 0.7);
   const forward = MathUtils.smoothstep(-along.z, 0, 0.7);
-  _pole.set(
-    -0.27 + 0.18 * along.x * (1 - lift) - 0.1 * lift,
-    -0.65 + 0.5 * lift,
-    0.04 + 0.12 * along.z - 0.08 * lift,
-  );
+  _pole.set(-0.27 + 0.18 * along.x * (1 - lift) - 0.1 * lift, -0.65 + 0.5 * lift, 0.04 + 0.12 * along.z - 0.08 * lift);
   _pole.lerp(FORWARD_POLE, forward);
   _pole.x -= across * 0.75;
   _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   // When reaching across the torso, bring the elbow in front of the rib cage.
-  _pole.z += 1.05 * (1 - forward) * MathUtils.smoothstep(wrist.x, -0.015, 0.11) * (1 - MathUtils.smoothstep(wrist.y, 0.015, 0.1));
+  _pole.z +=
+    1.05 *
+    (1 - forward) *
+    MathUtils.smoothstep(wrist.x, -0.015, 0.11) *
+    (1 - MathUtils.smoothstep(wrist.y, 0.015, 0.1));
 }
 
 /** Two-bone IK for the right arm; `along` points from the wrist away from the hand. */
@@ -75,8 +75,5 @@ export function solveElbow(wrist: Vector3, along: Vector3, out = new Vector3(), 
   }
   _pole.normalize();
   const perp = Math.sqrt(Math.max(0, UPPER_ARM_SQ - near * near));
-  return out
-    .copy(SHOULDER)
-    .addScaledVector(_reach, near)
-    .addScaledVector(_pole, perp);
+  return out.copy(SHOULDER).addScaledVector(_reach, near).addScaledVector(_pole, perp);
 }

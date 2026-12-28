@@ -27,7 +27,8 @@ const width = 20;
 const stride = width * 2;
 
 function palm(hand: Point3[]) {
-  const a = hand[0]!, b = hand[9]!;
+  const a = hand[0]!,
+    b = hand[9]!;
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
@@ -58,7 +59,8 @@ function bridgeDropouts(frames: Observation[]): Observation[] {
     let j = i;
     while (j < out.length && out[j]!.hands.length === 1 && j - i < 3) j++;
     if (j < out.length && out[j]!.hands.length === 2) {
-      const prev = out[i - 1]!, next = out[j]!;
+      const prev = out[i - 1]!,
+        next = out[j]!;
       const dt = next.time - prev.time;
       if (dt > 0 && dt <= 450) {
         for (let k = i; k < j; k++) {
@@ -77,8 +79,15 @@ function bridgeDropouts(frames: Observation[]): Observation[] {
   }
   // Carry partner hand across an isolated 1-frame dropout on the first or last frame of a 2-hand sign.
   if (out.length >= 3) {
-    if (out[0]!.hands.length === 1 && out[1]!.hands.length === 2 && out[2]!.hands.length === 2 && out[1]!.time - out[0]!.time <= 180) {
-      const h = out[0]!.hands[0]!, n0 = out[1]!.hands[0]!, n1 = out[1]!.hands[1]!;
+    if (
+      out[0]!.hands.length === 1 &&
+      out[1]!.hands.length === 2 &&
+      out[2]!.hands.length === 2 &&
+      out[1]!.time - out[0]!.time <= 180
+    ) {
+      const h = out[0]!.hands[0]!,
+        n0 = out[1]!.hands[0]!,
+        n1 = out[1]!.hands[1]!;
       const d0 = Math.hypot(h[0]!.x - n0[0]!.x, h[0]!.y - n0[0]!.y);
       const d1 = Math.hypot(h[0]!.x - n1[0]!.x, h[0]!.y - n1[0]!.y);
       out[0]!.hands = d0 <= d1 ? [h, n1] : [n0, h];
@@ -90,7 +99,9 @@ function bridgeDropouts(frames: Observation[]): Observation[] {
       out[last - 2]!.hands.length === 2 &&
       out[last]!.time - out[last - 1]!.time <= 180
     ) {
-      const h = out[last]!.hands[0]!, p0 = out[last - 1]!.hands[0]!, p1 = out[last - 1]!.hands[1]!;
+      const h = out[last]!.hands[0]!,
+        p0 = out[last - 1]!.hands[0]!,
+        p1 = out[last - 1]!.hands[1]!;
       const d0 = Math.hypot(h[0]!.x - p0[0]!.x, h[0]!.y - p0[0]!.y);
       const d1 = Math.hypot(h[0]!.x - p1[0]!.x, h[0]!.y - p1[0]!.y);
       out[last]!.hands = d0 <= d1 ? [h, p1] : [p0, h];
@@ -112,7 +123,8 @@ export function describeSequence(frames: Observation[], mirror = false) {
   const startIdx = frames.findIndex(raised);
   const active = startIdx >= 0 ? frames.slice(startIdx, end) : frames;
   if (active.length >= 5) frames = active;
-  const start = frames[0]!.time, span = Math.max(1, frames.at(-1)!.time - start);
+  const start = frames[0]!.time,
+    span = Math.max(1, frames.at(-1)!.time - start);
   const values = new Float32Array(stride * bins);
   const center = frames.flatMap((f) => f.hands.map((h) => h[0]!));
   const cx = center.reduce((sum, p) => sum + p.x, 0) / center.length;
@@ -125,7 +137,8 @@ export function describeSequence(frames: Observation[], mirror = false) {
       if (!weight) continue;
       total += weight;
       for (let j = 0; j < hands.length; j++) {
-        const hand = hands[mirror ? hands.length - 1 - j : j]!, wrist = hand[0]!;
+        const hand = hands[mirror ? hands.length - 1 - j : j]!,
+          wrist = hand[0]!;
         const scale = Math.max(unit * 0.6, palm(hand));
         let k = i * stride + j * width;
         const add = (v: number) => {
@@ -204,7 +217,9 @@ function featuresOf(raw: Float32Array): SeqFeatures {
         const p = off + 2 + (t + 1) * 3;
         shapes[so + t] = Math.hypot(raw[p]!, raw[p + 1]!, raw[p + 2]!);
       }
-      const tx = raw[off + 5]!, ty = raw[off + 6]!, tz = raw[off + 7]!;
+      const tx = raw[off + 5]!,
+        ty = raw[off + 6]!,
+        tz = raw[off + 7]!;
       for (let t = 0; t < 4; t++) {
         const p = off + 8 + t * 3;
         shapes[so + 5 + t] = Math.hypot(raw[p]! - tx, raw[p + 1]! - ty, raw[p + 2]! - tz);
@@ -222,7 +237,8 @@ function featuresOf(raw: Float32Array): SeqFeatures {
     }
   }
   for (let b = 0; b < bins; b++) {
-    const prev = Math.max(0, b - 1), next = Math.min(bins - 1, b + 1);
+    const prev = Math.max(0, b - 1),
+      next = Math.min(bins - 1, b + 1);
     const dt = next - prev;
     for (let s = 0; s < 2; s++) {
       if (active[prev * 2 + s] && active[next * 2 + s]) {
@@ -265,8 +281,10 @@ function motionConsistent(inputFeat: SeqFeatures, bestRef: Float32Array, primary
 
 function rotateView(raw: Float32Array, yaw: number, pitch: number): Float32Array {
   const out = new Float32Array(raw.length);
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const cy = Math.cos(yaw),
+    sy = Math.sin(yaw);
+  const cp = Math.cos(pitch),
+    sp = Math.sin(pitch);
   for (let b = 0; b < bins; b++) {
     for (let s = 0; s < 2; s++) {
       const off = b * stride + s * width;
@@ -274,7 +292,9 @@ function rotateView(raw: Float32Array, yaw: number, pitch: number): Float32Array
       out[off + 1] = raw[off + 1]! * cp;
       for (let lm = 0; lm < 6; lm++) {
         const p = off + 2 + lm * 3;
-        const x = raw[p]!, y = raw[p + 1]!, z = raw[p + 2]! / 0.6;
+        const x = raw[p]!,
+          y = raw[p + 1]!,
+          z = raw[p + 2]! / 0.6;
         const x1 = x * cy - z * sy;
         const z1 = x * sy + z * cy;
         out[p] = x1;
@@ -308,8 +328,12 @@ function distanceCore(
   gRoll: number,
   localLim: number,
 ): number {
-  const sa = fa.shapes, sb = fb.shapes, va = fa.vel, vb = fb.vel;
-  const cg = Math.cos(gRoll), sg = Math.sin(gRoll);
+  const sa = fa.shapes,
+    sb = fb.shapes,
+    va = fa.vel,
+    vb = fb.vel;
+  const cg = Math.cos(gRoll),
+    sg = Math.sin(gRoll);
 
   let e1 = 0;
   for (let i = 0; i < bins; i++) {
@@ -319,12 +343,15 @@ function distanceCore(
     for (let j = jLo; j <= jHi; j++) {
       let total = 0;
       for (let s = 0; s < 2; s++) {
-        let dot = 1.5, cross = 0, handCost = 0;
+        let dot = 1.5,
+          cross = 0,
+          handCost = 0;
         const ao = i * stride + s * width;
         const bo = j * stride + s * width;
         const wx = a[ao]! * cg - a[ao + 1]! * sg;
         const wy = a[ao]! * sg + a[ao + 1]! * cg;
-        const bx = b[bo]!, by = b[bo + 1]!;
+        const bx = b[bo]!,
+          by = b[bo + 1]!;
         handCost += 0.14 * ((wx - bx) ** 2 + (wy - by) ** 2);
         dot += 0.14 * (wx * bx + wy * by);
         cross += 0.14 * (wx * by - wy * bx);
@@ -334,18 +361,22 @@ function distanceCore(
           const x = a[ap]! * cg - a[ap + 1]! * sg;
           const y = a[ap]! * sg + a[ap + 1]! * cg;
           const z = a[ap + 2]!;
-          const rx = b[bp]!, ry = b[bp + 1]!, rz = b[bp + 2]!;
+          const rx = b[bp]!,
+            ry = b[bp + 1]!,
+            rz = b[bp + 2]!;
           handCost += (x - rx) ** 2 + (y - ry) ** 2 + (z - rz) ** 2;
           dot += x * rx + y * ry;
           cross += x * ry - y * rx;
         }
         const localRoll = Math.min(localLim, Math.atan2(Math.abs(cross), Math.max(1e-3, dot)));
         handCost += 2 * (dot * (1 - Math.cos(localRoll)) - Math.abs(cross) * Math.sin(localRoll));
-        const vo = i * 4 + s * 2, vbo = j * 4 + s * 2;
+        const vo = i * 4 + s * 2,
+          vbo = j * 4 + s * 2;
         const vax = va[vo]! * cg - va[vo + 1]! * sg;
         const vay = va[vo]! * sg + va[vo + 1]! * cg;
         handCost += 0.3 * Math.min(4, (vax - vb[vbo]!) ** 2 + (vay - vb[vbo + 1]!) ** 2);
-        const sao = i * 22 + s * 11, sbo = j * 22 + s * 11;
+        const sao = i * 22 + s * 11,
+          sbo = j * 22 + s * 11;
         let sc = 0;
         for (let f = 0; f < 11; f++) sc += (sa[sao + f]! - sb[sbo + f]!) ** 2;
         handCost += 0.4 * sc;
@@ -383,18 +414,28 @@ function distanceCore(
     const jHi = Math.min(bins - 1, i + 2);
     for (let j = jLo; j <= jHi; j++) {
       if ((i === 0 && j <= 1) || (i === 1 && j === 0)) continue;
-      let bp = 1e9, bs = 1;
+      let bp = 1e9,
+        bs = 1;
       if (i > 0 && j > 0) {
         const d = dpBuf[(i - 1) * bins + (j - 1)]!;
-        if (d < bp) { bp = d; bs = stepBuf[(i - 1) * bins + (j - 1)]! + 1; }
+        if (d < bp) {
+          bp = d;
+          bs = stepBuf[(i - 1) * bins + (j - 1)]! + 1;
+        }
       }
       if (i > 0) {
         const d = dpBuf[(i - 1) * bins + j]! + 0.03;
-        if (d < bp) { bp = d; bs = stepBuf[(i - 1) * bins + j]! + 1; }
+        if (d < bp) {
+          bp = d;
+          bs = stepBuf[(i - 1) * bins + j]! + 1;
+        }
       }
       if (j > 0) {
         const d = dpBuf[i * bins + (j - 1)]! + 0.03;
-        if (d < bp) { bp = d; bs = stepBuf[i * bins + (j - 1)]! + 1; }
+        if (d < bp) {
+          bp = d;
+          bs = stepBuf[i * bins + (j - 1)]! + 1;
+        }
       }
       dpBuf[i * bins + j] = bp + costMat[i * bins + j]!;
       stepBuf[i * bins + j] = bs;
@@ -412,19 +453,24 @@ function distanceCore(
   // while staying invariant to signer amplitude differences.
   let pathPen = 0;
   for (let s = 0; s < 2; s++) {
-    const na = fa.vNorm[s]!, nb = fb.vNorm[s]!;
-    const minN = Math.min(na, nb), maxN = Math.max(na, nb);
+    const na = fa.vNorm[s]!,
+      nb = fb.vNorm[s]!;
+    const minN = Math.min(na, nb),
+      maxN = Math.max(na, nb);
     if (maxN > 0.5) {
       if (minN > 0.3) {
         let bestCos = -1;
         for (let sh = -1; sh <= 1; sh++) {
-          let dotV = 0, a2 = 0, b2 = 0;
+          let dotV = 0,
+            a2 = 0,
+            b2 = 0;
           for (let i = 0; i < bins; i++) {
             const j = i + sh;
             if (j < 0 || j >= bins) continue;
             const ax = va[i * 4 + s * 2]! * cg - va[i * 4 + s * 2 + 1]! * sg;
             const ay = va[i * 4 + s * 2]! * sg + va[i * 4 + s * 2 + 1]! * cg;
-            const bx = vb[j * 4 + s * 2]!, by = vb[j * 4 + s * 2 + 1]!;
+            const bx = vb[j * 4 + s * 2]!,
+              by = vb[j * 4 + s * 2 + 1]!;
             dotV += ax * bx + ay * by;
             a2 += ax * ax + ay * ay;
             b2 += bx * bx + by * by;
@@ -440,11 +486,14 @@ function distanceCore(
     }
     const minD = Math.min(fa.dNorm[s]!, fb.dNorm[s]!);
     if (minD > 0.6) {
-      let dotD = 0, a2 = 0, b2 = 0;
+      let dotD = 0,
+        a2 = 0,
+        b2 = 0;
       for (let i = 1; i < bins; i++) {
         const ax = fa.disp[i * 4 + s * 2]! * cg - fa.disp[i * 4 + s * 2 + 1]! * sg;
         const ay = fa.disp[i * 4 + s * 2]! * sg + fa.disp[i * 4 + s * 2 + 1]! * cg;
-        const bx = fb.disp[i * 4 + s * 2]!, by = fb.disp[i * 4 + s * 2 + 1]!;
+        const bx = fb.disp[i * 4 + s * 2]!,
+          by = fb.disp[i * 4 + s * 2 + 1]!;
         dotD += ax * bx + ay * by;
         a2 += ax * ax + ay * ay;
         b2 += bx * bx + by * by;
@@ -458,19 +507,25 @@ function distanceCore(
 }
 
 function distance(a: Float32Array, b: Float32Array): number {
-  const fa = featuresOf(a), fb = featuresOf(b);
-  let bestScore = -Infinity, bestDot = 10, bestCross = 0;
+  const fa = featuresOf(a),
+    fb = featuresOf(b);
+  let bestScore = -Infinity,
+    bestDot = 10,
+    bestCross = 0;
   for (let shift = -2; shift <= 2; shift++) {
-    let d = 10, c = 0;
+    let d = 10,
+      c = 0;
     for (let i = 0; i < bins; i++) {
       const j = i + shift;
       if (j < 0 || j >= bins) continue;
       for (let s = 0; s < 2; s++) {
-        const ao = i * stride + s * width, bo = j * stride + s * width;
+        const ao = i * stride + s * width,
+          bo = j * stride + s * width;
         d += 0.14 * (a[ao]! * b[bo]! + a[ao + 1]! * b[bo + 1]!);
         c += 0.14 * (a[ao]! * b[bo + 1]! - a[ao + 1]! * b[bo]!);
         for (let lm = 0; lm < 6; lm++) {
-          const ap = ao + 2 + lm * 3, bp = bo + 2 + lm * 3;
+          const ap = ao + 2 + lm * 3,
+            bp = bo + 2 + lm * 3;
           d += a[ap]! * b[bp]! + a[ap + 1]! * b[bp + 1]!;
           c += a[ap]! * b[bp + 1]! - a[ap + 1]! * b[bp]!;
         }

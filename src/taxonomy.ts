@@ -291,36 +291,80 @@ export const LEXICAL_SCHEMA: readonly GroupDef[] = [
 ];
 
 const COLOR_SWATCHES: Record<string, { hex: string; light?: boolean }> = {
-  rojo: { hex: "#dc2626" }, red: { hex: "#dc2626" },
-  azul: { hex: "#2563eb" }, blue: { hex: "#2563eb" },
-  verde: { hex: "#16a34a" }, green: { hex: "#16a34a" },
-  amarillo: { hex: "#eab308", light: true }, yellow: { hex: "#eab308", light: true },
+  rojo: { hex: "#dc2626" },
+  red: { hex: "#dc2626" },
+  azul: { hex: "#2563eb" },
+  blue: { hex: "#2563eb" },
+  verde: { hex: "#16a34a" },
+  green: { hex: "#16a34a" },
+  amarillo: { hex: "#eab308", light: true },
+  yellow: { hex: "#eab308", light: true },
   anaranjado: { hex: "#ea580c" },
-  morado: { hex: "#9333ea" }, purple: { hex: "#9333ea" },
-  rosa: { hex: "#ec4899" }, pink: { hex: "#ec4899" },
-  blanco: { hex: "#f8fafc", light: true }, blanca: { hex: "#f8fafc", light: true }, white: { hex: "#f8fafc", light: true },
-  negro: { hex: "#1e293b" }, black: { hex: "#1e293b" },
-  gris: { hex: "#64748b" }, gray: { hex: "#64748b" },
+  morado: { hex: "#9333ea" },
+  purple: { hex: "#9333ea" },
+  rosa: { hex: "#ec4899" },
+  pink: { hex: "#ec4899" },
+  blanco: { hex: "#f8fafc", light: true },
+  blanca: { hex: "#f8fafc", light: true },
+  white: { hex: "#f8fafc", light: true },
+  negro: { hex: "#1e293b" },
+  black: { hex: "#1e293b" },
+  gris: { hex: "#64748b" },
+  gray: { hex: "#64748b" },
   brown: { hex: "#92400e" },
   tan: { hex: "#d2b48c", light: true },
   blond: { hex: "#fde047", light: true },
-  oro: { hex: "#d97706" }, gold: { hex: "#d97706" },
-  plata: { hex: "#cbd5e1", light: true }, silver: { hex: "#cbd5e1", light: true },
+  oro: { hex: "#d97706" },
+  gold: { hex: "#d97706" },
+  plata: { hex: "#cbd5e1", light: true },
+  silver: { hex: "#cbd5e1", light: true },
   bronce: { hex: "#b45309" },
   claro: { hex: "#e2e8f0", light: true },
   oscuro: { hex: "#0f172a" },
 };
 
 const NUMBER_GLYPHS: Record<string, string> = {
-  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
+  zero: "0",
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9",
+  ten: "10",
   eleven: "11",
-  once: "11", doce: "12", trece: "13", catorce: "14", quince: "15",
-  dieciseis: "16", diecisiete: "17", dieciocho: "18", diecinueve: "19",
-  veinte: "20", veinticinco: "25", treinta: "30", cuarenta: "40", cincuenta: "50",
-  sesenta: "60", setenta: "70", ochenta: "80", noventa: "90",
-  cien: "100", doscientos: "200", trescientos: "300", cuatrocientos: "400", quinientos: "500",
-  seiscientos: "600", setecientos: "700", ochocientos: "800", novecientos: "900",
-  mil: "1K", millon: "1M",
+  once: "11",
+  doce: "12",
+  trece: "13",
+  catorce: "14",
+  quince: "15",
+  dieciseis: "16",
+  diecisiete: "17",
+  dieciocho: "18",
+  diecinueve: "19",
+  veinte: "20",
+  veinticinco: "25",
+  treinta: "30",
+  cuarenta: "40",
+  cincuenta: "50",
+  sesenta: "60",
+  setenta: "70",
+  ochenta: "80",
+  noventa: "90",
+  cien: "100",
+  doscientos: "200",
+  trescientos: "300",
+  cuatrocientos: "400",
+  quinientos: "500",
+  seiscientos: "600",
+  setecientos: "700",
+  ochocientos: "800",
+  novecientos: "900",
+  mil: "1K",
+  millon: "1M",
 };
 
 const PHRASE_META: Record<string, { group: string; icon: PictogramId }> = {
@@ -389,16 +433,31 @@ const aslCategories = unpackMap(aslCategoryTable, normalize);
 const conceptIcons = unpackMap(conceptPictogramTable, searchKey) as Map<string, PictogramId>;
 
 function phraseKey(phrase: string) {
-  return phrase.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9\s]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return phrase
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 }
 
 function pictogramForWord(gloss: string, groupId: string, fallbackIcon: PictogramId): PictogramSpec {
-  if (/^\d+$/.test(gloss)) return { kind: "glyph", text: gloss === "1000" ? "1K" : gloss === "1000000" ? "1M" : gloss, numeric: true };
+  if (/^\d+$/.test(gloss))
+    return { kind: "glyph", text: gloss === "1000" ? "1K" : gloss === "1000000" ? "1M" : gloss, numeric: true };
   const folded = searchKey(gloss);
   const numGlyph = NUMBER_GLYPHS[folded];
   if (numGlyph && groupId.startsWith("numbers.")) return { kind: "glyph", text: numGlyph, numeric: true };
   const swatch = COLOR_SWATCHES[folded];
-  if (swatch && (groupId === "colors.hues" || folded === "oro" || folded === "plata" || folded === "bronce" || folded === "gold" || folded === "silver")) {
+  if (
+    swatch &&
+    (groupId === "colors.hues" ||
+      folded === "oro" ||
+      folded === "plata" ||
+      folded === "bronce" ||
+      folded === "gold" ||
+      folded === "silver")
+  ) {
     return { kind: "swatch", ...swatch };
   }
   const concept = conceptIcons.get(folded);
@@ -479,8 +538,48 @@ export function buildLexicalTree(lang: LanguageId): LexicalNode {
     });
   }
 
-  const DAY_ORDER = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-  const MONTH_ORDER = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  const DAY_ORDER = [
+    "lunes",
+    "martes",
+    "miercoles",
+    "jueves",
+    "viernes",
+    "sabado",
+    "domingo",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+  ];
+  const MONTH_ORDER = [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ];
 
   const locale = lang === "asl" ? "en" : "es";
   const sortItems = (groupId: string, items: DictionaryItem[]) => {
@@ -496,8 +595,12 @@ export function buildLexicalTree(lang: LanguageId): LexicalNode {
     }
     if (groupId === "numbers.units" || groupId === "numbers.tens" || groupId === "numbers.large") {
       return [...items].sort((a, b) => {
-        const na = Number(a.pictogram.kind === "glyph" ? a.pictogram.text.replace("K", "000").replace("M", "000000") : NaN);
-        const nb = Number(b.pictogram.kind === "glyph" ? b.pictogram.text.replace("K", "000").replace("M", "000000") : NaN);
+        const na = Number(
+          a.pictogram.kind === "glyph" ? a.pictogram.text.replace("K", "000").replace("M", "000000") : NaN,
+        );
+        const nb = Number(
+          b.pictogram.kind === "glyph" ? b.pictogram.text.replace("K", "000").replace("M", "000000") : NaN,
+        );
         if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
         return a.title.localeCompare(b.title, locale);
       });
@@ -566,7 +669,12 @@ export function searchLexicalTree(
       const localized = searchKey(t(child.title));
       const spanish = searchKey(child.title);
       if (localized.includes(wanted) || spanish.includes(wanted)) {
-        const rank = localized === wanted || spanish === wanted ? 0 : localized.startsWith(wanted) || spanish.startsWith(wanted) ? 1 : 2;
+        const rank =
+          localized === wanted || spanish === wanted
+            ? 0
+            : localized.startsWith(wanted) || spanish.startsWith(wanted)
+              ? 1
+              : 2;
         groups.push({ node: child, path: childPath, parentTitle: path.length ? parentTitle : undefined, rank });
       }
       walk(child, childPath, t(child.title));

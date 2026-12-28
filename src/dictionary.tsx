@@ -21,7 +21,14 @@ import { languages, type LanguageId } from "./languages";
 import { PHRASES } from "./phrases";
 import { Pictogram } from "./pictograms";
 import { searchKey } from "./settle";
-import { buildLexicalTree, resolvePath, searchLexicalTree, type DictionaryItem, type GroupMatch, type LexicalNode } from "./taxonomy";
+import {
+  buildLexicalTree,
+  resolvePath,
+  searchLexicalTree,
+  type DictionaryItem,
+  type GroupMatch,
+  type LexicalNode,
+} from "./taxonomy";
 
 const SITE = "https://signa.cesargdm.com";
 
@@ -86,19 +93,34 @@ export function DictionaryModal({
     for (const [name, sign] of Object.entries(words)) names.set(sign, [...(names.get(sign) ?? [sign.gloss]), name]);
     const numbers = Object.keys(words)
       .filter((name) => /^\d+$/.test(name))
-      .map((name) => ({ title: name, say: { ...words[name]!, gloss: name } as Sign, names: [name, ...names.get(words[name]!)!] }));
+      .map((name) => ({
+        title: name,
+        say: { ...words[name]!, gloss: name } as Sign,
+        names: [name, ...names.get(words[name]!)!],
+      }));
     const signs = (list: [Sign, string[]][]) =>
-      list.map(([sign, all]) => ({ title: sign.gloss, say: sign, names: all })).sort((x, y) => x.title.localeCompare(y.title, lang === "asl" ? "en" : "es"));
+      list
+        .map(([sign, all]) => ({ title: sign.gloss, say: sign, names: all }))
+        .sort((x, y) => x.title.localeCompare(y.title, lang === "asl" ? "en" : "es"));
     const all = [
-      { title: "Frases comunes", data: PHRASES[lang].map((phrase) => ({ title: phrase, say: phrase as string | Sign, names: [phrase] })) },
+      {
+        title: "Frases comunes",
+        data: PHRASES[lang].map((phrase) => ({ title: phrase, say: phrase as string | Sign, names: [phrase] })),
+      },
       { title: "Palabras", data: signs([...names].filter(([sign]) => !/^\d+$/.test(sign.gloss))) },
       { title: "Números", data: numbers },
       { title: "Letras", data: signs(Object.values(letters).map((sign) => [sign, [sign.gloss]])) },
-    ].map((section) => ({ ...section, data: section.data.map((item) => ({ ...item, names: item.names.map(searchKey) })) }));
+    ].map((section) => ({
+      ...section,
+      data: section.data.map((item) => ({ ...item, names: item.names.map(searchKey) })),
+    }));
     const wanted = searchKey(query);
     if (!wanted) return all;
     return all
-      .map((section) => ({ ...section, data: section.data.filter((item) => item.names.some((name) => name.includes(wanted))) }))
+      .map((section) => ({
+        ...section,
+        data: section.data.filter((item) => item.names.some((name) => name.includes(wanted))),
+      }))
       .filter((section) => section.data.length);
   }, [visible, mode, lang, query]);
 
@@ -166,7 +188,15 @@ export function DictionaryModal({
           pressed && { opacity: 0.65 },
         ]}
       >
-        <Pictogram spec={match.node.pictogram} size={30} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} dark={dark} />
+        <Pictogram
+          spec={match.node.pictogram}
+          size={30}
+          ink={c.ink}
+          accent={tint}
+          muted={c.muted}
+          bg={c.bg}
+          dark={dark}
+        />
         <View style={{ gap: 1 }}>
           <Text style={[label, { fontSize: 13 }]}>{t(match.node.title)}</Text>
           <Text style={[small, { fontSize: 11 }]}>
@@ -213,9 +243,20 @@ export function DictionaryModal({
               justifyContent: "center",
             }}
           >
-            <Pictogram spec={entry.node.pictogram} size={50} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} dark={dark} />
+            <Pictogram
+              spec={entry.node.pictogram}
+              size={50}
+              ink={c.ink}
+              accent={tint}
+              muted={c.muted}
+              bg={c.bg}
+              dark={dark}
+            />
           </View>
-          <Text numberOfLines={2} style={{ color: c.ink, fontSize: 13, fontWeight: "700", textAlign: "center", lineHeight: 17 }}>
+          <Text
+            numberOfLines={2}
+            style={{ color: c.ink, fontSize: 13, fontWeight: "700", textAlign: "center", lineHeight: 17 }}
+          >
             {t(entry.node.title)}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
@@ -249,7 +290,10 @@ export function DictionaryModal({
         ]}
       >
         <Pictogram spec={item.pictogram} size={48} ink={c.ink} accent={tint} muted={c.muted} bg={c.bg} dark={dark} />
-        <Text numberOfLines={2} style={{ color: c.ink, fontSize: 13, fontWeight: "600", textAlign: "center", lineHeight: 16 }}>
+        <Text
+          numberOfLines={2}
+          style={{ color: c.ink, fontSize: 13, fontWeight: "600", textAlign: "center", lineHeight: 16 }}
+        >
           {item.title}
         </Text>
       </Pressable>
@@ -293,7 +337,11 @@ export function DictionaryModal({
                       }}
                     >
                       <Icon name={iconName} color={active ? c.bg : c.ink} size={17} />
-                      {width >= 440 && <Text style={{ color: active ? c.bg : c.ink, fontSize: 12, fontWeight: "700" }}>{t(title)}</Text>}
+                      {width >= 440 && (
+                        <Text style={{ color: active ? c.bg : c.ink, fontSize: 12, fontWeight: "700" }}>
+                          {t(title)}
+                        </Text>
+                      )}
                     </Pressable>
                   );
                 })}
@@ -302,7 +350,14 @@ export function DictionaryModal({
                 accessibilityRole="button"
                 accessibilityLabel={t("Cerrar")}
                 onPress={onClose}
-                style={{ minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", borderRadius: 20, backgroundColor: c.surface }}
+                style={{
+                  minHeight: 40,
+                  minWidth: 40,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  borderRadius: 20,
+                  backgroundColor: c.surface,
+                }}
               >
                 <Icon name="close" color={c.ink} />
               </Pressable>
@@ -319,7 +374,14 @@ export function DictionaryModal({
             autoCapitalize="none"
             clearButtonMode="while-editing"
             inputMode="search"
-            style={{ minHeight: 44, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: c.ink, backgroundColor: c.surface }}
+            style={{
+              minHeight: 44,
+              borderRadius: 12,
+              paddingHorizontal: 14,
+              fontSize: 16,
+              color: c.ink,
+              backgroundColor: c.surface,
+            }}
           />
 
           {mode === "pictograms" && !query.trim() && path.length > 0 && (
@@ -382,7 +444,9 @@ export function DictionaryModal({
             key={`grid-${cols}-${path.join("/")}`}
             data={gridEntries}
             numColumns={cols}
-            keyExtractor={(entry) => (entry.kind === "group" ? `g:${entry.node.id}` : entry.kind === "item" ? `i:${entry.item.id}` : entry.id)}
+            keyExtractor={(entry) =>
+              entry.kind === "group" ? `g:${entry.node.id}` : entry.kind === "item" ? `i:${entry.item.id}` : entry.id
+            }
             keyboardShouldPersistTaps="handled"
             initialNumToRender={24}
             maxToRenderPerBatch={24}
@@ -401,7 +465,9 @@ export function DictionaryModal({
               ) : undefined
             }
             ListEmptyComponent={
-              searched?.groups.length ? undefined : <Text style={[small, { paddingVertical: 16 }]}>{t("Sin resultados")}</Text>
+              searched?.groups.length ? undefined : (
+                <Text style={[small, { paddingVertical: 16 }]}>{t("Sin resultados")}</Text>
+              )
             }
             ListFooterComponent={footer}
           />
@@ -412,7 +478,10 @@ export function DictionaryModal({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={column}
             renderSectionHeader={({ section }) => (
-              <Text accessibilityRole="header" style={[small, { fontWeight: "700", paddingVertical: 8, backgroundColor: c.bg }]}>
+              <Text
+                accessibilityRole="header"
+                style={[small, { fontWeight: "700", paddingVertical: 8, backgroundColor: c.bg }]}
+              >
                 {t(section.title)}
               </Text>
             )}

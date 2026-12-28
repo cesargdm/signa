@@ -10,7 +10,12 @@ const t = shape(thumb.between, { index: bend(70, 95, 55, 5) });
 const h = shape(thumb.beside, { index: straight(), middle: straight(1) });
 const open = shape(thumb.out, { index: straight(10), middle: straight(8), ring: straight(-8), pinky: straight(-10) });
 const scissors = shape(thumb.overRing, { index: straight(), middle: straight(1) });
-const four = shape(thumb.across, { index: straight(10), middle: straight(1), ring: straight(-8), pinky: straight(-17) });
+const four = shape(thumb.across, {
+  index: straight(10),
+  middle: straight(1),
+  ring: straight(-8),
+  pinky: straight(-17),
+});
 const horns = shape(thumb.overFist, { index: straight(), pinky: straight() });
 const cupped = shape(thumb.beside, {}, bend(20, 25, 20));
 const spoon = shape(thumb.onMiddle, { index: bend(45, 40, 25), middle: bend(45, 40, 25) });
@@ -84,10 +89,7 @@ const cobertor = mirrored("COBERTOR", at(MID, s, "self", "in", [-12, -6, 7]), [-
 
 // p. 101: open hand facing the other palm, moving forward and back.
 const wall: HandPose = at(MID, shapes.flat, "in", ["front", "up"], [-4, 0, 20]);
-const stir = (z: number): [HandPose, HandPose] => [
-  at("middle-finger-tip", shapes.flat, "self", "in", [1, 2, z]),
-  wall,
-];
+const stir = (z: number): [HandPose, HandPose] => [at("middle-finger-tip", shapes.flat, "self", "in", [1, 2, z]), wall];
 const cocina = pair("COCINA", stir(19), stir(27), stir(19), stir(27), stir(19));
 
 // p. 101: palms up, one resting on the other, both moving up and down.
@@ -101,7 +103,13 @@ const coladera = pair("COLADERA", sieve(-3), sieve(5), sieve(-3), sieve(5));
 const comal = both(word("COMAL", at(MID, shapes.c, "in", "front", [-11, 0, 18])));
 
 // p. 103: open hands, palms front, arcing apart and down.
-const cortina = mirrored("CORTINA", at(MID, open, "front", "up", [-4, 22, 22]), [-13, 17, 22], [-18, 8, 21], [-19, -4, 20]);
+const cortina = mirrored(
+  "CORTINA",
+  at(MID, open, "front", "up", [-4, 22, 22]),
+  [-13, 17, 22],
+  [-18, 8, 21],
+  [-19, -4, 20],
+);
 
 // p. 104: as if holding a spoon, from the other palm up to the mouth.
 const plate = at(MID, shapes.flat, "up", ["in", "front"], [-1, -6, 18]);
@@ -142,7 +150,12 @@ const espejo = moving(
 
 // p. 106: index fingers outline the stove top and sides, then fingers flicker like fire.
 const stove = at("index-finger-tip", shapes.one, "down", "front", [-2, 12, 22]);
-const flame = { shape: flicker, palm: "self" as const, fingers: "up" as const, at: { place: "chest" as const, touch: MID } };
+const flame = {
+  shape: flicker,
+  palm: "self" as const,
+  fingers: "up" as const,
+  at: { place: "chest" as const, touch: MID },
+};
 const estufa = both(
   moving(
     word("ESTUFA", stove),
@@ -180,7 +193,17 @@ const horno = pair("HORNO", tray(13), tray(27));
 
 // p. 107: A hand on the cheek, circling without leaving it.
 const soap = on("cheek", "middle-finger-phalanx-proximal", a, ["in", "self"], "up", [-2.5, -4, 2]);
-const jabon = path("JABÓN", soap, [-4, -5.5, 2], [-2.5, -7, 2], [-1, -5.5, 2], [-2.5, -4, 2], [-4, -5.5, 2], [-2.5, -7, 2], [-1, -5.5, 2]);
+const jabon = path(
+  "JABÓN",
+  soap,
+  [-4, -5.5, 2],
+  [-2.5, -7, 2],
+  [-1, -5.5, 2],
+  [-2.5, -4, 2],
+  [-4, -5.5, 2],
+  [-2.5, -7, 2],
+  [-1, -5.5, 2],
+);
 
 // p. 109: closed hand twisting at the wrist, as if opening a door.
 const key = at(MID, pinch, "in", "front", [-8, 2, 22]);
@@ -202,7 +225,11 @@ const mesa = pair("MESA", leg(1), leg(5.5), leg(2), leg(5.5));
 const pared = path("PARED", at(MID, shapes.flat, "front", "up", [-11, 24, 22]), [-11, -5, 22]);
 
 // p. 111, PISO (1): flat hands side by side, palms down, moving apart.
-const piso = mirrored("PISO", at("index-finger-phalanx-proximal", shapes.flat, "down", "front", [-0.8, -3, 19]), [-13, -3, 19]);
+const piso = mirrored(
+  "PISO",
+  at("index-finger-phalanx-proximal", shapes.flat, "down", "front", [-0.8, -3, 19]),
+  [-13, -3, 19],
+);
 
 // p. 112, PUERTA (1): index and little fingers meet at the tips, then part.
 const puerta = mirrored("PUERTA", at("index-finger-tip", horns, "self", "in", [-0.3, 8, 18]), [-13, 8, 18]);
@@ -262,7 +289,16 @@ const tijeras = moving(
 
 // p. 117: T against the cheek, circling.
 const towel = on("cheek", "middle-finger-phalanx-proximal", t, ["self", "in"], "up", [-2.5, -2, 2.5]);
-const toalla = path("TOALLA", towel, [-4, -3.5, 2.5], [-2.5, -5, 2.5], [-1, -3.5, 2.5], [-2.5, -2, 2.5], [-4, -3.5, 2.5], [-2.5, -5, 2.5]);
+const toalla = path(
+  "TOALLA",
+  towel,
+  [-4, -3.5, 2.5],
+  [-2.5, -5, 2.5],
+  [-1, -3.5, 2.5],
+  [-2.5, -2, 2.5],
+  [-4, -3.5, 2.5],
+  [-2.5, -5, 2.5],
+);
 
 // p. 118: fists one above the other, mopping diagonally.
 const mop = (x: number, y: number, z: number): [HandPose, HandPose, number] => [

@@ -58,11 +58,14 @@ export const shapes = {
   one: shape(thumb.overFist, { index: straight() }),
   u: shape(thumb.overRing, { index: straight(-1), middle: straight(3) }),
   v: shape(thumb.overRing, { index: straight(10), middle: straight(-8) }),
-  w: shape({ at: "pinky-finger-phalanx-intermediate", offset: [0, 0, 1.4] }, {
-    index: straight(11),
-    middle: straight(),
-    ring: straight(-12),
-  }),
+  w: shape(
+    { at: "pinky-finger-phalanx-intermediate", offset: [0, 0, 1.4] },
+    {
+      index: straight(11),
+      middle: straight(),
+      ring: straight(-12),
+    },
+  ),
   r: shape(thumb.overRing, { index: bend(0, 0, 0, -11), middle: bend(16, 4, 2, 13) }),
   k: shape(thumb.onMiddle, { index: straight(8), middle: bend(45, 0, 0, -3) }),
   claw: shape({ at: "index-finger-tip", offset: [1.3, -2.8, 2] }, { index: claw }),

@@ -125,12 +125,7 @@ const CUE_PROTOTYPES: readonly [BodyCue, number, number, number][] = [
 ];
 
 const validPoint = (p: PosePoint | undefined, minVis = 0.2): p is PosePoint =>
-  Boolean(
-    p &&
-      Number.isFinite(p.x) &&
-      Number.isFinite(p.y) &&
-      (p.visibility === undefined || p.visibility >= minVis),
-  );
+  Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y) && (p.visibility === undefined || p.visibility >= minVis));
 
 const mid = (a: Point2, b: Point2): Point2 => ({ x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 });
 const lerpPt = (a: Point2, b: Point2, t: number): Point2 => ({
@@ -253,8 +248,12 @@ export function bodyFrameFromPose(pose: readonly PosePoint[], aspect = 1): BodyL
   const rightEye = validPoint(pose[5], 0.2) ? toPt(pose[5]) : shift(nose, 0.09 * shoulderWidth, 0.085 * shoulderWidth);
   const eyesMid = mid(leftEye, rightEye);
 
-  const leftEar = validPoint(pose[7], 0.15) ? toPt(pose[7]) : shift(eyesMid, -0.22 * shoulderWidth, -0.04 * shoulderWidth);
-  const rightEar = validPoint(pose[8], 0.15) ? toPt(pose[8]) : shift(eyesMid, 0.22 * shoulderWidth, -0.04 * shoulderWidth);
+  const leftEar = validPoint(pose[7], 0.15)
+    ? toPt(pose[7])
+    : shift(eyesMid, -0.22 * shoulderWidth, -0.04 * shoulderWidth);
+  const rightEar = validPoint(pose[8], 0.15)
+    ? toPt(pose[8])
+    : shift(eyesMid, 0.22 * shoulderWidth, -0.04 * shoulderWidth);
 
   const mouth =
     validPoint(pose[9], 0.2) && validPoint(pose[10], 0.2)

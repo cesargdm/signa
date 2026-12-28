@@ -5,7 +5,7 @@ import { shapes } from "../shapes";
 type Offset = NonNullable<HandPose["offset"]>;
 
 export const move = (gloss: string, start: Keyframe, ...offsets: Offset[]) =>
-  moving(word(gloss, start), ...offsets.map(offset => ({ offset })));
+  moving(word(gloss, start), ...offsets.map((offset) => ({ offset })));
 
 export const twice = (gloss: string, start: Keyframe, step: Partial<Keyframe>) =>
   moving(word(gloss, start), step, { ...start, offset: start.offset ?? [0, 0, 0] }, step);

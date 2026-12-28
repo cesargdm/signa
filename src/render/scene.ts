@@ -184,7 +184,7 @@ export async function createSignerScene(
           node.material = replacement.material;
         }
       });
-      retired.forEach(geometry => geometry.dispose());
+      retired.forEach((geometry) => geometry.dispose());
       for (const material of materials) {
         material.map?.dispose();
         material.normalMap?.dispose();
@@ -204,7 +204,10 @@ export async function createSignerScene(
       sun.position.z = own ? -1 : 1;
       rim.position.z = -sun.position.z;
       const length = camera.position.distanceTo(centre);
-      camera.position.set(...VIEWS[view]).setLength(length).add(centre);
+      camera.position
+        .set(...VIEWS[view])
+        .setLength(length)
+        .add(centre);
     },
     /** Drag to look around a handshape; a full height turns once around. */
     orbit(dx: number, dy: number) {

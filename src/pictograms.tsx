@@ -156,7 +156,9 @@ export function Pictogram({
           }
           if (kind === "r") {
             const p = paint(shape[6], ink, accent, muted, bg, dark);
-            return <Rect key={i} x={shape[1]} y={shape[2]} width={shape[3]} height={shape[4]} rx={shape[5] ?? 0} {...p} />;
+            return (
+              <Rect key={i} x={shape[1]} y={shape[2]} width={shape[3]} height={shape[4]} rx={shape[5] ?? 0} {...p} />
+            );
           }
           if (kind === "e") {
             const p = paint(shape[5], ink, accent, muted, bg, dark);

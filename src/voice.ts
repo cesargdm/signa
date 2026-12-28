@@ -6,12 +6,7 @@ let activeOwner: SpeechOwner | undefined;
 
 export const maxSpeechInputLength = Voice.maxSpeechInputLength;
 
-export function speakOwned(
-  owner: SpeechOwner,
-  phrase: string,
-  options?: Voice.SpeechOptions,
-  replace = false,
-) {
+export function speakOwned(owner: SpeechOwner, phrase: string, options?: Voice.SpeechOptions, replace = false) {
   if (replace || (activeOwner && activeOwner !== owner)) void Voice.stop();
   activeOwner = owner;
   Voice.speak(phrase, options);

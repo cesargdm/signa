@@ -34,7 +34,11 @@ describe("core/contacts: fitPose and flexFingers", () => {
     const raw = signStates(bind, sign)[0]!;
     const fitted = fitPose(raw, sign.frames[0].at?.touch, sign.frames[0].other?.at?.touch);
     const worldTouch = (st: typeof raw.hand) =>
-      st.joints["index-finger-tip"].position.clone().sub(st.joints.wrist.position).applyQuaternion(st.rotation).add(st.position);
+      st.joints["index-finger-tip"].position
+        .clone()
+        .sub(st.joints.wrist.position)
+        .applyQuaternion(st.rotation)
+        .add(st.position);
     expect(worldTouch(fitted.hand).distanceTo(worldTouch(raw.hand))).toBeLessThan(1e-5);
   });
 
@@ -48,7 +52,10 @@ describe("core/contacts: fitPose and flexFingers", () => {
       const blended = Object.fromEntries(
         Object.entries(from).map(([k, v]) => [
           k,
-          { position: v.position.clone().lerp(to[k as JointName].position, t), quaternion: v.quaternion.clone().slerp(to[k as JointName].quaternion, t) },
+          {
+            position: v.position.clone().lerp(to[k as JointName].position, t),
+            quaternion: v.quaternion.clone().slerp(to[k as JointName].quaternion, t),
+          },
         ]),
       ) as Skeleton;
       flexFingers(blended, from, to, t);
@@ -69,7 +76,10 @@ describe("core/contacts: fitPose and flexFingers", () => {
     const blended = Object.fromEntries(
       Object.entries(from).map(([k, v]) => [
         k,
-        { position: v.position.clone().lerp(to[k as JointName].position, 0.5), quaternion: v.quaternion.clone().slerp(to[k as JointName].quaternion, 0.5) },
+        {
+          position: v.position.clone().lerp(to[k as JointName].position, 0.5),
+          quaternion: v.quaternion.clone().slerp(to[k as JointName].quaternion, 0.5),
+        },
       ]),
     ) as Skeleton;
     flexFingers(blended, from, to, 0.5);

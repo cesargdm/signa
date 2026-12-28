@@ -19,11 +19,26 @@ export type FacingDir = "front" | "self" | "side" | "up" | "down";
 
 export const LANDMARK_NAMES = [
   "WRIST",
-  "THUMB_CMC", "THUMB_MCP", "THUMB_IP", "THUMB_TIP",
-  "INDEX_MCP", "INDEX_PIP", "INDEX_DIP", "INDEX_TIP",
-  "MIDDLE_MCP", "MIDDLE_PIP", "MIDDLE_DIP", "MIDDLE_TIP",
-  "RING_MCP", "RING_PIP", "RING_DIP", "RING_TIP",
-  "PINKY_MCP", "PINKY_PIP", "PINKY_DIP", "PINKY_TIP",
+  "THUMB_CMC",
+  "THUMB_MCP",
+  "THUMB_IP",
+  "THUMB_TIP",
+  "INDEX_MCP",
+  "INDEX_PIP",
+  "INDEX_DIP",
+  "INDEX_TIP",
+  "MIDDLE_MCP",
+  "MIDDLE_PIP",
+  "MIDDLE_DIP",
+  "MIDDLE_TIP",
+  "RING_MCP",
+  "RING_PIP",
+  "RING_DIP",
+  "RING_TIP",
+  "PINKY_MCP",
+  "PINKY_PIP",
+  "PINKY_DIP",
+  "PINKY_TIP",
 ] as const;
 
 export const FINGER_CHAINS: Record<FingerName, readonly [number, number, number, number]> = {
@@ -53,12 +68,29 @@ export const FINGER_LABELS_ES: Record<FingerName, string> = {
 };
 
 export const HAND_CONNECTIONS: readonly [number, number, FingerName | "palm"][] = [
-  [0, 1, "thumb"], [1, 2, "thumb"], [2, 3, "thumb"], [3, 4, "thumb"],
-  [0, 5, "palm"], [5, 6, "index"], [6, 7, "index"], [7, 8, "index"],
-  [0, 9, "palm"], [9, 10, "middle"], [10, 11, "middle"], [11, 12, "middle"],
-  [0, 13, "palm"], [13, 14, "ring"], [14, 15, "ring"], [15, 16, "ring"],
-  [0, 17, "palm"], [17, 18, "pinky"], [18, 19, "pinky"], [19, 20, "pinky"],
-  [5, 9, "palm"], [9, 13, "palm"], [13, 17, "palm"],
+  [0, 1, "thumb"],
+  [1, 2, "thumb"],
+  [2, 3, "thumb"],
+  [3, 4, "thumb"],
+  [0, 5, "palm"],
+  [5, 6, "index"],
+  [6, 7, "index"],
+  [7, 8, "index"],
+  [0, 9, "palm"],
+  [9, 10, "middle"],
+  [10, 11, "middle"],
+  [11, 12, "middle"],
+  [0, 13, "palm"],
+  [13, 14, "ring"],
+  [14, 15, "ring"],
+  [15, 16, "ring"],
+  [0, 17, "palm"],
+  [17, 18, "pinky"],
+  [18, 19, "pinky"],
+  [19, 20, "pinky"],
+  [5, 9, "palm"],
+  [9, 13, "palm"],
+  [13, 17, "palm"],
 ];
 
 export type FingerState = {
@@ -164,7 +196,9 @@ function classifyPosture(curl: number): FingerPosture {
 }
 
 function classifyDirection(v: Point3, isPalm = false): FacingDir {
-  const ax = Math.abs(v.x), ay = Math.abs(v.y), az = Math.abs(v.z);
+  const ax = Math.abs(v.x),
+    ay = Math.abs(v.y),
+    az = Math.abs(v.z);
   if (ay >= ax && ay >= az) return v.y < 0 ? "up" : "down";
   if (az >= ax && az >= ay) {
     // In MediaPipe image space, -z points toward the camera (front).
@@ -232,7 +266,10 @@ export function analyzeHand(points: readonly Point3[], worldPoints?: readonly Po
   const fingers = {} as Record<FingerName, FingerState>;
   for (const name of FINGER_ORDER) {
     const [j0, j1, j2, tipIdx] = FINGER_CHAINS[name];
-    const p0 = kin[j0]!, p1 = kin[j1]!, p2 = kin[j2]!, tip = kin[tipIdx]!;
+    const p0 = kin[j0]!,
+      p1 = kin[j1]!,
+      p2 = kin[j2]!,
+      tip = kin[tipIdx]!;
     let mcp: number, pip: number, dip: number, curl: number;
     if (name === "thumb") {
       mcp = bendDeg(p0, p1, p2);
@@ -316,7 +353,9 @@ export function analyzeHand(points: readonly Point3[], worldPoints?: readonly Po
   const pointing = norm(sub(points[9]!, points[0]!));
   const kinPointing = kin === points ? pointing : norm(sub(middleMcp, wrist));
   // Active pointing direction combines palm axis with extended fingers (critical for G, H, P, Q, M, N)
-  let fx = pointing.x * 0.4, fy = pointing.y * 0.4, fz = pointing.z * 0.4;
+  let fx = pointing.x * 0.4,
+    fy = pointing.y * 0.4,
+    fz = pointing.z * 0.4;
   for (const name of ["index", "middle", "ring", "pinky"] as const) {
     const f = fingers[name];
     if (f.extension > 0.45) {
@@ -444,7 +483,9 @@ export function createLandmarkSmoother(minCutoff = 1.5, beta = 2.2, dCutoff = 1.
         const cur = points[i]!;
         const p = prev[i]!;
         const v = prevVel[i]!;
-        let tx = cur.x, ty = cur.y, tz = cur.z;
+        let tx = cur.x,
+          ty = cur.y,
+          tz = cur.z;
         if (i > 0 && clampIsolated) {
           const jump = dist(cur, p);
           if (jump > palm * 0.38) {

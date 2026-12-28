@@ -1,4 +1,8 @@
-export const searchKey = (word: string) => word.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+export const searchKey = (word: string) =>
+  word
+    .normalize("NFD")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .toLowerCase();
 
 /** Edit distance from `from` to every prefix of `to`. */
 function distances(from: string, to: string) {

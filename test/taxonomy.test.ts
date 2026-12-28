@@ -3,7 +3,13 @@ import { ENGLISH, translator } from "../src/i18n";
 import { languages, type LanguageId } from "../src/languages";
 import { PHRASES } from "../src/phrases";
 import { PICTOGRAMS, type PictogramSpec } from "../src/pictogram-shapes";
-import { buildLexicalTree, resolvePath, searchLexicalTree, type DictionaryItem, type LexicalNode } from "../src/taxonomy";
+import {
+  buildLexicalTree,
+  resolvePath,
+  searchLexicalTree,
+  type DictionaryItem,
+  type LexicalNode,
+} from "../src/taxonomy";
 
 function collectAll(node: LexicalNode): { nodes: LexicalNode[]; items: DictionaryItem[] } {
   const nodes: LexicalNode[] = [node];
@@ -67,7 +73,15 @@ describe("nested lexical pictogram taxonomy", () => {
     expect(resolvePath(lsmTree, ["food", "missing"]).map((n) => n.id)).toEqual(["root", "food"]);
 
     const days = resolvePath(lsmTree, ["time", "time.days"]).at(-1)!;
-    expect(days.items.map((i) => i.title)).toEqual(["LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"]);
+    expect(days.items.map((i) => i.title)).toEqual([
+      "LUNES",
+      "MARTES",
+      "MIÉRCOLES",
+      "JUEVES",
+      "VIERNES",
+      "SÁBADO",
+      "DOMINGO",
+    ]);
 
     const units = resolvePath(lsmTree, ["numbers", "numbers.units"]).at(-1)!;
     expect(units.items.map((i) => i.title)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
@@ -102,7 +116,21 @@ describe("nested lexical pictogram taxonomy", () => {
   });
 
   test("multicolor SVG pictograms use semantic color tokens and valid stroke modes on lines", () => {
-    const strokeModes = new Set(["s", "m", "red_s", "ora_s", "yel_s", "grn_s", "blu_s", "sky_s", "pur_s", "pnk_s", "brn_s", "w_s", "ink_s"]);
+    const strokeModes = new Set([
+      "s",
+      "m",
+      "red_s",
+      "ora_s",
+      "yel_s",
+      "grn_s",
+      "blu_s",
+      "sky_s",
+      "pur_s",
+      "pnk_s",
+      "brn_s",
+      "w_s",
+      "ink_s",
+    ]);
     const multiColorCount = Object.values(PICTOGRAMS).filter((shapes) => {
       const modes = new Set(shapes.map((sh) => sh[sh.length - 1]));
       return modes.size >= 2;
