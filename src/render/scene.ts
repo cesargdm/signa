@@ -64,9 +64,9 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xfffcfa, 0xffe6dc, 1.52));
-  const sun = new DirectionalLight(0xfff9f5, 2.1);
-  sun.position.set(-0.74, 0.59, 1);
+  scene.add(new HemisphereLight(0xf4f8ff, 0xffe6e1, 1.68));
+  const sun = new DirectionalLight(0xfffcf7, 2.42);
+  sun.position.set(-0.52, 0.43, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
@@ -74,11 +74,9 @@ export async function createSignerScene(
   sun.shadow.intensity = 0.55;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const fill = new DirectionalLight(0xe5efff, 0.69);
-  fill.position.set(0.8, 0.1, 0.6);
-  const rim = new DirectionalLight(0xfff4eb, 1.75);
-  rim.position.set(0.65, 0.58, -1);
-  scene.add(fill, rim);
+  const rim = new DirectionalLight(0xf2f7ff, 1.53);
+  rim.position.set(0.84, 0.72, -1);
+  scene.add(rim);
 
   const loader = new GLTFLoader();
   // React Native can't build a Blob from bytes, so GLTFLoader can't read the embedded images there.
@@ -96,7 +94,7 @@ export async function createSignerScene(
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const figure = createFigure(body.scene);
-  const skin = new MeshStandardMaterial({ color: 0xc88866, emissive: 0x341b12, roughness: 0.58, vertexColors: true });
+  const skin = new MeshStandardMaterial({ color: 0xb98166, emissive: 0x25120d, roughness: 0.65, vertexColors: true });
 
   const bind = {} as Skeleton;
   gltf.scene.traverse((node) => {
