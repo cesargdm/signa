@@ -13,7 +13,13 @@ test("a shared word gets its own social card", async () => {
 });
 
 test("any text stays inside the safe column", () => {
-  for (const text of ["SÍ", "BUENOS DÍAS A TODOS", "M".repeat(60), "WWWWW", "UNA FRASE BASTANTE LARGA QUE ALGUIEN ESCRIBIÓ COMPLETA AQUÍ"]) {
+  for (const text of [
+    "SÍ",
+    "BUENOS DÍAS A TODOS",
+    "M".repeat(60),
+    "WWWWW",
+    "UNA FRASE BASTANTE LARGA QUE ALGUIEN ESCRIBIÓ COMPLETA AQUÍ",
+  ]) {
     const { lines, size } = fit(text);
     expect(lines.length).toBeLessThanOrEqual(5);
     // Nothing is dropped.

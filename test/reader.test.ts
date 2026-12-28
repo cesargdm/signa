@@ -32,20 +32,27 @@ test("two-hand recognition handles a mirrored, tilted, faster performance but re
   const right = getTemplateLandmarks("asl", "letters", "L")!;
   const frames = Array.from({ length: 12 }, (_, i) => ({
     time: 80 * i,
-    hands: [left, right.map(p => ({ ...p, x: p.x + 0.4, y: p.y + i * 0.01 }))],
+    hands: [left, right.map((p) => ({ ...p, x: p.x + 0.4, y: p.y + i * 0.01 }))],
   }));
   const reference = describeSequence(frames);
   const models = new Map([["pair", [reference]]]);
   const input = frames.map(({ time, hands }) => ({
     time: time * 0.7,
-    hands: [...hands].reverse().map(hand => hand.map(({ x, y, z }) => ({
-      x: 1 - x * Math.cos(0.2) - y * Math.sin(0.2),
-      y: y * Math.cos(0.2) - x * Math.sin(0.2),
-      z,
-    }))),
+    hands: [...hands].reverse().map((hand) =>
+      hand.map(({ x, y, z }) => ({
+        x: 1 - x * Math.cos(0.2) - y * Math.sin(0.2),
+        y: y * Math.cos(0.2) - x * Math.sin(0.2),
+        z,
+      })),
+    ),
   }));
   expect(matchSequence(input, models)).toBe("pair");
-  expect(matchSequence(input.map(f => ({ ...f, hands: f.hands.slice(1) })), models)).toBe("");
+  expect(
+    matchSequence(
+      input.map((f) => ({ ...f, hands: f.hands.slice(1) })),
+      models,
+    ),
+  ).toBe("");
   models.set("other", [reference]);
   expect(matchSequence(input, models)).toBe("");
 });
@@ -53,10 +60,11 @@ test("two-hand recognition handles a mirrored, tilted, faster performance but re
 test("a delayed change in handshape still distinguishes a movement from a held pose", () => {
   const fist = getTemplateLandmarks("asl", "letters", "A")!;
   const flat = getTemplateLandmarks("asl", "letters", "B")!;
-  const openAfter = (delay: number) => Array.from({ length: 24 }, (_, i) => ({
-    time: i * 60,
-    hands: [i < delay ? fist : flat],
-  }));
+  const openAfter = (delay: number) =>
+    Array.from({ length: 24 }, (_, i) => ({
+      time: i * 60,
+      hands: [i < delay ? fist : flat],
+    }));
   const models = new Map([
     ["open", [describeSequence(openAfter(12))]],
     ["hold", [describeSequence(openAfter(24))]],
@@ -98,9 +106,21 @@ test("spelling resets hold timer on timestamp rollback and honors exact 300ms ho
 
 test("recognize rejects wrong landmark counts, zero-scale hands, and NaN coordinates", () => {
   expect(recognize([], false, "lsm")).toBe("");
-  expect(recognize(Array.from({ length: 20 }, () => ({ x: 0, y: 0, z: 0 })), false, "asl")).toBe("");
+  expect(
+    recognize(
+      Array.from({ length: 20 }, () => ({ x: 0, y: 0, z: 0 })),
+      false,
+      "asl",
+    ),
+  ).toBe("");
   // All landmarks collapsed to a single point -> division by zero -> non-finite -> rejected
-  expect(recognize(Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 })), false, "lsm")).toBe("");
+  expect(
+    recognize(
+      Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 })),
+      false,
+      "lsm",
+    ),
+  ).toBe("");
   const withNaN = Array.from({ length: 21 }, (_, i) => ({ x: i === 5 ? Number.NaN : i * 0.01, y: i * 0.01, z: 0 }));
   expect(recognize(withNaN, false, "asl")).toBe("");
 });
@@ -124,16 +144,32 @@ test("recognizes C on either hand across small camera rotations, but rejects a q
   // Rounded wrist-relative landmarks from Manos Conectadas, 84.63s, CC BY 3.0.
   // https://www.youtube.com/watch?v=_2CzOezakFM
   const hand = [
-    [0, 0, 0], [33, -23, 1], [54, -47, -3], [74, -57, -11], [90, -69, -19],
-    [24, -96, -2], [23, -137, -19], [43, -143, -31], [63, -137, -39],
-    [14, -93, -13], [11, -141, -31], [37, -145, -41], [60, -135, -47],
-    [5, -84, -26], [2, -131, -43], [27, -138, -51], [48, -133, -54],
-    [-3, -70, -39], [-4, -104, -54], [12, -116, -61], [30, -120, -66],
+    [0, 0, 0],
+    [33, -23, 1],
+    [54, -47, -3],
+    [74, -57, -11],
+    [90, -69, -19],
+    [24, -96, -2],
+    [23, -137, -19],
+    [43, -143, -31],
+    [63, -137, -39],
+    [14, -93, -13],
+    [11, -141, -31],
+    [37, -145, -41],
+    [60, -135, -47],
+    [5, -84, -26],
+    [2, -131, -43],
+    [27, -138, -51],
+    [48, -133, -54],
+    [-3, -70, -39],
+    [-4, -104, -54],
+    [12, -116, -61],
+    [30, -120, -66],
   ];
   for (const left of [true, false]) {
     for (const roll of [-30, -15, 0, 15, 30, 90]) {
-      const rotation = new Euler(Math.PI / 15, 0, roll * Math.PI / 180);
-      const points = hand.map(coords => {
+      const rotation = new Euler(Math.PI / 15, 0, (roll * Math.PI) / 180);
+      const points = hand.map((coords) => {
         const p = new Vector3(...coords).applyEuler(rotation).divideScalar(500);
         return { x: 0.5 + (left ? -p.x : p.x), y: p.y + 0.6, z: p.z };
       });
@@ -207,7 +243,7 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     const speller = createSmoothSpeller();
     let text = "";
     for (let i = 0; i < 14; i++) {
-      const pts = pose.map(p => ({ ...p, x: p.x + width * 0.04 * i }));
+      const pts = pose.map((p) => ({ ...p, x: p.x + width * 0.04 * i }));
       const rec = analyzeAndRecognize(pts, false, "asl", "letters");
       const motion = tracker.push(pts, rec.analysis, i * 60);
       text += speller.step(rec.label, true, i * 60, motion.letter, motion.moving).commit;
@@ -223,9 +259,16 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     const zBase = getTemplateLandmarks("asl", "letters", "Z")!;
     const zTracker = createMotionTracker("asl");
     const zPath: [number, number][] = [
-      [-0.08, -0.05], [-0.02, -0.05], [0.06, -0.05], [0.1, -0.05],
-      [0.04, 0.0], [-0.04, 0.05], [-0.08, 0.08],
-      [-0.02, 0.08], [0.05, 0.08], [0.1, 0.08],
+      [-0.08, -0.05],
+      [-0.02, -0.05],
+      [0.06, -0.05],
+      [0.1, -0.05],
+      [0.04, 0.0],
+      [-0.04, 0.05],
+      [-0.08, 0.08],
+      [-0.02, 0.08],
+      [0.05, 0.08],
+      [0.1, 0.08],
     ];
     let zHit = "";
     zPath.forEach(([dx, dy], i) => {
@@ -239,7 +282,13 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     const jBase = getTemplateLandmarks("lsm", "letters", "I")!;
     const jTracker = createMotionTracker("lsm");
     const jPath: [number, number][] = [
-      [0, -0.06], [0, -0.02], [0, 0.03], [0, 0.08], [-0.03, 0.11], [-0.07, 0.1], [-0.1, 0.06],
+      [0, -0.06],
+      [0, -0.02],
+      [0, 0.03],
+      [0, 0.08],
+      [-0.03, 0.11],
+      [-0.07, 0.1],
+      [-0.1, 0.06],
     ];
     let jHit = "";
     jPath.forEach(([dx, dy], i) => {
@@ -313,8 +362,18 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
     const speller = createSmoothSpeller(350);
     // Replay J sweep at 100ms intervals (>350ms total), then hold final pose for 500ms
     const frames: [number, number][] = [
-      [0, -0.06], [0, -0.02], [0, 0.03], [0, 0.08], [-0.03, 0.11], [-0.07, 0.1], [-0.1, 0.06],
-      [-0.1, 0.06], [-0.1, 0.06], [-0.1, 0.06], [-0.1, 0.06], [-0.1, 0.06],
+      [0, -0.06],
+      [0, -0.02],
+      [0, 0.03],
+      [0, 0.08],
+      [-0.03, 0.11],
+      [-0.07, 0.1],
+      [-0.1, 0.06],
+      [-0.1, 0.06],
+      [-0.1, 0.06],
+      [-0.1, 0.06],
+      [-0.1, 0.06],
+      [-0.1, 0.06],
     ];
     let emitted = "";
     frames.forEach(([dx, dy], i) => {
@@ -348,11 +407,26 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
 describe("unified real-time sign-to-speech pipeline", () => {
   const MEDIAPIPE_JOINTS: JointName[] = [
     "wrist",
-    "thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip",
-    "index-finger-phalanx-proximal", "index-finger-phalanx-intermediate", "index-finger-phalanx-distal", "index-finger-tip",
-    "middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal", "middle-finger-tip",
-    "ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal", "ring-finger-tip",
-    "pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal", "pinky-finger-tip",
+    "thumb-metacarpal",
+    "thumb-phalanx-proximal",
+    "thumb-phalanx-distal",
+    "thumb-tip",
+    "index-finger-phalanx-proximal",
+    "index-finger-phalanx-intermediate",
+    "index-finger-phalanx-distal",
+    "index-finger-tip",
+    "middle-finger-phalanx-proximal",
+    "middle-finger-phalanx-intermediate",
+    "middle-finger-phalanx-distal",
+    "middle-finger-tip",
+    "ring-finger-phalanx-proximal",
+    "ring-finger-phalanx-intermediate",
+    "ring-finger-phalanx-distal",
+    "ring-finger-tip",
+    "pinky-finger-phalanx-proximal",
+    "pinky-finger-phalanx-intermediate",
+    "pinky-finger-phalanx-distal",
+    "pinky-finger-tip",
   ];
 
   const projectHand = ({ joints: pose, position, rotation }: HandState): Point3[] =>
@@ -503,7 +577,11 @@ describe("unified real-time sign-to-speech pipeline", () => {
 
     // Metric 3D worldPoints aligned with image points are used by analyzeHand.
     const cleanB = getTemplateLandmarks("asl", "letters", "B")!;
-    const scaledWorld = cleanB.map((p) => ({ x: (p.x - cleanB[0]!.x) * 0.5, y: (p.y - cleanB[0]!.y) * 0.5, z: (p.z - cleanB[0]!.z) * 0.5 }));
+    const scaledWorld = cleanB.map((p) => ({
+      x: (p.x - cleanB[0]!.x) * 0.5,
+      y: (p.y - cleanB[0]!.y) * 0.5,
+      z: (p.z - cleanB[0]!.z) * 0.5,
+    }));
     const withWorld = analyzeHand(cleanB, scaledWorld)!;
     expect(withWorld.fingers.index.state).toBe("extended");
     expect(withWorld.bioVector).toHaveLength(44);
@@ -580,14 +658,23 @@ describe("unified real-time sign-to-speech pipeline", () => {
           const b = off + 2 + idx * 3;
           key.set(id, { x: wx + slot[b]! * unit, y: wy + slot[b + 1]! * unit, z: (slot[b + 2]! / 0.6) * unit });
         });
-        const w = key.get(0)!, mid = key.get(9)!;
+        const w = key.get(0)!,
+          mid = key.get(9)!;
         const lerp = (a: Point3, b: Point3, t: number): Point3 => ({
-          x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t,
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          z: a.z + (b.z - a.z) * t,
         });
         const pts: Point3[] = Array.from({ length: 21 }, () => ({ x: wx, y: wy, z: 0 }));
         pts[0] = w;
         pts[9] = mid;
-        for (const [s, tip] of [[1, 4], [5, 8], [9, 12], [13, 16], [17, 20]] as [number, number][]) {
+        for (const [s, tip] of [
+          [1, 4],
+          [5, 8],
+          [9, 12],
+          [13, 16],
+          [17, 20],
+        ] as [number, number][]) {
           const tPt = key.get(tip)!;
           const mcp = s === 9 ? mid : lerp(w, tPt, 0.45);
           pts[s] = mcp;
@@ -601,7 +688,9 @@ describe("unified real-time sign-to-speech pipeline", () => {
       for (let f = 0; f < 16; f++) {
         const frac = f / 15;
         const pos = frac * 7;
-        const lo = Math.floor(pos), hi = Math.min(7, lo + 1), t = pos - lo;
+        const lo = Math.floor(pos),
+          hi = Math.min(7, lo + 1),
+          t = pos - lo;
         const slot = new Float32Array(40);
         for (let k = 0; k < 40; k++) slot[k] = packed[lo * 40 + k]! * (1 - t) + packed[hi * 40 + k]! * t;
         const h0 = handFromSlot(slot, 0);
@@ -616,7 +705,9 @@ describe("unified real-time sign-to-speech pipeline", () => {
     };
 
     // 1. Two-hand crossing sign with a 2-frame dropout keeps identity continuity and matches cleanly.
-    const aslModels = new Map(Object.entries(recordings.asl).map(([l, { packed }]) => [l, packed.map(decode)] as const));
+    const aslModels = new Map(
+      Object.entries(recordings.asl).map(([l, { packed }]) => [l, packed.map(decode)] as const),
+    );
     const crossObs = synthFromPacked(decode(recordings.asl.AGAIN.packed[0]!), true, new Set([6, 7]));
     const crossReader = wordReader(bind, "asl");
     let clock = 0;
@@ -788,14 +879,20 @@ describe("unified real-time sign-to-speech pipeline", () => {
         const raw = signStates(bind, sign).map((s) => projectHand(s.hand));
         const seq = Array.from({ length: 8 }, (_, i) => {
           const u = (i / 7) * (raw.length - 1);
-          const lo = Math.floor(u), hi = Math.min(raw.length - 1, lo + 1), t = u - lo;
+          const lo = Math.floor(u),
+            hi = Math.min(raw.length - 1, lo + 1),
+            t = u - lo;
           return raw[lo]!.map((p, j) => ({
             x: p.x + (raw[hi]![j]!.x - p.x) * t,
             y: p.y + (raw[hi]![j]!.y - p.y) * t,
             z: p.z + (raw[hi]![j]!.z - p.z) * t,
           }));
         });
-        for (const [mc, lh] of [[false, false], [true, false], [false, true]] as const) {
+        for (const [mc, lh] of [
+          [false, false],
+          [true, false],
+          [false, true],
+        ] as const) {
           const reader = wordReader(bind, lang);
           const { body, toHand } = makePose(mc, lh);
           let hit = "";

@@ -106,7 +106,13 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
     for (let i = 0; i < states.length; i++) {
       const base = states[i]!;
       const state = shift
-        ? { ...base, hand: { ...base.hand, position: new Vector3(base.hand.position.x - shift, base.hand.position.y, base.hand.position.z) } }
+        ? {
+            ...base,
+            hand: {
+              ...base.hand,
+              position: new Vector3(base.hand.position.x - shift, base.hand.position.y, base.hand.position.z),
+            },
+          }
         : base;
       const frame = token.sign.frames[i]!;
       steps.push({
@@ -125,18 +131,33 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
 export const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Pose at a point in time, in ms from the start. */
-export function sample(steps: Step[], time: number): { state: SignerState; label: string; word: number; wordEnd: number } | undefined {
+export function sample(
+  steps: Step[],
+  time: number,
+): { state: SignerState; label: string; word: number; wordEnd: number } | undefined {
   let previous = steps[0];
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!;
     if (time < step.travel + step.hold) {
       const t = step.travel ? ease(Math.min(1, Math.max(0, time) / step.travel)) : 1;
-      return { state: blend(previous!.state, step.state, t), label: step.label, word: step.word, wordEnd: step.wordEnd ?? step.word };
+      return {
+        state: blend(previous!.state, step.state, t),
+        label: step.label,
+        word: step.word,
+        wordEnd: step.wordEnd ?? step.word,
+      };
     }
     time -= step.travel + step.hold;
     previous = step;
   }
-  return previous && { state: previous.state, label: previous.label, word: previous.word, wordEnd: previous.wordEnd ?? previous.word };
+  return (
+    previous && {
+      state: previous.state,
+      label: previous.label,
+      word: previous.word,
+      wordEnd: previous.wordEnd ?? previous.word,
+    }
+  );
 }
 
 export const duration = (steps: Step[]) => {

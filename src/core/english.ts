@@ -25,10 +25,10 @@ export function englishClause(text: string, previous: string[], language: SignLa
   const input = text.replaceAll("’", "'").replace(/\bthank you\b/gi, "thanks");
   const doc = nlp(input);
   doc.contractions().expand();
-  const terms = doc.json().flatMap(sentence => sentence.terms);
+  const terms = doc.json().flatMap((sentence) => sentence.terms);
   const predicates: Predicate[] = doc.verbs().json();
-  const output = new Map(terms.map(t => [t.id, t.text]));
-  const time = timeTopic(terms.map(t => t.normal));
+  const output = new Map(terms.map((t) => [t.id, t.text]));
+  const time = timeTopic(terms.map((t) => t.normal));
   const topic: string[] = [];
   if (time && predicates.length) {
     for (const term of terms.slice(time.start, time.end)) {
@@ -39,19 +39,23 @@ export function englishClause(text: string, previous: string[], language: SignLa
   const dated = time || timeTopic(previous);
   const question = /^(?:(where|why|how|when|what)\s+)?(did|does|do|will)\b/i.test(text.trim());
   for (const [index, { terms: group, verb }] of predicates.entries()) {
-    const head = group.find(t => t.normal === verb.root.toLowerCase());
+    const head = group.find((t) => t.normal === verb.root.toLowerCase());
     if (!head || !/^[a-z]+$/i.test(verb.infinitive)) continue;
     const { tense, form } = verb.grammar;
     const marker = tense === "PastTense" ? "past" : tense === "FutureTense" ? "will" : undefined;
     if (!dated && marker && !topic.includes(marker)) topic.push(marker);
-    const inverted = question && index === 0 && predicates.length > 1 &&
+    const inverted =
+      question &&
+      index === 0 &&
+      predicates.length > 1 &&
       (verb.infinitive === "do" || (dated && verb.infinitive === "will"));
     if (inverted || (verb.infinitive === "be" && terms.length > 2)) output.delete(head.id);
     else output.set(head.id, verb.infinitive);
     if (form === "modal-infinitive") continue;
     for (const aux of group) {
       if (form === "auxiliary-future" && /^(going|to)$/.test(aux.normal)) output.delete(aux.id);
-      if (aux !== head && /^(is|am|are|was|were|be|been|do|did|does|have|had|has|will)$/.test(aux.normal)) output.delete(aux.id);
+      if (aux !== head && /^(is|am|are|was|were|be|been|do|did|does|have|had|has|will)$/.test(aux.normal))
+        output.delete(aux.id);
     }
   }
   for (const [i, term] of terms.entries()) {
@@ -66,8 +70,13 @@ export function englishClause(text: string, previous: string[], language: SignLa
     if (term.normal === "her" && !next?.tags.includes("Noun")) output.set(term.id, "she");
     if (term.normal === "puppy") output.set(term.id, "small dog");
     const destination = next?.normal === "the" ? terms[i + 2] : next;
-    if (term.normal === "to" && i && output.get(terms[i - 1]!.id) === "go" &&
-        /^(school|work|bathroom|sleep)$/.test(destination?.normal ?? "")) output.delete(term.id);
+    if (
+      term.normal === "to" &&
+      i &&
+      output.get(terms[i - 1]!.id) === "go" &&
+      /^(school|work|bathroom|sleep)$/.test(destination?.normal ?? "")
+    )
+      output.delete(term.id);
     if (term.normal === "at" && next && /^(school|work)$/.test(next.normal)) output.delete(term.id);
     const count = Object.hasOwn(language.words, before) && /^\d+$/.test(language.words[before]!.gloss);
     if ((count || /^\d+$/.test(before)) && term.tags.includes("Plural") && term.normal.endsWith("s")) {
@@ -84,9 +93,16 @@ export function englishClause(text: string, previous: string[], language: SignLa
     if (term.normal === "like" && before === "would") continue;
     if (term.normal === "of") output.delete(term.id);
     if (term.normal === "i" && terms.length > 1) output.set(term.id, "me");
-    if (terms.length > 1 && /^(the|a|an)$/.test(term.normal) && term.tags.includes("Determiner")) output.delete(term.id);
-    if (term.normal === "little" && next?.tags.includes("Noun") && !/^(time|money|water|food|help|pizza)$/.test(next.normal)) output.set(term.id, "small");
-    if (term.normal === "to" && next?.tags.includes("Infinitive") && !term.tags.includes("Particle")) output.delete(term.id);
+    if (terms.length > 1 && /^(the|a|an)$/.test(term.normal) && term.tags.includes("Determiner"))
+      output.delete(term.id);
+    if (
+      term.normal === "little" &&
+      next?.tags.includes("Noun") &&
+      !/^(time|money|water|food|help|pizza)$/.test(next.normal)
+    )
+      output.set(term.id, "small");
+    if (term.normal === "to" && next?.tags.includes("Infinitive") && !term.tags.includes("Particle"))
+      output.delete(term.id);
     if (term.normal === "on" && next?.tags.includes("WeekDay")) output.delete(term.id);
     if (term.normal === "right" && next?.normal === "now") output.delete(term.id);
   }

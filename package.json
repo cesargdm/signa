@@ -1,8 +1,9 @@
 {
   "name": "text-to-sign",
-  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
+  "main": "index.ts",
   "scripts": {
     "postinstall": "mkdir -p public/mediapipe && cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm public/mediapipe/",
     "dev": "expo start --web",
@@ -11,7 +12,10 @@
     "build": "rm -rf dist && expo export --platform web && bun scripts/postexport.ts",
     "deploy": "bun run build && bunx wrangler@4 deploy",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt .",
+    "format:check": "bun fmt --check ."
   },
   "dependencies": {
     "@cf-wasm/resvg": "0.4.0",
@@ -42,7 +46,7 @@
     "babel-preset-expo": "^58.0.32",
     "typescript": "^7.1.2"
   },
-  "main": "index.ts",
+  "packageManager": "bun@1.5.0",
   "expo": {
     "install": {
       "exclude": [

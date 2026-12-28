@@ -121,10 +121,19 @@ export function createForearm(material: Material) {
   const invOrient = new Quaternion();
   const outSeam = new Quaternion();
   let cachedValid = false;
-  let lastWx = 0, lastWy = 0, lastWz = 0;
-  let lastAx = 0, lastAy = 0, lastAz = 0;
-  let lastEx = 0, lastEy = 0, lastEz = 0;
-  let lastQx = 0, lastQy = 0, lastQz = 0, lastQw = 0;
+  let lastWx = 0,
+    lastWy = 0,
+    lastWz = 0;
+  let lastAx = 0,
+    lastAy = 0,
+    lastAz = 0;
+  let lastEx = 0,
+    lastEy = 0,
+    lastEz = 0;
+  let lastQx = 0,
+    lastQy = 0,
+    lastQz = 0,
+    lastQw = 0;
   let lastUpper = false;
 
   return {
@@ -133,19 +142,37 @@ export function createForearm(material: Material) {
     update(wrist: Vector3, along: Vector3, elbow: Vector3, orientation: Quaternion, showUpperArm: boolean) {
       if (
         cachedValid &&
-        wrist.x === lastWx && wrist.y === lastWy && wrist.z === lastWz &&
-        along.x === lastAx && along.y === lastAy && along.z === lastAz &&
-        elbow.x === lastEx && elbow.y === lastEy && elbow.z === lastEz &&
-        orientation.x === lastQx && orientation.y === lastQy && orientation.z === lastQz && orientation.w === lastQw &&
+        wrist.x === lastWx &&
+        wrist.y === lastWy &&
+        wrist.z === lastWz &&
+        along.x === lastAx &&
+        along.y === lastAy &&
+        along.z === lastAz &&
+        elbow.x === lastEx &&
+        elbow.y === lastEy &&
+        elbow.z === lastEz &&
+        orientation.x === lastQx &&
+        orientation.y === lastQy &&
+        orientation.z === lastQz &&
+        orientation.w === lastQw &&
         showUpperArm === lastUpper
       ) {
         return outSeam.clone();
       }
       cachedValid = true;
-      lastWx = wrist.x; lastWy = wrist.y; lastWz = wrist.z;
-      lastAx = along.x; lastAy = along.y; lastAz = along.z;
-      lastEx = elbow.x; lastEy = elbow.y; lastEz = elbow.z;
-      lastQx = orientation.x; lastQy = orientation.y; lastQz = orientation.z; lastQw = orientation.w;
+      lastWx = wrist.x;
+      lastWy = wrist.y;
+      lastWz = wrist.z;
+      lastAx = along.x;
+      lastAy = along.y;
+      lastAz = along.z;
+      lastEx = elbow.x;
+      lastEy = elbow.y;
+      lastEz = elbow.z;
+      lastQx = orientation.x;
+      lastQy = orientation.y;
+      lastQz = orientation.z;
+      lastQw = orientation.w;
       lastUpper = showUpperArm;
 
       shaft.subVectors(elbow, wrist).normalize();
@@ -197,11 +224,13 @@ export function createForearm(material: Material) {
             mu * mu * v0.y + 2 * mu * u * elbow.y + u * u * v2.y,
             mu * mu * v0.z + 2 * mu * u * elbow.z + u * u * v2.z,
           );
-          next.set(
-            2 * mu * (elbow.x - v0.x) + 2 * u * (v2.x - elbow.x),
-            2 * mu * (elbow.y - v0.y) + 2 * u * (v2.y - elbow.y),
-            2 * mu * (elbow.z - v0.z) + 2 * u * (v2.z - elbow.z),
-          ).normalize();
+          next
+            .set(
+              2 * mu * (elbow.x - v0.x) + 2 * u * (v2.x - elbow.x),
+              2 * mu * (elbow.y - v0.y) + 2 * u * (v2.y - elbow.y),
+              2 * mu * (elbow.z - v0.z) + 2 * u * (v2.z - elbow.z),
+            )
+            .normalize();
           a = b = 0.036;
         } else {
           const k = section - 8;
@@ -225,13 +254,27 @@ export function createForearm(material: Material) {
         const invB = capTip ? 0 : 1 / b;
         const rimBlend = r < 5 ? RIM_WEIGHT[r]! : 0;
         const base = r * SIDES * 3;
-        const cx = centre.x, cy = centre.y, cz = centre.z;
-        const wx = wide.x, wy = wide.y, wz = wide.z;
-        const dx = deep.x, dy = deep.y, dz = deep.z;
-        const wax = wx * a, way = wy * a, waz = wz * a;
-        const dbx = dx * b, dby = dy * b, dbz = dz * b;
-        const wnx = wx * invA, wny = wy * invA, wnz = wz * invA;
-        const dnx = dx * invB, dny = dy * invB, dnz = dz * invB;
+        const cx = centre.x,
+          cy = centre.y,
+          cz = centre.z;
+        const wx = wide.x,
+          wy = wide.y,
+          wz = wide.z;
+        const dx = deep.x,
+          dy = deep.y,
+          dz = deep.z;
+        const wax = wx * a,
+          way = wy * a,
+          waz = wz * a;
+        const dbx = dx * b,
+          dby = dy * b,
+          dbz = dz * b;
+        const wnx = wx * invA,
+          wny = wy * invA,
+          wnz = wz * invA;
+        const dnx = dx * invB,
+          dny = dy * invB,
+          dnz = dz * invB;
 
         for (let s = 0; s < SIDES; s++) {
           const c = COS_PHI[s]!;
@@ -250,13 +293,17 @@ export function createForearm(material: Material) {
             let ny = wny * c + dny * sn;
             let nz = wnz * c + dnz * sn;
             let invN = 1 / Math.hypot(nx, ny, nz);
-            nx *= invN; ny *= invN; nz *= invN;
+            nx *= invN;
+            ny *= invN;
+            nz *= invN;
             if (rimBlend > 0) {
               nx += (rimRotX[s]! - nx) * rimBlend;
               ny += (rimRotY[s]! - ny) * rimBlend;
               nz += (rimRotZ[s]! - nz) * rimBlend;
               invN = 1 / Math.hypot(nx, ny, nz);
-              nx *= invN; ny *= invN; nz *= invN;
+              nx *= invN;
+              ny *= invN;
+              nz *= invN;
             }
             normArr[idx] = nx;
             normArr[idx + 1] = ny;

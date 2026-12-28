@@ -24,15 +24,26 @@ const ring = shape({ at: "index-finger-tip", offset: [0, 0, 0.8] }, { index: ben
 const folded = shape(thumb.out, {}, bend(80, 15, 10));
 
 /** A pose in front of the chest, `offset` in cm [in, up, front]. */
-const front = (touch: JointName, hand: HandShape, palm: HandPose["palm"], fingers: HandPose["fingers"], offset: Offset) =>
-  on("chest", touch, hand, palm, fingers, offset);
+const front = (
+  touch: JointName,
+  hand: HandShape,
+  palm: HandPose["palm"],
+  fingers: HandPose["fingers"],
+  offset: Offset,
+) => on("chest", touch, hand, palm, fingers, offset);
 
 /** The same pose at each of the offsets, one after the other. */
 const path = (gloss: string, pose: HandPose, ...offsets: Offset[]) =>
   moving(word(gloss, pose), ...offsets.map((offset) => ({ offset })));
 
 /** Both hands tapping each other at the midline; `touch` is the contact joint. */
-const knock = (gloss: string, touch: JointName, hand: HandShape, palm: HandPose["palm"], fingers: HandPose["fingers"]) => {
+const knock = (
+  gloss: string,
+  touch: JointName,
+  hand: HandShape,
+  palm: HandPose["palm"],
+  fingers: HandPose["fingers"],
+) => {
   const near: Offset = [-1, 3, 17];
   const apart: Offset = [-4, 3, 17];
   return both(path(gloss, front(touch, hand, palm, fingers, apart), near, apart, near));
@@ -40,13 +51,7 @@ const knock = (gloss: string, touch: JointName, hand: HandShape, palm: HandPose[
 
 /** Both hands start touching and swing down and away from each other. */
 const part = (gloss: string, start: HandPose, end: Partial<Keyframe> = {}) =>
-  both(
-    moving(
-      word(gloss, start),
-      { offset: [-6, 2, 21], ms: 250 },
-      { ...end, offset: [-10, -7, 18], ms: 250 },
-    ),
-  );
+  both(moving(word(gloss, start), { offset: [-6, 2, 21], ms: 250 }, { ...end, offset: [-10, -7, 18], ms: 250 }));
 
 // The feminine forms add "slide the index down the cheek" (the MUJER movement).
 const cheek = on("cheek", "index-finger-tip", shapes.one, "in", ["up", "in"], [-0.5, 0, 0]);
@@ -58,7 +63,8 @@ const feminine = (gloss: string, sign: Sign): Sign => ({
 });
 
 // p. 197: open hand, fingers bend down.
-const adios = moving(word("ADIÓS", { shape: shapes.flat, palm: "front", fingers: "up", offset: [-3, 8, 0] }),
+const adios = moving(
+  word("ADIÓS", { shape: shapes.flat, palm: "front", fingers: "up", offset: [-3, 8, 0] }),
   { shape: folded },
   { shape: shapes.flat },
   { shape: folded },
@@ -157,9 +163,7 @@ const family_: Sign = { gloss: "FAMILIA", frames: [onArm(-11), onArm(-2)] };
 
 // p. 147: J hands at both sides of the chest, circling up and forward.
 const side = front("thumb-phalanx-distal", shapes.i, "self", "in", [-9, 0, 7]);
-const young = both(
-  path("JOVEN", side, [-9, 3, 10], [-9, 0, 13], [-9, -3, 10], [-9, 0, 7], [-9, 3, 10], [-9, 0, 13]),
-);
+const young = both(path("JOVEN", side, [-9, 3, 10], [-9, 0, 13], [-9, -3, 10], [-9, 0, 7], [-9, 3, 10], [-9, 0, 13]));
 
 // p. 135: flat hand, palm down, moving to the side in waves.
 const adult = path(
@@ -179,7 +183,12 @@ const jaw: HandPose = {
   at: { place: "chin", touch: "thumb-phalanx-proximal" },
   offset: [-1, -6, 2],
 };
-const circle: Offset[] = [[-1, -4, 5], [-1, -6, 8], [-1, -8, 5], [-1, -6, 2]];
+const circle: Offset[] = [
+  [-1, -4, 5],
+  [-1, -6, 8],
+  [-1, -8, 5],
+  [-1, -6, 2],
+];
 const elder = path("ANCIANO", jaw, ...circle, ...circle);
 
 // p. 153: B hand, palm down, index side on the forehead, moving straight forward.
@@ -200,13 +209,7 @@ const g_ = (z: number): Keyframe => ({
 const twins: Sign = { gloss: "CUATES", frames: [g_(0), g_(4), g_(-4), g_(4), g_(-4)] };
 
 // p. 139: C hand over the heart, patting lightly.
-const love = path(
-  "CARIÑO",
-  front("thumb-tip", shapes.c, "in", "up", [8, 3, 6]),
-  [8, 3, 2],
-  [8, 3, 6],
-  [8, 3, 2],
-);
+const love = path("CARIÑO", front("thumb-tip", shapes.c, "in", "up", [8, 3, 6]), [8, 3, 2], [8, 3, 6], [8, 3, 2]);
 
 export const family: Sign[] = [
   adios,

@@ -16,13 +16,31 @@ const fits: Fit[] = [
   ["thumb", [3, -8, 29], "ring", [-3, -23, 27], { thumb: [-3, -4, -13] }],
   ["thumb", [-10, -55, -23], "index", [-29, -39, -14], { thumb: [6, -2, 0] }],
   ["thumb", [-26, -30, 2], "index", [1, -5, -14], { thumb: [8, 3, -19], index: [8, 7, -9], middle: [2, 1, 6] }],
-  ["thumb", [-18, -40, -4], "index", [-9, -12, -13], { thumb: [-16, -25, 5], index: [11, -16, 9], middle: [-10, 1, -17] }],
+  [
+    "thumb",
+    [-18, -40, -4],
+    "index",
+    [-9, -12, -13],
+    { thumb: [-16, -25, 5], index: [11, -16, 9], middle: [-10, 1, -17] },
+  ],
   ["thumb", [25, -51, -3], "index", [27, -113, -26], { thumb: [3, -2, -13], index: [-1, -1, -2], middle: [-3, 0, 2] }],
   ["thumb", [25, -51, -3], "index", [-38, -59, -14], { thumb: [1, -4, -19], index: [3, -2, 5], middle: [3, 2, 4] }],
   ["thumb", [15, -13, 39], "ring", [-16, -93, 27], { thumb: [-6, 0, 1] }],
   ["thumb", [15, -18, 39], "ring", [-7, -4, 27], { thumb: [-11, 2, -1] }],
-  ["thumb", [23, -24, 27], "middle", [-13, -106, 7], { thumb: [16, -12, -5], index: [-5, 3, 3], middle: [-2, 0, 3], ring: [4, -3, -4], pinky: [8, 3, -1] }],
-  ["thumb", [23, -29, 27], "middle", [-9, -10, 7], { thumb: [11, -6, -17], index: [13, -2, 8], middle: [9, 2, 13], ring: [-7, 6, -1], pinky: [-3, 4, 3] }],
+  [
+    "thumb",
+    [23, -24, 27],
+    "middle",
+    [-13, -106, 7],
+    { thumb: [16, -12, -5], index: [-5, 3, 3], middle: [-2, 0, 3], ring: [4, -3, -4], pinky: [8, 3, -1] },
+  ],
+  [
+    "thumb",
+    [23, -29, 27],
+    "middle",
+    [-9, -10, 7],
+    { thumb: [11, -6, -17], index: [13, -2, 8], middle: [9, 2, 13], ring: [-7, 6, -1], pinky: [-3, 4, 3] },
+  ],
   ["thumb", [-37, -36, -15], "index", [-34, -41, -14], { thumb: [0, -3, -11] }],
   ["thumb", [-20, -14, 37], "pinky", [7, 6, 44], { thumb: [0, -3, 0] }],
   ["thumb", [13, -16, 17], "index", [-37, -12, -14], { thumb: [-8, 0, -5] }],
@@ -31,8 +49,10 @@ const fits: Fit[] = [
 
 function finger(name: FingerName): readonly JointName[] {
   return [
-    `${name}-finger-phalanx-proximal`, `${name}-finger-phalanx-intermediate`,
-    `${name}-finger-phalanx-distal`, `${name}-finger-tip`,
+    `${name}-finger-phalanx-proximal`,
+    `${name}-finger-phalanx-intermediate`,
+    `${name}-finger-phalanx-distal`,
+    `${name}-finger-tip`,
   ];
 }
 
@@ -141,8 +161,10 @@ export function flexFingers(pose: Skeleton, from: Skeleton, to: Skeleton, t: num
           .premultiply(pose[base].quaternion);
       }
       _turn.copy(from[base].quaternion).invert().premultiply(pose[base].quaternion);
-      pose[child].position.subVectors(from[child].position, from[base].position)
-        .applyQuaternion(_turn).add(pose[base].position);
+      pose[child].position
+        .subVectors(from[child].position, from[base].position)
+        .applyQuaternion(_turn)
+        .add(pose[base].position);
     }
   }
 

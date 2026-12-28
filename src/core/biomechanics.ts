@@ -16,7 +16,17 @@ const _guide = new Vector3();
 const _along = new Vector3();
 
 // Ellipsoids in signer space shared by both faces. Expand each by the joint radius.
-function surface(x: number, y: number, z: number, radius: number, width: number, center: number, height: number, front: number, depth: number) {
+function surface(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  width: number,
+  center: number,
+  height: number,
+  front: number,
+  depth: number,
+) {
   const rx = width + radius;
   const ry = height + radius;
   const d = 1 - (x * x) / (rx * rx) - ((y - center) * (y - center)) / (ry * ry);
@@ -113,7 +123,7 @@ export function moveBetween(from: SolvedPose, to: SolvedPose, frac: number, betw
     if (betweenSigns) {
       const swing = from[side].elbow.distanceToSquared(to[side].elbow);
       const reach = from[side].position.distanceToSquared(to[side].position);
-      guide.x -= t * (1 - t) * Math.max(swing, reach * 0.5) / UPPER_ARM;
+      guide.x -= (t * (1 - t) * Math.max(swing, reach * 0.5)) / UPPER_ARM;
     }
     return solveArm(blended[side], guide);
   }

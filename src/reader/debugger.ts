@@ -160,10 +160,7 @@ export function drawHandOverlay(canvas: HTMLCanvasElement, frame: DebugFrame) {
   const pts = frame.rawLandmarks;
   if (!pts || pts.length !== 21) return;
 
-  const toXY = (p: Point3): [number, number] => [
-    (frame.mirror ? 1 - p.x : p.x) * w,
-    p.y * h,
-  ];
+  const toXY = (p: Point3): [number, number] => [(frame.mirror ? 1 - p.x : p.x) * w, p.y * h];
 
   // Motion trail (for J, Z, Ñ, K)
   if (frame.trail && frame.trail.length > 1) {
@@ -300,7 +297,8 @@ export function renderDebuggerPanel(panel: HTMLElement, frame: DebugFrame, lang:
 
         const metrics = document.createElement("span");
         metrics.className = "dbg-metrics";
-        const angles = name === "thumb" ? `${f.angles.mcp}°/${f.angles.pip}°` : `${f.angles.mcp}°/${f.angles.pip}°/${f.angles.dip}°`;
+        const angles =
+          name === "thumb" ? `${f.angles.mcp}°/${f.angles.pip}°` : `${f.angles.mcp}°/${f.angles.pip}°/${f.angles.dip}°`;
         const thumbDist = name === "thumb" ? "—" : `dP ${f.tipToThumb.toFixed(2)}`;
         metrics.textContent = `${angles} · ${thumbDist}`;
 
@@ -318,7 +316,10 @@ export function renderDebuggerPanel(panel: HTMLElement, frame: DebugFrame, lang:
         ["Dirección", FACING_ES[analysis.orientation.pointingDir]],
         ["Pulgar", `${THUMB_ZONE_ES[analysis.thumbContact.zone]} (${analysis.thumbContact.nearestName})`],
         ["Mano", usedLeft ? "Izquierda" : "Derecha"],
-        ["Cruce Í-M", analysis.spreads.indexCrossMiddle < 0 ? "Cruzados" : analysis.spreads.indexCrossMiddle.toFixed(2)],
+        [
+          "Cruce Í-M",
+          analysis.spreads.indexCrossMiddle < 0 ? "Cruzados" : analysis.spreads.indexCrossMiddle.toFixed(2),
+        ],
       ];
       if (frame.bodyCue) items.push(["Zona", BODY_CUE_LABELS[lang][frame.bodyCue]]);
       if (frame.inferenceMs !== undefined) items.push(["Inferencia", `${frame.inferenceMs.toFixed(1)} ms`]);

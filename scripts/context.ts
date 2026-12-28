@@ -11,10 +11,13 @@ async function examples(split: "train" | "test") {
   }
   const result: { keys: string[]; label: number }[] = [];
   for (const sentence of (await file.text()).split("\n\n")) {
-    const rows = sentence.split("\n").filter(line => /^\d+\t/.test(line)).map(line => line.split("\t"));
-    const words = rows.map(row => row[1]!.toLowerCase());
+    const rows = sentence
+      .split("\n")
+      .filter((line) => /^\d+\t/.test(line))
+      .map((line) => line.split("\t"));
+    const words = rows.map((row) => row[1]!.toLowerCase());
     rows.forEach((row, i) => {
-      if (!readings(words[i]!).some(v => v.tense !== "gerund" && v.tense !== "participle")) return;
+      if (!readings(words[i]!).some((v) => v.tense !== "gerund" && v.tense !== "participle")) return;
       result.push({ keys: features(words, i), label: Number(row[5]!.includes("VerbForm=Fin")) });
     });
   }
@@ -29,7 +32,8 @@ const score = (keys: string[]) => keys.reduce((sum, key) => sum + (weights.get(k
 for (let epoch = 1; epoch <= 10; epoch++) {
   for (const { keys, label } of train) {
     const error = label - 1 / (1 + Math.exp(-score(keys)));
-    for (const key of keys) if (weights.has(key)) weights.set(key, weights.get(key)! + 0.15 * error / Math.sqrt(epoch));
+    for (const key of keys)
+      if (weights.has(key)) weights.set(key, weights.get(key)! + (0.15 * error) / Math.sqrt(epoch));
   }
 }
 

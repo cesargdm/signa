@@ -51,8 +51,7 @@ export function scopeSymbols(language: LanguageId, scope: ReaderScope): { symbol
 export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope: ReaderScope = "all") {
   let words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
   const speller = createSmoothSpeller(350, language);
-  const staticMode: RecognizeMode | undefined =
-    scope === "words" ? undefined : scope === "all" ? "unified" : scope;
+  const staticMode: RecognizeMode | undefined = scope === "words" ? undefined : scope === "all" ? "unified" : scope;
   const motion = createMotionTracker(language, staticMode === "numbers" ? "numbers" : "letters");
   const temporal = staticMode ? createTemporalRecognizer(language, staticMode) : undefined;
 
@@ -98,10 +97,7 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
       const twoHanded = hasPrimary && hasOther;
       const bodySpace =
         body && hasPrimary
-          ? handInBodySpace(
-              { x: (points[8]!.x + points[9]!.x) * 0.5, y: (points[8]!.y + points[9]!.y) * 0.5 },
-              body,
-            )
+          ? handInBodySpace({ x: (points[8]!.x + points[9]!.x) * 0.5, y: (points[8]!.y + points[9]!.y) * 0.5 }, body)
           : undefined;
       const bodyCue = bodySpace?.cue;
 
@@ -208,7 +204,9 @@ export function createUnifiedReader(bind: Skeleton, language: LanguageId, scope:
           recognition: {
             label: wordHit,
             confidence: 95,
-            candidates: [{ label: wordHit, confidence: 95, distance: 0, poseDistance: 0, bioDistance: 0, motion: true }],
+            candidates: [
+              { label: wordHit, confidence: 95, distance: 0, poseDistance: 0, bioDistance: 0, motion: true },
+            ],
             analysis,
             usedLeft: reportedLeft,
             motion: wordHit,
