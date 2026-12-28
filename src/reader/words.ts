@@ -23,13 +23,51 @@ const BASE_SUPPORTED: Record<LanguageId, readonly string[]> = {
 // Head-, shoulder-, and chest-anchored 1-hand signs disambiguated directly by canonical body cues.
 const BODY_SUPPORTED: Record<LanguageId, readonly string[]> = {
   lsm: [
-    "hola", "mama", "papa", "mujer", "hombre", "agua", "comer", "beber",
-    "yo", "mi", "nosotros", "gustar", "querer", "ayer", "mañana", "hoy",
-    "pasado", "futuro", "pensar", "saber", "oir", "ver", "decir", "bien", "escuela",
+    "hola",
+    "mama",
+    "papa",
+    "mujer",
+    "hombre",
+    "agua",
+    "comer",
+    "beber",
+    "yo",
+    "mi",
+    "nosotros",
+    "gustar",
+    "querer",
+    "ayer",
+    "mañana",
+    "hoy",
+    "pasado",
+    "futuro",
+    "pensar",
+    "saber",
+    "oir",
+    "ver",
+    "decir",
+    "bien",
+    "escuela",
   ],
   asl: [
-    "me", "my", "we", "eat", "drink", "water", "not", "know", "why", "who",
-    "sleep", "yesterday", "tomorrow", "past", "will", "like", "feel", "happy",
+    "me",
+    "my",
+    "we",
+    "eat",
+    "drink",
+    "water",
+    "not",
+    "know",
+    "why",
+    "who",
+    "sleep",
+    "yesterday",
+    "tomorrow",
+    "past",
+    "will",
+    "like",
+    "feel",
+    "happy",
   ],
 };
 
@@ -43,8 +81,13 @@ export function wordSigns(language: LanguageId, includeBody = false) {
 type Point = { x: number; y: number; z: number };
 const landmarks = [0, 9, 4, 8, 12, 16, 20];
 const joints: JointName[] = [
-  "wrist", "middle-finger-phalanx-proximal", "thumb-tip", "index-finger-tip",
-  "middle-finger-tip", "ring-finger-tip", "pinky-finger-tip",
+  "wrist",
+  "middle-finger-phalanx-proximal",
+  "thumb-tip",
+  "index-finger-tip",
+  "middle-finger-tip",
+  "ring-finger-tip",
+  "pinky-finger-tip",
 ];
 
 function project({ joints: pose, position, rotation }: HandState) {
@@ -55,12 +98,13 @@ function project({ joints: pose, position, rotation }: HandState) {
 }
 
 function features(points: Point[], left = false, body?: BodyLandmarks) {
-  const wrist = points[0]!, palm = points[1]!;
+  const wrist = points[0]!,
+    palm = points[1]!;
   const scale = Math.hypot(palm.x - wrist.x, palm.y - wrist.y, palm.z - wrist.z);
   const x = (left ? -1 : 1) / scale;
-  const values = points.slice(1).flatMap((p) => [
-    (p.x - wrist.x) * x, (p.y - wrist.y) / scale, (p.z - wrist.z) * 0.3 / scale,
-  ]);
+  const values = points
+    .slice(1)
+    .flatMap((p) => [(p.x - wrist.x) * x, (p.y - wrist.y) / scale, ((p.z - wrist.z) * 0.3) / scale]);
   const bs = body ? handInBodySpace({ x: palm.x, y: palm.y }, body, left) : undefined;
   return {
     wrist: { ...wrist, x: left ? -wrist.x : wrist.x },
@@ -100,7 +144,8 @@ function bodyDistance(input: Frame[], model: Frame[], flipX: boolean) {
   let sum = 0;
   let count = 0;
   for (let i = 0; i < input.length; i++) {
-    const a = input[i]!, b = model[i]!;
+    const a = input[i]!,
+      b = model[i]!;
     if (a.bx === undefined || a.by === undefined || b.bx === undefined || b.by === undefined) continue;
     const ax = flipX ? -a.bx : a.bx;
     sum += Math.hypot((ax - b.bx) * 0.85, (a.by - b.by) * 1.15);
@@ -128,7 +173,8 @@ function score(input: Frame[], model: ReturnType<typeof template>, requireBody: 
 
   let best = Infinity;
   for (const angle of [-0.56, -0.36, -0.18, 0, 0.18, 0.36, 0.56]) {
-    const c = Math.cos(angle), s = Math.sin(angle);
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
     let correlation = 1;
     if (model.power > 1e-4 && power > 1e-6) {
       let dot = 0;
@@ -140,11 +186,15 @@ function score(input: Frame[], model: ReturnType<typeof template>, requireBody: 
       correlation = dot / Math.sqrt(power * model.power);
       if (correlation < 0.86) continue;
     }
-    let pose = 0, worst = 0;
+    let pose = 0,
+      worst = 0;
     for (let j = 0; j < input[0]!.values.length; j += 3) {
-      let x = 0, y = 0, z = 0;
+      let x = 0,
+        y = 0,
+        z = 0;
       for (let i = 0; i < input.length; i++) {
-        const a = input[i]!.values, b = model.frames[i]!.values;
+        const a = input[i]!.values,
+          b = model.frames[i]!.values;
         x += a[j]! * c - a[j + 1]! * s - b[j]!;
         y += a[j]! * s + a[j + 1]! * c - b[j + 1]!;
         z += a[j + 2]! - b[j + 2]!;
@@ -154,7 +204,10 @@ function score(input: Frame[], model: ReturnType<typeof template>, requireBody: 
       worst = Math.max(worst, error);
     }
     const bodyTerm = bDist !== undefined ? bDist * 0.35 : 0;
-    best = Math.min(best, (pose / (joints.length - 1) + worst * 0.5) / input.length ** 2 + 0.5 * (1 - correlation) + bodyTerm);
+    best = Math.min(
+      best,
+      (pose / (joints.length - 1) + worst * 0.5) / input.length ** 2 + 0.5 * (1 - correlation) + bodyTerm,
+    );
   }
   return best;
 }
@@ -189,7 +242,9 @@ function motionReader(bind: Skeleton, language: LanguageId) {
         requireBody && poses.length < 4
           ? Array.from({ length: 4 }, (_, i) => {
               const u = (i / 3) * (poses.length - 1);
-              const lo = Math.floor(u), hi = Math.min(poses.length - 1, lo + 1), t = u - lo;
+              const lo = Math.floor(u),
+                hi = Math.min(poses.length - 1, lo + 1),
+                t = u - lo;
               return poses[lo]!.map((p, j) => ({
                 x: p.x + (poses[hi]![j]!.x - p.x) * t,
                 y: p.y + (poses[hi]![j]!.y - p.y) * t,
@@ -214,11 +269,17 @@ function motionReader(bind: Skeleton, language: LanguageId) {
     if (points.length !== 21 || time === lastSeen) return "";
     lastSeen = time;
     if (written) return "";
-    const frame = features(landmarks.map((i) => points[i]!), false, body);
+    const frame = features(
+      landmarks.map((i) => points[i]!),
+      false,
+      body,
+    );
     if (!frame.values.every(Number.isFinite)) return "";
     history.push({ frame, time });
     while (time - history[0]!.time > 3200) history.shift();
-    let best = Infinity, next = Infinity, word = "";
+    let best = Infinity,
+      next = Infinity,
+      word = "";
     for (const model of models) {
       const { word: label, direct, mirrored, requireBody } = model;
       if (requireBody && !body) continue;
@@ -249,8 +310,9 @@ function motionReader(bind: Skeleton, language: LanguageId) {
 }
 
 export function supportedWords(language: LanguageId) {
-  return [...new Set([...wordSigns(language, true).map((sign) => sign.gloss), ...Object.keys(recordings[language])])]
-    .sort((a, b) => a.localeCompare(b, languages[language].locale));
+  return [
+    ...new Set([...wordSigns(language, true).map((sign) => sign.gloss), ...Object.keys(recordings[language])]),
+  ].sort((a, b) => a.localeCompare(b, languages[language].locale));
 }
 
 function buildRecordingBodyProfiles(bind: Skeleton, language: LanguageId): Map<string, SignBodyProfile> {
@@ -265,7 +327,8 @@ function buildRecordingBodyProfiles(bind: Skeleton, language: LanguageId): Map<s
 }
 
 function palmSpan(hand: Point[]): number {
-  const a = hand[0]!, b = hand[9]!;
+  const a = hand[0]!,
+    b = hand[9]!;
   return Math.max(1e-4, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
 }
 

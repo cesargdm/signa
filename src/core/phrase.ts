@@ -35,9 +35,7 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
   }
   const spelling = { ...language, words: {} };
   const asl = language.id === "asl";
-  const boundary = asl
-    ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu
-    : /([.!?¿¡;:\n]+|\b(?:y|pero|luego)\b)/iu;
+  const boundary = asl ? /([.!?;:\n]+|\b(?:and|but|then)\b)/iu : /([.!?¿¡;:\n]+|\b(?:y|pero|luego)\b)/iu;
   /**
    * The clause as one reading, when it holds a multi-word sign. Names may be fingerspelled inside it;
    * grammar words may not, since the gloss rules deal with those.
@@ -46,7 +44,10 @@ export function planPhrase(text: string | Sign, language: SignLanguage, previous
     const signs = translate(clause, language);
     const source = splitWords(clause, language.id);
     const grammar = signs.some(
-      (t) => t.kind === "sign" && t.text.length === 1 && /^(i|i['’]\w+|an?|the|of|would|every(one|body))$/i.test(source[t.word ?? 0] ?? ""),
+      (t) =>
+        t.kind === "sign" &&
+        t.text.length === 1 &&
+        /^(i|i['’]\w+|an?|the|of|would|every(one|body))$/i.test(source[t.word ?? 0] ?? ""),
     );
     return !grammar && signs.some((t) => t.kind === "sign" && t.wordEnd !== t.word) ? signs : undefined;
   };

@@ -4,7 +4,20 @@ import postures from "../src/reader/postures.json";
 import recordings from "../src/reader/recordings.json";
 import variants from "../src/reader/variants.json";
 
-const licenses = ["@jirimracek/conjugate-esp", "compromise", "efrt", "suffix-thumb", "three", "@webxr-input-profiles/assets", "react", "react-native-web", "expo", "react-native-webgpu", "expo-speech-recognition", "@mediapipe/tasks-vision"];
+const licenses = [
+  "@jirimracek/conjugate-esp",
+  "compromise",
+  "efrt",
+  "suffix-thumb",
+  "three",
+  "@webxr-input-profiles/assets",
+  "react",
+  "react-native-web",
+  "expo",
+  "react-native-webgpu",
+  "expo-speech-recognition",
+  "@mediapipe/tasks-vision",
+];
 const notices = await Promise.all(
   licenses.map(async (name) => {
     const found = [...new Glob("{LICENSE,NOTICE}*").scanSync(`node_modules/${name}`)];
@@ -21,12 +34,19 @@ The recognition data consists of normalized, quantized hand positions extracted 
 including mirrored and rotated pose comparisons. The original videos are not included.
 
 LSM word samples by Carlos Gonzalez, CC BY, https://creativecommons.org/licenses/by/3.0/
-${Object.entries(recordings.lsm).map(([word, source]) =>
-  `${word} — ${source.title} https://www.youtube.com/watch?v=${source.id}`).join("\n")}
+${Object.entries(recordings.lsm)
+  .map(([word, source]) => `${word} — ${source.title} https://www.youtube.com/watch?v=${source.id}`)
+  .join("\n")}
 
 Additional word samples, CC BY, https://creativecommons.org/licenses/by/3.0/
-${Object.entries(variants).flatMap(([lang, rows]) => rows.map(({ label, author, title, id }) =>
-  `${lang.toUpperCase()} ${label} — ${author}, ${title} https://www.youtube.com/watch?v=${id}`)).join("\n")}
+${Object.entries(variants)
+  .flatMap(([lang, rows]) =>
+    rows.map(
+      ({ label, author, title, id }) =>
+        `${lang.toUpperCase()} ${label} — ${author}, ${title} https://www.youtube.com/watch?v=${id}`,
+    ),
+  )
+  .join("\n")}
 
 LSM alphabet by Manos Conectadas, CC BY, https://creativecommons.org/licenses/by/3.0/
 Alfabeto en LSM, A–J https://www.youtube.com/watch?v=_2CzOezakFM
@@ -38,8 +58,9 @@ Números LSM https://www.youtube.com/watch?v=s6y0DXKUpqY
 ASL samples and derived data, CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
 Hochgesang, J. A., Crasborn, O., & Lillo-Martin, D. (2026). ASL Signbank.
 https://aslsignbank.com/about/conditions/ https://doi.org/10.6084/m9.figshare.9741788
-${Object.entries({ ...postures.asl, ...recordings.asl }).map(([word, source]) =>
-  `${word} https://aslsignbank.com/dictionary/gloss/${source.id}`).join("\n")}`);
+${Object.entries({ ...postures.asl, ...recordings.asl })
+  .map(([word, source]) => `${word} https://aslsignbank.com/dictionary/gloss/${source.id}`)
+  .join("\n")}`);
 const lexiconNotices = `==> ASL-LEX 2.0 (CC BY 4.0) <==
 ASL phonological word data adapted from ASL-LEX 2.0:
 Sehyr, Z. S., Caselli, N., Cohen-Goldberg, A. M., & Emmorey, K. (2021).
@@ -63,7 +84,15 @@ for (const file of files) hasher.update(await Bun.file(`dist/${file}`).arrayBuff
 // The camera reader is large and fetches its model online anyway, so it isn't kept for offline use.
 // Full-detail models are kept once a page has asked for them, so a slow link only installs the light ones.
 // The server redirects /index.html to /, and a cached redirect cannot answer a navigation.
-const urls = files.filter((f) => f !== "index.html" && !f.startsWith("mediapipe/") && !f.startsWith("screenshot-") && (!f.endsWith(".glb") || f.includes("-lite."))).map((f) => `/${f}`);
+const urls = files
+  .filter(
+    (f) =>
+      f !== "index.html" &&
+      !f.startsWith("mediapipe/") &&
+      !f.startsWith("screenshot-") &&
+      (!f.endsWith(".glb") || f.includes("-lite.")),
+  )
+  .map((f) => `/${f}`);
 
 await Bun.write(
   "dist/sw.js",

@@ -47,7 +47,9 @@ describe("vocabulary metadata, citations and coverage", () => {
     expect(lsmDistinct).toBeGreaterThanOrEqual(1500);
     expect(aslDistinct).toBeGreaterThanOrEqual(2400);
     expect(lsmDistinct + aslDistinct).toBeGreaterThanOrEqual(3900);
-    expect(Object.keys(languages.lsm.words).length + Object.keys(languages.asl.words).length).toBeGreaterThanOrEqual(7500);
+    expect(Object.keys(languages.lsm.words).length + Object.keys(languages.asl.words).length).toBeGreaterThanOrEqual(
+      7500,
+    );
   });
 
   test("every Manos con voz spec carries a valid page citation and unique normalized gloss", () => {
@@ -97,7 +99,31 @@ describe("vocabulary metadata, citations and coverage", () => {
   });
 
   test("all original LSM words remain registered without regression", () => {
-    const core = ["mama", "papa", "mujer", "hombre", "cama", "casa", "libro", "escuela", "agua", "perro", "gato", "pajaro", "toro", "estufa", "adios", "favor", "lunes", "enero", "rojo", "yo", "tu", "uno", "diez"];
+    const core = [
+      "mama",
+      "papa",
+      "mujer",
+      "hombre",
+      "cama",
+      "casa",
+      "libro",
+      "escuela",
+      "agua",
+      "perro",
+      "gato",
+      "pajaro",
+      "toro",
+      "estufa",
+      "adios",
+      "favor",
+      "lunes",
+      "enero",
+      "rojo",
+      "yo",
+      "tu",
+      "uno",
+      "diez",
+    ];
     for (const w of core) {
       expect(languages.lsm.words[w]).toBeDefined();
       const tokens = translate(w, languages.lsm);
@@ -108,50 +134,55 @@ describe("vocabulary metadata, citations and coverage", () => {
 });
 
 describe("per-sign biomechanical, geometry and translation invariants", () => {
-  test.each(allDistinctSigns)("%s sign %s satisfies reach, thumb, IK, clearance and translation invariants", (langId, key, sign) => {
-    expect(sign.gloss.length).toBeGreaterThan(0);
-    expect(sign.frames.length).toBeGreaterThanOrEqual(1);
+  test.each(allDistinctSigns)(
+    "%s sign %s satisfies reach, thumb, IK, clearance and translation invariants",
+    (langId, key, sign) => {
+      expect(sign.gloss.length).toBeGreaterThan(0);
+      expect(sign.frames.length).toBeGreaterThanOrEqual(1);
 
-    const states = signStates(bind, sign);
-    expect(states).toHaveLength(sign.frames.length);
+      const states = signStates(bind, sign);
+      expect(states).toHaveLength(sign.frames.length);
 
-    for (let i = 0; i < sign.frames.length; i++) {
-      const frame = sign.frames[i]!;
-      const state = states[i]!;
-      if (i > 0 && frame.ms !== undefined) expect(frame.ms).toBeGreaterThan(0);
+      for (let i = 0; i < sign.frames.length; i++) {
+        const frame = sign.frames[i]!;
+        const state = states[i]!;
+        if (i > 0 && frame.ms !== undefined) expect(frame.ms).toBeGreaterThan(0);
 
-      // Thumb target accuracy on both dominant and optional non-dominant handshapes
-      for (const poseSpec of frame.other ? [frame, frame.other] : [frame]) {
-        const posed = poseHand(bind, poseSpec.shape);
-        const cm = posed["thumb-tip"].position.distanceTo(thumbTarget(posed, poseSpec.shape)) * 100;
-        expect(cm).toBeLessThanOrEqual(1.5);
+        // Thumb target accuracy on both dominant and optional non-dominant handshapes
+        for (const poseSpec of frame.other ? [frame, frame.other] : [frame]) {
+          const posed = poseHand(bind, poseSpec.shape);
+          const cm = posed["thumb-tip"].position.distanceTo(thumbTarget(posed, poseSpec.shape)) * 100;
+          expect(cm).toBeLessThanOrEqual(1.5);
+        }
+
+        // Finite coordinates, unit quaternions, arm reach, and valid 2-bone elbow IK
+        // Pre-existing school.ts month() produces opposite palm ["in", "out"] on febrero/junio (tracked in #20).
+        const knownDegenerateOrientation = langId === "lsm" && (key === "febrero" || key === "junio");
+        for (const h of [state.hand, state.other]) {
+          expect(Number.isFinite(h.position.x) && Number.isFinite(h.position.y) && Number.isFinite(h.position.z)).toBe(
+            true,
+          );
+          if (!knownDegenerateOrientation) expect(h.rotation.length()).toBeCloseTo(1, 4);
+          const reach = h.position.distanceTo(SHOULDER);
+          expect(reach).toBeGreaterThanOrEqual(0.09);
+          expect(reach).toBeLessThanOrEqual(UPPER_ARM + FOREARM_LENGTH);
+
+          const along = FOREARM.clone().applyQuaternion(h.rotation);
+          const elbow = solveElbow(h.position, along);
+          expect(Number.isFinite(elbow.x) && Number.isFinite(elbow.y) && Number.isFinite(elbow.z)).toBe(true);
+        }
+
+        // Pose-space corrective fit + body clearance never produces NaN or extreme z shift
+        const cleared = clearBody(fitPose(state, frame.at?.touch, frame.other?.at?.touch));
+        expect(Number.isFinite(cleared.hand.position.z)).toBe(true);
+        expect(Number.isFinite(cleared.other.position.z)).toBe(true);
       }
 
-      // Finite coordinates, unit quaternions, arm reach, and valid 2-bone elbow IK
-      // Pre-existing school.ts month() produces opposite palm ["in", "out"] on febrero/junio (tracked in #20).
-      const knownDegenerateOrientation = langId === "lsm" && (key === "febrero" || key === "junio");
-      for (const h of [state.hand, state.other]) {
-        expect(Number.isFinite(h.position.x) && Number.isFinite(h.position.y) && Number.isFinite(h.position.z)).toBe(true);
-        if (!knownDegenerateOrientation) expect(h.rotation.length()).toBeCloseTo(1, 4);
-        const reach = h.position.distanceTo(SHOULDER);
-        expect(reach).toBeGreaterThanOrEqual(0.09);
-        expect(reach).toBeLessThanOrEqual(UPPER_ARM + FOREARM_LENGTH);
-
-        const along = FOREARM.clone().applyQuaternion(h.rotation);
-        const elbow = solveElbow(h.position, along);
-        expect(Number.isFinite(elbow.x) && Number.isFinite(elbow.y) && Number.isFinite(elbow.z)).toBe(true);
-      }
-
-      // Pose-space corrective fit + body clearance never produces NaN or extreme z shift
-      const cleared = clearBody(fitPose(state, frame.at?.touch, frame.other?.at?.touch));
-      expect(Number.isFinite(cleared.hand.position.z)).toBe(true);
-      expect(Number.isFinite(cleared.other.position.z)).toBe(true);
-    }
-
-    // Translating the normalized key resolves as a single whole-sign token (not fingerspelled)
-    const lang = languages[langId as keyof typeof languages];
-    const tokens = translate(key, lang);
-    expect(tokens).toHaveLength(1);
-    expect(tokens[0]!.kind).toBe("sign");
-  });
+      // Translating the normalized key resolves as a single whole-sign token (not fingerspelled)
+      const lang = languages[langId as keyof typeof languages];
+      const tokens = translate(key, lang);
+      expect(tokens).toHaveLength(1);
+      expect(tokens[0]!.kind).toBe("sign");
+    },
+  );
 });

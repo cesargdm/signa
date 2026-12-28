@@ -46,7 +46,11 @@ const el = path(word("ÉL", at(shapes.one, "down", ["front", "out"], [0, 0, -3])
 // p. 22: index sweeps a half circle across several people.
 const ellos = path(word("ELLOS", at(shapes.one, "down", "front", [8, 0, 0])), [2, -1, 7], [-5, -1, 7], [-10, 0, 0]);
 // p. 25: index points to the chest.
-const yo = repeat(word("YO", on("chest", "index-finger-tip", shapes.one, "self", ["in", "self"], [0, 0, 4])), { offset: [0, 0, 0.5] }, 1);
+const yo = repeat(
+  word("YO", on("chest", "index-finger-tip", shapes.one, "self", ["in", "self"], [0, 0, 4])),
+  { offset: [0, 0, 0.5] },
+  1,
+);
 // p. 23: open hand pats the chest.
 const mi = repeat(word("MI", on("chest", "middle-finger-metacarpal", shapes.spread, "self", ["in", "up"], [0, 0, 5])), {
   offset: [0, 0, 1],
@@ -76,7 +80,12 @@ const tambien = repeat(word("TAMBIÉN", at(shapes.v, "in", "front", [3, 0, 0])),
 
 // p. 25: both hands in t, tips facing, circling in turns.
 const todo = (): Sign => {
-  const circle: [number, number][] = [[5, 0], [0, 5], [-5, 0], [0, -5]];
+  const circle: [number, number][] = [
+    [5, 0],
+    [0, 5],
+    [-5, 0],
+    [0, -5],
+  ];
   const frames = [0, 1, 2, 3, 0, 1, 2, 3, 0].map((step): Keyframe => {
     const [up, front] = circle[step]!;
     return { ...at(t, "self", "in", [13, up, front]), other: at(t, "self", "in", [13, -up, -front]), ms: 160 };
@@ -139,15 +148,22 @@ const pensar = repeat(
   { offset: [6, 2, 6] },
 );
 // p. 198: open hand at the forehead, thumb side touching, closes into a bud.
-const aprender = moving(word("APRENDER", on("temple", "thumb-phalanx-distal", shapes.spread, "down", "in", [5, 1, 4])), {
-  shape: bud,
-  ms: 450,
-});
+const aprender = moving(
+  word("APRENDER", on("temple", "thumb-phalanx-distal", shapes.spread, "down", "in", [5, 1, 4])),
+  {
+    shape: bud,
+    ms: 450,
+  },
+);
 // p. 202: c with the fingertips on the forehead, shaking in place.
-const conocer = repeat(word("CONOCER", on("temple", "middle-finger-tip", shapes.c, "in", ["up", "in"], [3, 1, 3])), {
-  offset: [4, 1, 3],
-  ms: 120,
-}, 3);
+const conocer = repeat(
+  word("CONOCER", on("temple", "middle-finger-tip", shapes.c, "in", ["up", "in"], [3, 1, 3])),
+  {
+    offset: [4, 1, 3],
+    ms: 120,
+  },
+  3,
+);
 // p. 213: letter n, palm up, short moves to the sides.
 const necesitar = repeat(word("NECESITAR", at(n, "up", "front", [3, 0, 0])), { offset: [-2, 0, 0], ms: 150 }, 3);
 // p. 223: open hand, palm up, little finger against the chest.

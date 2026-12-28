@@ -41,10 +41,34 @@ export const JOINT_NAMES: readonly JointName[] = [
 
 const FINGERS: readonly FingerName[] = ["index", "middle", "ring", "pinky"];
 const FINGER_CHAINS: Record<FingerName, readonly JointName[]> = {
-  index: ["index-finger-metacarpal", "index-finger-phalanx-proximal", "index-finger-phalanx-intermediate", "index-finger-phalanx-distal", "index-finger-tip"],
-  middle: ["middle-finger-metacarpal", "middle-finger-phalanx-proximal", "middle-finger-phalanx-intermediate", "middle-finger-phalanx-distal", "middle-finger-tip"],
-  ring: ["ring-finger-metacarpal", "ring-finger-phalanx-proximal", "ring-finger-phalanx-intermediate", "ring-finger-phalanx-distal", "ring-finger-tip"],
-  pinky: ["pinky-finger-metacarpal", "pinky-finger-phalanx-proximal", "pinky-finger-phalanx-intermediate", "pinky-finger-phalanx-distal", "pinky-finger-tip"],
+  index: [
+    "index-finger-metacarpal",
+    "index-finger-phalanx-proximal",
+    "index-finger-phalanx-intermediate",
+    "index-finger-phalanx-distal",
+    "index-finger-tip",
+  ],
+  middle: [
+    "middle-finger-metacarpal",
+    "middle-finger-phalanx-proximal",
+    "middle-finger-phalanx-intermediate",
+    "middle-finger-phalanx-distal",
+    "middle-finger-tip",
+  ],
+  ring: [
+    "ring-finger-metacarpal",
+    "ring-finger-phalanx-proximal",
+    "ring-finger-phalanx-intermediate",
+    "ring-finger-phalanx-distal",
+    "ring-finger-tip",
+  ],
+  pinky: [
+    "pinky-finger-metacarpal",
+    "pinky-finger-phalanx-proximal",
+    "pinky-finger-phalanx-intermediate",
+    "pinky-finger-phalanx-distal",
+    "pinky-finger-tip",
+  ],
 };
 const THUMB: readonly JointName[] = ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip"];
 const DEG = Math.PI / 180;
@@ -162,14 +186,18 @@ const DIRECTIONS: Record<Direction, readonly [number, number, number]> = {
 };
 
 export function aim(value: Aim): Vector3 {
-  let x = 0, y = 0, z = 0;
+  let x = 0,
+    y = 0,
+    z = 0;
   if (typeof value === "string") {
     const d = DIRECTIONS[value];
     return new Vector3(d[0], d[1], d[2]);
   }
   for (let i = 0; i < value.length; i++) {
     const d = DIRECTIONS[value[i]!];
-    x += d[0]; y += d[1]; z += d[2];
+    x += d[0];
+    y += d[1];
+    z += d[2];
   }
   return new Vector3(x, y, z).normalize();
 }

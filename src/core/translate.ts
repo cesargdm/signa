@@ -88,9 +88,7 @@ export function translate(text: string, language: SignLanguage): Token[] {
 
   const has = (w: string) => w in language.words;
   const words =
-    language.id === "asl"
-      ? expandEnglishWithSpans(rawTokens, has)
-      : rawTokens.map((t, i) => ({ text: t, word: i }));
+    language.id === "asl" ? expandEnglishWithSpans(rawTokens, has) : rawTokens.map((t, i) => ({ text: t, word: i }));
   const tokens: Token[] = [];
 
   for (let i = 0; i < words.length; i++) {

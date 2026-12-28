@@ -29,9 +29,7 @@ const SCOPES: readonly [ReaderScope, string][] = [
 export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderProps) {
   const t = translator(lang);
   const canSpeak =
-    typeof window !== "undefined" &&
-    Boolean(window.speechSynthesis) &&
-    typeof SpeechSynthesisUtterance !== "undefined";
+    typeof window !== "undefined" && Boolean(window.speechSynthesis) && typeof SpeechSynthesisUtterance !== "undefined";
   const hasCamera = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
   const [scope, setScope] = useState<ReaderScope>("all");
@@ -126,11 +124,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
 
   const handleCommit = useCallback(
     (event: CommitEvent) => {
-      const { nextText, speak } = speechStateRef.current.apply(
-        transcriptRef.current,
-        event,
-        liveRef.current.autoSpeak,
-      );
+      const { nextText, speak } = speechStateRef.current.apply(transcriptRef.current, event, liveRef.current.autoSpeak);
       transcriptRef.current = nextText;
       setTranscript(nextText);
       if (speak) readAloud(speak);
@@ -215,7 +209,10 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     const result = analyzeAndRecognize(pts, false, curLang, mode);
     const inferenceMs = performance.now() - t0;
 
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
     for (const p of pts) {
       if (p.x < minX) minX = p.x;
       if (p.x > maxX) maxX = p.x;
@@ -379,7 +376,11 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             readerRef.current = reader;
             setProgress(0);
           }
-          if (video.readyState >= 2 && video.videoWidth > 0 && (lastVideoMs < 0 || Math.abs(time - lastVideoMs) >= 45)) {
+          if (
+            video.readyState >= 2 &&
+            video.videoWidth > 0 &&
+            (lastVideoMs < 0 || Math.abs(time - lastVideoMs) >= 45)
+          ) {
             lastVideoMs = time;
             const mpTs = Math.max(lastMpTs + 1, Math.round(stepThrough ? time : performance.now()));
             lastMpTs = mpTs;
@@ -436,9 +437,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               if (out.wordDetected) {
                 setStatusText(`${out.wordDetected} · ${tr("Baja la mano")}`);
               } else if (out.displayLabel) {
-                setStatusText(
-                  out.confidence > 0 ? `${out.displayLabel} · ${out.confidence}%` : out.displayLabel,
-                );
+                setStatusText(out.confidence > 0 ? `${out.displayLabel} · ${out.confidence}%` : out.displayLabel);
               } else if (out.twoHanded) {
                 setStatusText(tr("2 manos"));
               } else if (out.hasHand) {
@@ -689,11 +688,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         createElement(
           "div",
           { className: "reader-empty-card" },
-          createElement(
-            "p",
-            { className: "reader-empty-title" },
-            `${t("Señas → Texto")} · ${lang.toUpperCase()}`,
-          ),
+          createElement("p", { className: "reader-empty-title" }, `${t("Señas → Texto")} · ${lang.toUpperCase()}`),
           createElement(
             "p",
             { className: "reader-empty-sub" },

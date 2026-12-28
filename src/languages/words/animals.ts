@@ -9,14 +9,24 @@ type Offset = [number, number, number];
 const path = (sign: Sign, offsets: Offset[], ms = 220) => moving(sign, ...offsets.map((offset) => ({ offset, ms })));
 /** Alternate between two sets of changes, ending on the second. */
 const repeat = (sign: Sign, a: Partial<Keyframe>, b: Partial<Keyframe>, times = 2) =>
-  moving(sign, ...Array.from({ length: times }, () => [{ ms: 180, ...a }, { ms: 180, ...b }]).flat());
+  moving(
+    sign,
+    ...Array.from({ length: times }, () => [
+      { ms: 180, ...a },
+      { ms: 180, ...b },
+    ]).flat(),
+  );
 /** The non-dominant hand holding still from the first frame. */
 const withOther = (gloss: string, pose: HandPose, other: HandPose): Sign => ({ gloss, frames: [{ ...pose, other }] });
 /** Continue as a two-handed mirrored sign. */
 const thenBoth = (sign: Sign, pose: HandPose, offsets: Offset[]): Sign =>
   moving(sign, ...offsets.map((offset, i) => ({ ...pose, offset, other: { ...pose, offset }, ms: i ? 250 : 450 })));
 
-const openClaw = shape(thumb.out, { index: bend(10, 70, 55, 10), ring: bend(10, 70, 55, -8), pinky: bend(10, 70, 55, -16) }, claw);
+const openClaw = shape(
+  thumb.out,
+  { index: bend(10, 70, 55, 10), ring: bend(10, 70, 55, -8), pinky: bend(10, 70, 55, -16) },
+  claw,
+);
 const pinch = shape({ at: "index-finger-tip", offset: [0, 0, 0.7] }, { index: bend(55, 55, 33) });
 const gape = shape(thumb.out, { index: bend(10, 20, 10) });
 const bud = shape({ at: "middle-finger-tip", offset: [0, 0, 0.8] }, {}, bend(55, 65, 39));
@@ -24,17 +34,28 @@ const muzzle = shape({ at: "middle-finger-tip", offset: [0.9, -4.5, 0.8] }, {}, 
 const a = shape(thumb.side, {}, nails);
 const t = shape(thumb.between, { index: bend(70, 95, 55, 5) });
 const over = bend(25, 12, 5);
-const m = shape({ at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] }, { index: over, middle: over, ring: over });
+const m = shape(
+  { at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] },
+  { index: over, middle: over, ring: over },
+);
 const rThumb = shape(thumb.out, { index: bend(0, 0, 0, -11), middle: bend(16, 4, 2, 13) });
 const vThumb = shape(thumb.out, { index: straight(10), middle: straight(-8) });
 const horns = shape(thumb.overFist, { index: straight(8), pinky: straight(-18) });
-const frog = shape(thumb.out, { index: straight(12), middle: bend(65, 10, 5), ring: straight(-9), pinky: straight(-20) });
+const frog = shape(thumb.out, {
+  index: straight(12),
+  middle: bend(65, 10, 5),
+  ring: straight(-9),
+  pinky: straight(-20),
+});
 
 /** Flat non-dominant palm up in front of the chest, as a base for the other hand. */
 const palmUp = on("chest", "middle-finger-metacarpal", shapes.flat, "up", ["in", "front"], [0, -1, 15]);
 
 // p. 61: thumb, index and middle tips together snap, as when calling a dog.
-const dogShut = shape({ at: "middle-finger-tip", offset: [0, 0, 0.7] }, { index: bend(55, 65, 39), middle: bend(55, 65, 39) });
+const dogShut = shape(
+  { at: "middle-finger-tip", offset: [0, 0, 0.7] },
+  { index: bend(55, 65, 39), middle: bend(55, 65, 39) },
+);
 const dogSnap = shape(thumb.beside, { index: bend(45, 40, 20), middle: bend(80, 60, 35) });
 const perro = repeat(
   word("PERRO", on("chest", "wrist", dogShut, ["up", "in"], "front", [-14, 0, 10])),
@@ -43,7 +64,11 @@ const perro = repeat(
 );
 
 // p. 56: clawed open hand on the cheek drags backward.
-const gato = path(word("GATO", on("cheek", "middle-finger-tip", openClaw, "in", ["up", "in"], [-1, -1, 3])), [[-6, 0, 1]], 450);
+const gato = path(
+  word("GATO", on("cheek", "middle-finger-tip", openClaw, "in", ["up", "in"], [-1, -1, 3])),
+  [[-6, 0, 1]],
+  450,
+);
 
 // p. 61: flat upright hand swims forward in waves.
 const fish = on("chest", "wrist", shapes.flat, "in", "front", [-16, 0, 8]);
@@ -64,7 +89,12 @@ const chick = (gloss: string) => repeat(word(gloss, beak), { shape: gape }, { sh
 
 // p. 60: beak, then both hands in V move out to the sides.
 const wings = on("chest", "wrist", shapes.v, "front", "up", [-22, -2, 14]);
-const flutter: Offset[] = [[-20, -2, 14], [-28, -2, 14], [-20, -2, 14], [-28, -2, 14]];
+const flutter: Offset[] = [
+  [-20, -2, 14],
+  [-28, -2, 14],
+  [-20, -2, 14],
+  [-28, -2, 14],
+];
 const pajaro = thenBoth(chick("PÁJARO"), wings, flutter);
 
 // p. 48: index and middle on the lips move down, then both V hands move sideways.
@@ -102,7 +132,11 @@ const vaca = word(
   on(
     "chest",
     "wrist",
-    shape({ at: "middle-finger-tip", offset: [0, 0, 0.7] }, { index: straight(8), pinky: straight(-14) }, bend(55, 65, 39)),
+    shape(
+      { at: "middle-finger-tip", offset: [0, 0, 0.7] },
+      { index: straight(8), pinky: straight(-14) },
+      bend(55, 65, 39),
+    ),
     ["in", "front"],
     "up",
     [-15, 0, 14],
@@ -123,7 +157,16 @@ const conejo = repeat(
 
 // p. 64: thumbs on the forehead with two fingers up, both hands rise and part.
 const antler = on("temple", "thumb-tip", vThumb, "front", "up", [-1, 0, 1.5]);
-const venado = both(path(word("VENADO", antler), [[-4, 4, 3], [-7, 7, 2]], 250));
+const venado = both(
+  path(
+    word("VENADO", antler),
+    [
+      [-4, 4, 3],
+      [-7, 7, 2],
+    ],
+    250,
+  ),
+);
 
 // p. 63: R under the nose moves aside, drawing whiskers.
 const whisker = on("mouth", "index-finger-tip", shapes.r, "self", ["in", "up"], [-0.5, 2, 2]);
@@ -137,8 +180,7 @@ const lobo = moving(word("LOBO", snout), { shape: bud, offset: [-1, 3, 18], ms: 
 
 // p. 65: same as wolf, then one index circles the other.
 const otherIndex = on("chest", "index-finger-phalanx-intermediate", shapes.one, "self", "in", [0, -10, 17]);
-const circler = (offset: Offset) =>
-  on("chest", "index-finger-tip", shapes.one, "self", ["down", "in"], offset);
+const circler = (offset: Offset) => on("chest", "index-finger-tip", shapes.one, "self", ["down", "in"], offset);
 const zorro = moving(
   { ...lobo, gloss: "ZORRO" },
   { ...circler([0, -6, 20.5]), other: otherIndex, ms: 500 },
@@ -156,7 +198,11 @@ const leon = moving(
 );
 
 // p. 64: T on the cheek, short stroke backward.
-const tigre = path(word("TIGRE", on("cheek", "index-finger-phalanx-intermediate", t, "in", "up", [-1.5, 0, 2.5])), [[-4.5, 0, 0]], 300);
+const tigre = path(
+  word("TIGRE", on("cheek", "index-finger-phalanx-intermediate", t, "in", "up", [-1.5, 0, 2.5])),
+  [[-4.5, 0, 0]],
+  300,
+);
 
 // p. 55: open hand with the wrist at the nose swings down and forward like a trunk.
 const elefante = moving(
@@ -185,9 +231,7 @@ const gorila = repeat(
 
 // p. 58, variant 1: thumbs joined, palms down, both hands flap.
 const wing = on("chest", "thumb-tip", shapes.spread, "down", "front", [-0.6, 2, 20]);
-const mariposa = both(
-  repeat(word("MARIPOSA", wing), { palm: ["down", "in"] }, { palm: ["down", "out"] }, 3),
-);
+const mariposa = both(repeat(word("MARIPOSA", wing), { palm: ["down", "in"] }, { palm: ["down", "out"] }, 3));
 
 // p. 59: V with the index tip at the forehead, moves up and down.
 const fly = on("mouth", "index-finger-tip", shapes.v, "in", ["up", "self"], [-1, 10, 2]);
@@ -295,10 +339,12 @@ const perico = repeat(
 
 // p. 48: hooked index and thumb, back of the hand on the mouth, moves out and back.
 const beakHook: Offset = [-1, -0.5, 2];
-const aguila = path(
-  word("ÁGUILA", on("mouth", "index-finger-metacarpal", bill, "in", "front", beakHook)),
-  [[-1, -0.5, 8], beakHook, [-1, -0.5, 8], beakHook],
-);
+const aguila = path(word("ÁGUILA", on("mouth", "index-finger-metacarpal", bill, "in", "front", beakHook)), [
+  [-1, -0.5, 8],
+  beakHook,
+  [-1, -0.5, 8],
+  beakHook,
+]);
 
 // p. 61: back of the open hand at the mouth, fingers and thumb clap like a bill.
 const quackOpen = shape(thumb.out, {}, bend(25, 5, 5));

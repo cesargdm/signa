@@ -7,14 +7,24 @@ type Offset = [number, number, number];
 
 const a = shape(thumb.side, {}, nails);
 const over = bend(25, 12, 5);
-const m = shape({ at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] }, { index: over, middle: over, ring: over });
-const f = shape({ at: "index-finger-phalanx-intermediate", offset: [0.8, 0, 1] }, { index: bend(45, 75, 30) }, straight());
+const m = shape(
+  { at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] },
+  { index: over, middle: over, ring: over },
+);
+const f = shape(
+  { at: "index-finger-phalanx-intermediate", offset: [0.8, 0, 1] },
+  { index: bend(45, 75, 30) },
+  straight(),
+);
 const g = shape(thumb.beside, { index: straight() });
 /** Capullo: every fingertip meets the thumb. */
 const bud = shape({ at: "middle-finger-tip", offset: [1, -2, 2] }, {}, bend(55, 45, 30));
 /** Index and thumb tips together, the rest closed. */
 const pinch = shape({ at: "index-finger-tip", offset: [1, -1, 1.5] }, { index: bend(55, 45, 30) });
-const three = shape({ at: "index-finger-tip", offset: [1, -2, 2] }, { index: bend(50, 40, 30), middle: bend(50, 40, 30) });
+const three = shape(
+  { at: "index-finger-tip", offset: [1, -2, 2] },
+  { index: bend(50, 40, 30), middle: bend(50, 40, 30) },
+);
 const horns = shape(thumb.overFist, { index: straight(), pinky: straight(-12) });
 const garra = shape(thumb.out, {}, claw);
 const hookedPair = shape(thumb.overRing, { index: claw, middle: claw });
@@ -40,7 +50,12 @@ const turns = (gloss: string, one: HandPose, two: HandPose): Sign =>
 const toMouth = (gloss: string) =>
   toFro(word(gloss, on("mouth", "middle-finger-tip", bud, ["self", "in"], "up", [0, 0, 1])), [-1, -1, 6]);
 
-const inSpace = (s: HandPose["shape"], palm: HandPose["palm"], fingers: HandPose["fingers"], offset?: Offset): HandPose => ({
+const inSpace = (
+  s: HandPose["shape"],
+  palm: HandPose["palm"],
+  fingers: HandPose["fingers"],
+  offset?: Offset,
+): HandPose => ({
   shape: s,
   palm,
   fingers,

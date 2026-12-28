@@ -28,7 +28,8 @@ export function readings(word: string) {
     const stem = word.slice(0, i);
     for (const { roots, infinitive, slot } of list) {
       if (!roots.has(stem)) continue;
-      const tense = slot < 6 ? "present" : slot < 18 ? "past" : slot < 24 ? "future" : slot === 24 ? "gerund" : "participle";
+      const tense =
+        slot < 6 ? "present" : slot < 18 ? "past" : slot < 24 ? "future" : slot === 24 ? "gerund" : "participle";
       matches.push({ lemma: stem + infinitive, person: slot % 6, tense });
     }
   }
@@ -39,6 +40,13 @@ export function features(words: string[], i: number) {
   const word = words[i]!;
   const before = words[i - 1] ?? "^";
   const after = words[i + 1] ?? "$";
-  return ["bias", "=" + word, "<" + before, ">" + after, "-" + word.slice(-2), "--" + word.slice(-3),
-    ...(infinitives.has(after) ? ["+inf"] : [])];
+  return [
+    "bias",
+    "=" + word,
+    "<" + before,
+    ">" + after,
+    "-" + word.slice(-2),
+    "--" + word.slice(-3),
+    ...(infinitives.has(after) ? ["+inf"] : []),
+  ];
 }

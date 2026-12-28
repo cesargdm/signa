@@ -7,9 +7,16 @@ type Offset = [number, number, number];
 
 const a = shape(thumb.side, {}, nails);
 const e = shape({ at: "pinky-finger-phalanx-proximal", offset: [1.5, -1, 2.2] }, {}, nails);
-const f = shape({ at: "index-finger-phalanx-intermediate", offset: [0.8, 0, 1] }, { index: bend(45, 75, 30) }, straight());
+const f = shape(
+  { at: "index-finger-phalanx-intermediate", offset: [0.8, 0, 1] },
+  { index: bend(45, 75, 30) },
+  straight(),
+);
 const over = bend(25, 12, 5);
-const m = shape({ at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] }, { index: over, middle: over, ring: over });
+const m = shape(
+  { at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] },
+  { index: over, middle: over, ring: over },
+);
 const n = shape({ at: "ring-finger-phalanx-proximal", offset: [0, -0.5, 1] }, { index: over, middle: over });
 const s = shape(thumb.overFist);
 const g = shape(thumb.beside, { index: straight() });
@@ -40,13 +47,30 @@ const month = (gloss: string, handShape: HandShape, palm: Aim = "front", fingers
 };
 
 /** Letter circling beside the ear (p. 90). */
-const earCircle = (gloss: string, handShape: HandShape, touch: "middle-finger-tip" | "thumb-tip", palm: Aim, fingers: Aim) =>
-  path(word(gloss, on("temple", touch, handShape, palm, fingers, [-5, -1, 4])), 180, [0, -3, 3], [0, -6, 0], [0, -3, -3], [0, 0, 0]);
+const earCircle = (
+  gloss: string,
+  handShape: HandShape,
+  touch: "middle-finger-tip" | "thumb-tip",
+  palm: Aim,
+  fingers: Aim,
+) =>
+  path(
+    word(gloss, on("temple", touch, handShape, palm, fingers, [-5, -1, 4])),
+    180,
+    [0, -3, 3],
+    [0, -6, 0],
+    [0, -3, -3],
+    [0, 0, 0],
+  );
 
 // Colours and others on the other hand, which is held in front of the chest.
 const palmUp = on("chest", "middle-finger-phalanx-proximal", shapes.flat, "up", ["in", "front"], [-2, -7, 15]);
-const onBase = (gloss: string, base: HandPose, dominant: HandPose): Sign => ({ gloss, frames: [{ ...dominant, other: base }] });
-const circle = (sign: Sign) => path(sign, 160, [2, 0, 2], [0, 0, 4], [-2, 0, 2], [0, 0, 0], [2, 0, 2], [0, 0, 4], [-2, 0, 2], [0, 0, 0]);
+const onBase = (gloss: string, base: HandPose, dominant: HandPose): Sign => ({
+  gloss,
+  frames: [{ ...dominant, other: base }],
+});
+const circle = (sign: Sign) =>
+  path(sign, 160, [2, 0, 2], [0, 0, 4], [-2, 0, 2], [0, 0, 0], [2, 0, 2], [0, 0, 4], [-2, 0, 2], [0, 0, 0]);
 
 const fistDown = on("chest", "middle-finger-phalanx-proximal", s, "down", ["in", "front"], [-2, -8, 14]);
 
@@ -117,13 +141,23 @@ export const school: Sign[] = [
   }),
   // p. 96: S arcs over onto the back of the other fist.
   moving(
-    onBase("SEMANA", fistDown, on("chest", "middle-finger-phalanx-proximal", s, "down", ["in", "front"], [-13, -4.5, 14])),
+    onBase(
+      "SEMANA",
+      fistDown,
+      on("chest", "middle-finger-phalanx-proximal", s, "down", ["in", "front"], [-13, -4.5, 14]),
+    ),
     { offset: [-8, 3, 15], ms: 300 },
     { offset: [-1, -4.5, 14], ms: 300 },
   ),
 
   // p. 120: A on the back of the other hand, circles without lifting.
-  circle(onBase("AMARILLO", fistDown, on("chest", "middle-finger-phalanx-intermediate", a, "down", ["in", "front"], [1, -5.5, 14]))),
+  circle(
+    onBase(
+      "AMARILLO",
+      fistDown,
+      on("chest", "middle-finger-phalanx-intermediate", a, "down", ["in", "front"], [1, -5.5, 14]),
+    ),
+  ),
   // p. 120: A, little-finger side on the other palm, circles.
   circle(onBase("AZUL", palmUp, on("chest", "pinky-finger-phalanx-proximal", a, "in", "front", [-2, -5, 14]))),
   // p. 120: B on the back of the other hand, slides off to the side.
@@ -171,7 +205,11 @@ export const school: Sign[] = [
   ),
   // p. 123: V on the other palm, slides to its fingertips and back.
   path(
-    onBase("VERDE", palmUp, on("chest", "middle-finger-tip", shapes.v, "self", ["down", "in", "front"], [-2, -5.5, 15])),
+    onBase(
+      "VERDE",
+      palmUp,
+      on("chest", "middle-finger-tip", shapes.v, "self", ["down", "in", "front"], [-2, -5.5, 15]),
+    ),
     450,
     [5, 0, 3],
     [0, 0, 0],
@@ -189,7 +227,10 @@ export const school: Sign[] = [
   // p. 125: index points at a tooth and taps it.
   tap(word("DIENTE", on("mouth", "index-finger-tip", shapes.one, "in", ["up", "in"], [-1, 0.5, 0.5])), [-0.5, 0, 2]),
   // p. 126: palm pats the stomach.
-  tap(word("ESTÓMAGO", on("chest", "middle-finger-phalanx-proximal", shapes.flat, "self", "in", [-2, -15, 3])), [0, 0, 4]),
+  tap(
+    word("ESTÓMAGO", on("chest", "middle-finger-phalanx-proximal", shapes.flat, "self", "in", [-2, -15, 3])),
+    [0, 0, 4],
+  ),
   // p. 127: index tip points to the nose.
   word("NARIZ", on("mouth", "index-finger-tip", shapes.one, "in", ["up", "in"], [0, 3, 1.5])),
   // p. 127: index points to the eye.
@@ -203,7 +244,14 @@ export const school: Sign[] = [
     [-4, 0, 0],
   ),
   // p. 128: hand pats the chest.
-  tap(word("PECHO", on("chest", "middle-finger-phalanx-proximal", shapes.flat, "self", ["in", "up"], [-4, 3, 2])), [0, 0, 4]),
+  tap(
+    word("PECHO", on("chest", "middle-finger-phalanx-proximal", shapes.flat, "self", ["in", "up"], [-4, 3, 2])),
+    [0, 0, 4],
+  ),
   // p. 132: side of the index taps the chin.
-  tap(word("LÁPIZ", on("chin", "index-finger-phalanx-intermediate", shapes.one, "down", "in", [0, -0.5, 1.5])), [0, 0, 3], 3),
+  tap(
+    word("LÁPIZ", on("chin", "index-finger-phalanx-intermediate", shapes.one, "down", "in", [0, -0.5, 1.5])),
+    [0, 0, 3],
+    3,
+  ),
 ];

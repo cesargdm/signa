@@ -244,7 +244,9 @@ describe("translate & normalize", () => {
 
 describe("build & phonology helpers", () => {
   test("both() mirrors frames onto other without nested other references", () => {
-    const s = both(moving(word("TEST", on("chest", "wrist", shapes.flat, "front", "up", [-5, 0, 15])), { offset: [-10, 0, 15] }));
+    const s = both(
+      moving(word("TEST", on("chest", "wrist", shapes.flat, "front", "up", [-5, 0, 15])), { offset: [-10, 0, 15] }),
+    );
     expect(s.frames).toHaveLength(2);
     for (const f of s.frames) {
       expect(f.other).toBeDefined();
@@ -268,19 +270,50 @@ describe("build & phonology helpers", () => {
       if (y !== "one") expect(sign.frames[0].other).toBeDefined();
     }
 
-    const transition = decodeSign({ g: "TR", c: "test", s: "a", es: "5", l: "forehead", el: "chin", p: "self", f: ["up", "in"], y: "one", m: "down" });
+    const transition = decodeSign({
+      g: "TR",
+      c: "test",
+      s: "a",
+      es: "5",
+      l: "forehead",
+      el: "chin",
+      p: "self",
+      f: ["up", "in"],
+      y: "one",
+      m: "down",
+    });
     expect(transition.frames).toHaveLength(2);
     expect(transition.frames[0].at?.place).toBe("forehead");
     expect(transition.frames[1]!.at?.place).toBe("chin");
 
     // Location transitions compose with movement patterns (e.g. twist on ASL DOOR).
-    const twistTransition = decodeSign({ g: "DOOR_T", c: "test", s: "b", l: "palm", el: "handAway", p: "down", f: "in", y: "base", m: "twist" });
+    const twistTransition = decodeSign({
+      g: "DOOR_T",
+      c: "test",
+      s: "b",
+      l: "palm",
+      el: "handAway",
+      p: "down",
+      f: "in",
+      y: "base",
+      m: "twist",
+    });
     expect(twistTransition.frames).toHaveLength(2);
     expect(twistTransition.frames[1]!.palm).not.toEqual(twistTransition.frames[0].palm);
     expect(twistTransition.frames[1]!.offset).not.toEqual(twistTransition.frames[0].offset);
 
     // Alternating signs preserve encoded movements, rotations and shape changes on both hands.
-    const altSign = decodeSign({ g: "RUN_T", c: "test", s: "l", es: "s", l: "space", p: "in", f: "front", y: "alt", m: "front" });
+    const altSign = decodeSign({
+      g: "RUN_T",
+      c: "test",
+      s: "l",
+      es: "s",
+      l: "space",
+      p: "in",
+      f: "front",
+      y: "alt",
+      m: "front",
+    });
     expect(altSign.frames.length).toBeGreaterThanOrEqual(4);
     expect(altSign.frames[0].shape).toEqual(handshapes.l);
     expect(altSign.frames[1]!.shape).toEqual(handshapes.s);
@@ -312,9 +345,33 @@ describe("build & phonology helpers", () => {
   });
 
   const allMovs: MovId[] = [
-    "still", "tap", "down", "up", "front", "back", "out", "in", "apart", "together",
-    "arc", "arcDown", "arcUp", "circle", "circleFront", "shake", "twist", "nod",
-    "vibrate", "wave", "zigzag", "cross", "rub", "slide", "open", "close", "wiggle",
+    "still",
+    "tap",
+    "down",
+    "up",
+    "front",
+    "back",
+    "out",
+    "in",
+    "apart",
+    "together",
+    "arc",
+    "arcDown",
+    "arcUp",
+    "circle",
+    "circleFront",
+    "shake",
+    "twist",
+    "nod",
+    "vibrate",
+    "wave",
+    "zigzag",
+    "cross",
+    "rub",
+    "slide",
+    "open",
+    "close",
+    "wiggle",
   ];
   test.each(allMovs)("decodeSign movement %s produces finite reachable states", (m) => {
     const sign = decodeSign({ g: `M_${m}`, c: "test", s: "5", l: "space", p: "front", f: "up", y: "one", m, r: true });
@@ -328,11 +385,45 @@ describe("build & phonology helpers", () => {
   });
 
   const allLocs: LocId[] = [
-    "space", "spaceHigh", "spaceLow", "spaceSide", "headTop", "forehead", "temple", "eye",
-    "ear", "cheek", "nose", "mouth", "upperLip", "chin", "underChin", "neck", "headAway",
-    "shoulder", "clavicle", "chest", "heart", "torsoMid", "torsoBottom", "waist", "hips",
-    "bodyAway", "upperArm", "forearm", "wrist", "elbow", "palm", "palmBack", "fingerTip",
-    "fingerRadial", "fingerUlnar", "fingerBack", "fingerFront", "handAway", "inFist",
+    "space",
+    "spaceHigh",
+    "spaceLow",
+    "spaceSide",
+    "headTop",
+    "forehead",
+    "temple",
+    "eye",
+    "ear",
+    "cheek",
+    "nose",
+    "mouth",
+    "upperLip",
+    "chin",
+    "underChin",
+    "neck",
+    "headAway",
+    "shoulder",
+    "clavicle",
+    "chest",
+    "heart",
+    "torsoMid",
+    "torsoBottom",
+    "waist",
+    "hips",
+    "bodyAway",
+    "upperArm",
+    "forearm",
+    "wrist",
+    "elbow",
+    "palm",
+    "palmBack",
+    "fingerTip",
+    "fingerRadial",
+    "fingerUlnar",
+    "fingerBack",
+    "fingerFront",
+    "handAway",
+    "inFist",
   ];
   test.each(allLocs)("decodeSign anchor %s sits within valid arm reach", (l) => {
     const sign = decodeSign({ g: `L_${l}`, c: "test", s: "b", l, p: "front", f: "up", y: "one", m: "still" });

@@ -76,26 +76,50 @@ const XY_POSE_WEIGHT = 1.0;
 // 37-element weights for describePose: down-weight noisy depth (z), keep orientation (x,y),
 // and gently emphasize 3D-rotation-invariant finger extension and inter-finger spreads.
 const POSE_WEIGHTS = [
-  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.15, 0.95, 0.95, 0,
-  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.25, 0.95, 0.95, 1.05,
-  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.25, 0.95, 0.95, 1.05,
-  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.15, 0.95, 0.95, 1.0,
-  XY_POSE_WEIGHT, XY_POSE_WEIGHT, 0.25, 1.15, 0.95, 0.95, 1.0,
-  1.7, 1.5,
+  XY_POSE_WEIGHT,
+  XY_POSE_WEIGHT,
+  0.25,
+  1.15,
+  0.95,
+  0.95,
+  0,
+  XY_POSE_WEIGHT,
+  XY_POSE_WEIGHT,
+  0.25,
+  1.25,
+  0.95,
+  0.95,
+  1.05,
+  XY_POSE_WEIGHT,
+  XY_POSE_WEIGHT,
+  0.25,
+  1.25,
+  0.95,
+  0.95,
+  1.05,
+  XY_POSE_WEIGHT,
+  XY_POSE_WEIGHT,
+  0.25,
+  1.15,
+  0.95,
+  0.95,
+  1.0,
+  XY_POSE_WEIGHT,
+  XY_POSE_WEIGHT,
+  0.25,
+  1.15,
+  0.95,
+  0.95,
+  1.0,
+  1.7,
+  1.5,
 ];
 const POSE_WEIGHT_SUM = POSE_WEIGHTS.reduce((a, b) => a + b, 0);
 
 // Per-feature weights for the 44-element biomechanical vector in features.ts.
 const BIO_WEIGHTS = [
-  1.6, 1.8, 1.8, 1.7, 1.7,
-  0.7, 0.8, 0.8, 0.7, 0.7,
-  0.7, 0.8, 0.8, 0.7, 0.7,
-  0.9, 1.0, 1.0, 0.9, 0.9,
-  1.6, 1.6, 1.5, 1.5,
-  1.4, 1.4, 1.2, 1.2,
-  1.8, 1.4, 1.3, 3.0,
-  1.6, 1.3, 0.7,
-  1.7, 1.0, 2.6, 2.2, 2.0, 2.6, 1.4, 1.4, 1.8,
+  1.6, 1.8, 1.8, 1.7, 1.7, 0.7, 0.8, 0.8, 0.7, 0.7, 0.7, 0.8, 0.8, 0.7, 0.7, 0.9, 1.0, 1.0, 0.9, 0.9, 1.6, 1.6, 1.5,
+  1.5, 1.4, 1.4, 1.2, 1.2, 1.8, 1.4, 1.3, 3.0, 1.6, 1.3, 0.7, 1.7, 1.0, 2.6, 2.2, 2.0, 2.6, 1.4, 1.4, 1.8,
 ];
 
 const MOTION_ONLY: Record<LanguageId, Set<string>> = {
@@ -108,7 +132,8 @@ type TiltedView = { vector: number[]; penalty: number };
 // Only the first three entries per fingertip rotate. All other features are 3D-rotation-invariant distances.
 function tilt(input: number[], axis: 0 | 1, radians: number) {
   const tilted = input.slice();
-  const c = Math.cos(radians), s = Math.sin(radians);
+  const c = Math.cos(radians),
+    s = Math.sin(radians);
   for (let i = 0; i < 35; i += 7) {
     const position = input[i + axis]!;
     const depth = input[i + 2]! / DEPTH_WEIGHT;
@@ -196,8 +221,8 @@ function bioDistance(a: readonly number[], b: readonly number[]): number {
 }
 
 function makeViews(input: number[]): TiltedView[] {
-  const yNeg = tilt(input, 0, -0.30);
-  const yPos = tilt(input, 0, 0.30);
+  const yNeg = tilt(input, 0, -0.3);
+  const yPos = tilt(input, 0, 0.3);
   return [
     { vector: tilt(input, 0, -0.26), penalty: 200 },
     { vector: tilt(input, 0, 0.26), penalty: 200 },
@@ -209,10 +234,10 @@ function makeViews(input: number[]): TiltedView[] {
     { vector: tilt(input, 0, 0.74), penalty: 920 },
     { vector: tilt(input, 1, -0.52), penalty: 580 },
     { vector: tilt(input, 1, 0.52), penalty: 580 },
-    { vector: tilt(yNeg, 1, -0.30), penalty: 440 },
-    { vector: tilt(yNeg, 1, 0.30), penalty: 440 },
-    { vector: tilt(yPos, 1, -0.30), penalty: 440 },
-    { vector: tilt(yPos, 1, 0.30), penalty: 440 },
+    { vector: tilt(yNeg, 1, -0.3), penalty: 440 },
+    { vector: tilt(yNeg, 1, 0.3), penalty: 440 },
+    { vector: tilt(yPos, 1, -0.3), penalty: 440 },
+    { vector: tilt(yPos, 1, 0.3), penalty: 440 },
   ];
 }
 
@@ -261,7 +286,11 @@ export function getTemplateLandmarks(language: LanguageId, mode: RecognizeMode, 
   return entry.landmarks.map((p) => ({ x: p[0]!, y: p[1]!, z: p[2]! }));
 }
 
-function acceptStaticCandidate(best: CandidateScore | undefined, next: CandidateScore | undefined, hasBio: boolean): string {
+function acceptStaticCandidate(
+  best: CandidateScore | undefined,
+  next: CandidateScore | undefined,
+  hasBio: boolean,
+): string {
   if (!best) return "";
   const d = best.distance;
   const n = next ? next.distance : Infinity;
@@ -306,8 +335,7 @@ export function scoreStaticFeatures(
   const bioLeft = bioRight ? flipBioChirality(bioRight) : undefined;
 
   const bank = templateBank(language, mode);
-  const captured: Record<string, { pose: number[]; bio: number[] }> =
-    overrides?.capturedPostures ?? postures[language];
+  const captured: Record<string, { pose: number[]; bio: number[] }> = overrides?.capturedPostures ?? postures[language];
   const humanBank: Record<string, readonly number[][]> =
     overrides?.humanPoses ?? (mode === "numbers" ? {} : poses[language]);
   const motionSkip = mode === "numbers" ? undefined : MOTION_ONLY[language];
@@ -332,20 +360,20 @@ export function scoreStaticFeatures(
       // When bio is present, rigBio anchors against outlier human samples so nearest human match generalizes cleanly.
       // Without bio (pose-only matching), anchor human consensus to the canonical rig pose.
       const humanPose = hasHuman
-        ? (bioVec
-            ? minPoseDistance(input, views, humanModels!, maxRoll) * 0.88 + rigPose * 0.12
-            : rigPose * 0.45 + meanPoseDistance(input, views, humanModels!, maxRoll) * 0.55)
+        ? bioVec
+          ? minPoseDistance(input, views, humanModels!, maxRoll) * 0.88 + rigPose * 0.12
+          : rigPose * 0.45 + meanPoseDistance(input, views, humanModels!, maxRoll) * 0.55
         : Infinity;
       const humanScore = Number.isFinite(humanPose)
-        ? (bioVec ? humanPose * 0.76 + rigBio * 0.24 : humanPose)
+        ? bioVec
+          ? humanPose * 0.76 + rigBio * 0.24
+          : humanPose
         : Infinity;
 
       const example = captured[name];
       const cameraPose = example ? minPoseDistance(input, views, [example.pose], maxRoll) : Infinity;
       const cameraBio = example && bioVec ? bioDistance(bioVec, example.bio) : Infinity;
-      const cameraScore = example
-        ? (bioVec ? cameraPose * 0.56 + cameraBio * 0.44 : cameraPose)
-        : Infinity;
+      const cameraScore = example ? (bioVec ? cameraPose * 0.56 + cameraBio * 0.44 : cameraPose) : Infinity;
 
       let distance = rigScore;
       let matchedPose = rigPose;
@@ -420,7 +448,12 @@ export function analyzeAndRecognize(
 }
 
 /** Backward-compatible static sign recognition helper. */
-export function recognize(points: readonly Point3[], left: boolean, language: LanguageId, mode: RecognizeMode = "letters"): string {
+export function recognize(
+  points: readonly Point3[],
+  left: boolean,
+  language: LanguageId,
+  mode: RecognizeMode = "letters",
+): string {
   return analyzeAndRecognize(points, left, language, mode).label;
 }
 
@@ -558,7 +591,11 @@ export function createMotionTracker(language: LanguageId, mode: RecognizeMode = 
       samples = [];
       cooldownUntil = 0;
     },
-    push(points: readonly Point3[], analysis: HandAnalysis | undefined, time: number): { letter: string; trail: Point3[]; moving: boolean } {
+    push(
+      points: readonly Point3[],
+      analysis: HandAnalysis | undefined,
+      time: number,
+    ): { letter: string; trail: Point3[]; moving: boolean } {
       if (!analysis || points.length !== 21) {
         if (samples.length && time - samples.at(-1)!.time >= 100) samples = [];
         return { letter: "", trail: [], moving: false };
@@ -606,7 +643,11 @@ export function createMotionTracker(language: LanguageId, mode: RecognizeMode = 
             a.fingers.ring.curl > 0.65 &&
             a.fingers.pinky.curl > 0.65;
           if (recent.filter((s) => isA10(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
-            let dir = 0, reversals = 0, lastX = recent[0]!.wrist.x, minX = lastX, maxX = lastX;
+            let dir = 0,
+              reversals = 0,
+              lastX = recent[0]!.wrist.x,
+              minX = lastX,
+              maxX = lastX;
             for (let i = 1; i < recent.length; i++) {
               const x = recent[i]!.wrist.x;
               minX = Math.min(minX, x);
@@ -654,7 +695,10 @@ export function createMotionTracker(language: LanguageId, mode: RecognizeMode = 
         let dir = 0;
         let reversals = 0;
         let lastX = recent[0]!.indexTip.x;
-        let minX = lastX, maxX = lastX, minY = recent[0]!.indexTip.y, maxY = minY;
+        let minX = lastX,
+          maxX = lastX,
+          minY = recent[0]!.indexTip.y,
+          maxY = minY;
         for (let i = 1; i < recent.length; i++) {
           const p = recent[i]!.indexTip;
           minX = Math.min(minX, p.x);
@@ -709,7 +753,8 @@ export function createMotionTracker(language: LanguageId, mode: RecognizeMode = 
           let dir = 0;
           let reversals = 0;
           let lastX = recent[0]!.indexTip.x;
-          let minX = lastX, maxX = lastX;
+          let minX = lastX,
+            maxX = lastX;
           for (let i = 1; i < recent.length; i++) {
             const x = recent[i]!.indexTip.x;
             minX = Math.min(minX, x);

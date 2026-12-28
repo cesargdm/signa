@@ -5,10 +5,7 @@
   "description": "Escribe o habla y una persona 3D lo seña en Lengua de Señas Mexicana o ASL.",
   "lang": "es-MX",
   "dir": "ltr",
-  "categories": [
-    "education",
-    "accessibility"
-  ],
+  "categories": ["education", "accessibility"],
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
