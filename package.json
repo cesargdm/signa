@@ -11,7 +11,10 @@
     "build": "rm -rf dist && expo export --platform web && bun scripts/postexport.ts",
     "deploy": "bun run build && bunx wrangler@4 deploy",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt .",
+    "format:check": "bun fmt --check ."
   },
   "dependencies": {
     "@cf-wasm/resvg": "0.4.0",
@@ -49,5 +52,6 @@
         "typescript"
       ]
     }
-  }
+  },
+  "packageManager": "bun@1.5.0"
 }
