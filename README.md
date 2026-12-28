@@ -1,4 +1,4 @@
-# En Señas (text-to-sign)
+# Signa (text-to-sign)
 
 Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or American Sign Language (ASL).
 

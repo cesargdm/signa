@@ -8,7 +8,7 @@ export function shared(text: string, lang: string) {
   return {
     word,
     subtitle: asl ? `in ${language}` : `en ${language}`,
-    title: word ? (asl ? `“${word}” in ${language}` : `«${word}» en ${language}`) : "En Señas",
+    title: word ? (asl ? `“${word}” in ${language}` : `«${word}» en ${language}`) : "Signa",
     query: String(new URLSearchParams({ lang: asl ? "asl" : "lsm", ...(word && { text: word }) })),
   };
 }

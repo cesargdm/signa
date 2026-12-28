@@ -455,7 +455,7 @@ export function App() {
       style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}
     >
       <Text accessibilityRole="header" style={[veil, { color: c.ink, fontSize: 22, fontWeight: "800", paddingVertical: 5 }]}>
-        En Señas
+        Signa
       </Text>
       {modeSwitch}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
