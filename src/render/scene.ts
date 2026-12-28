@@ -22,6 +22,7 @@ import { FOREARM, type Skeleton } from "../core/rig";
 import type { SolvedPose } from "../core/biomechanics";
 import type { JointName } from "../core/types";
 import type { renderProfile } from "./models";
+import { phraseAspect } from "./framing";
 import { createFigure } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
@@ -174,7 +175,9 @@ export async function createSignerScene(
   let pending: Promise<void> | undefined;
   let female = false;
   let full = false;
-  let standing = false;
+  let framing = "body";
+  let phrase: readonly { state: SolvedPose }[] = [];
+
   function fitLegs() {
     if (!legs) return;
     legs.getObjectByName("FemaleLegs")!.visible = female;
@@ -232,7 +235,12 @@ export async function createSignerScene(
       covered = { top, bottom };
       layoutDirty = true;
     },
+    frame(steps: readonly { state: SolvedPose }[]) {
+      phrase = steps;
+      layoutDirty = true;
+    },
     look(view: View) {
+      layoutDirty = true;
       if (view === "full" && !legs) return;
       full = view === "full";
       // From inside the signer the body would be in the way, and the light comes from behind them.
@@ -262,29 +270,36 @@ export async function createSignerScene(
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
 
       if (legs) legs.visible = !closeUp;
-      if (standing !== (full && !closeUp)) {
-        standing = full && !closeUp;
-        layoutDirty = true;
-      }
+      const mode = closeUp ? "hand" : full ? "standing" : "body";
+      const standing = mode === "standing";
+      _offset.subVectors(camera.position, centre).normalize();
       const target = closeUp
         ? _target.copy(state.focus).applyQuaternion(signer.quaternion)
         : standing
           ? STANDING
-          : BODY;
-      _offset.subVectors(camera.position, centre).setLength(closeUp ? 0.72 : standing ? 4.25 : 1.75);
+          : _target.copy(BODY);
+      // In profile the hands extend in front of the torso, toward the edge of the frame.
+      const sideView = MathUtils.smoothstep(Math.abs(_offset.x), 0, 0.85);
+      if (mode === "body" && body.scene.visible) target.z = 0.165 * sideView;
+      _offset.multiplyScalar(closeUp ? 0.72 : standing ? 4.25 : 1.75);
       centre.copy(target);
       camera.position.addVectors(target, _offset);
       camera.lookAt(target);
 
       const { clientWidth: w, clientHeight: h } = canvas;
-      if (w !== lastW || h !== lastH || layoutDirty) {
+      if (w !== lastW || h !== lastH || layoutDirty || mode !== framing) {
+        if (w !== lastW || h !== lastH) renderer.setSize(w, h, false);
+        framing = mode;
         lastW = w;
         lastH = h;
         layoutDirty = false;
-        renderer.setSize(w, h, false);
         camera.aspect = w / h;
         const free = Math.max(0.3, 1 - covered.top - covered.bottom);
-        camera.zoom = Math.min(free, camera.aspect / (standing ? 0.55 : MIN_ASPECT));
+        let width = standing ? 0.55 : MIN_ASPECT;
+        if (mode === "body" && body.scene.visible) {
+          width = Math.max(MIN_ASPECT + 0.11 * sideView, phraseAspect(camera, phrase, bind.wrist.position));
+        }
+        camera.zoom = Math.min(free, camera.aspect / width);
         camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
       }
       if (state.trail) {

@@ -183,6 +183,7 @@ export function App() {
     if (!scene) return;
     const plan = planPhrase(phrase, languages[live.current.lang]);
     const steps = figureTimeline(scene.bind, plan.tokens);
+    scene.frame(steps);
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
     setWord(-1);
     setWordEnd(-1);
@@ -209,6 +210,7 @@ export function App() {
     playing.steps.push(
       ...next.map((step) => ({ ...step, word: step.word + offset, wordEnd: (step.wordEnd ?? step.word) + offset })),
     );
+    scene.frame(playing.steps);
     playing.total += duration(next);
     playing.dirty = true;
     count.current += plan.words.length;
@@ -423,8 +425,10 @@ export function App() {
         y = g.dy;
       },
       onPanResponderRelease: () => {
+        scene?.frame(player.current.steps);
+        player.current.dirty = true;
         // A tap, not a drag: play the signs again from the start.
-        if (moved < 8) Object.assign(player.current, { time: 0, dirty: true });
+        if (moved < 8) player.current.time = 0;
       },
     });
   }, [scene]);
