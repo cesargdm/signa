@@ -355,7 +355,7 @@ export function App() {
         playing.dirty = false;
         const current = sampleFigure(playing.steps, playing.time);
         if (current) {
-          scene.render(current.state, live.current.closeUp, current.blink);
+          scene.render(current, live.current.closeUp);
           setNow(current.label);
           setWord(current.word);
           setWordEnd(current.wordEnd);
@@ -933,7 +933,7 @@ async function renderSheet(scene: Scene, lang: LanguageId) {
     // The renderer poses skinned meshes once per frame.
     await new Promise(requestAnimationFrame);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(sampleFigure(steps, 0)!.state, /^(.|\d+)$/u.test(sign.gloss));
+    scene.render(sampleFigure(steps, 0)!, /^(.|\d+)$/u.test(sign.gloss));
     const figure = document.createElement("figure");
     figure.style.cssText = "margin:0;position:relative";
     figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${steps.length > 1 ? " ↝" : ""}</figcaption>`;

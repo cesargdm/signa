@@ -19,7 +19,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadLegs } from "../models";
 import { SHOULDER } from "../core/body";
 import { FOREARM, type Skeleton } from "../core/rig";
-import type { SolvedPose } from "../core/biomechanics";
+import type { MotionStep } from "../core/motion";
 import type { JointName } from "../core/types";
 import type { renderProfile } from "./models";
 import { phraseAspect } from "./framing";
@@ -130,7 +130,7 @@ export async function createSignerScene(
 
     return {
       hand,
-      update(state: SolvedPose["hand"]) {
+      update(state: MotionStep["state"]["hand"]) {
         for (let i = 0; i < bones.length; i++) {
           const [name, bone] = bones[i]!;
           const j = state.joints[name];
@@ -176,7 +176,7 @@ export async function createSignerScene(
   let female = false;
   let full = false;
   let framing = "body";
-  let phrase: readonly { state: SolvedPose }[] = [];
+  let phrase: readonly MotionStep[] = [];
 
   function fitLegs() {
     if (!legs) return;
@@ -235,7 +235,7 @@ export async function createSignerScene(
       covered = { top, bottom };
       layoutDirty = true;
     },
-    frame(steps: readonly { state: SolvedPose }[]) {
+    frame(steps: readonly MotionStep[]) {
       phrase = steps;
       layoutDirty = true;
     },
@@ -263,13 +263,16 @@ export async function createSignerScene(
       _around.makeSafe();
       camera.position.setFromSpherical(_around).add(centre);
     },
-    render(state: SolvedPose, closeUp = false, blink = 0) {
+    render({ state, torsoTurn, blink }: Pick<MotionStep, "state" | "torsoTurn"> & { blink: number }, closeUp = false) {
       figure.blink(blink);
       dominant.update(state.hand);
       other.update(state.other);
-      signer.rotation.y = state.view * MathUtils.DEG2RAD;
+      signer.rotation.y = (state.view + torsoTurn) * MathUtils.DEG2RAD;
 
-      if (legs) legs.visible = !closeUp;
+      if (legs) {
+        legs.visible = !closeUp;
+        legs.rotation.y = -torsoTurn * MathUtils.DEG2RAD;
+      }
       const mode = closeUp ? "hand" : full ? "standing" : "body";
       const standing = mode === "standing";
       _offset.subVectors(camera.position, centre).normalize();
