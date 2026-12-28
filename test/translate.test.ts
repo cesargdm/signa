@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { JointName } from "../src/core/types";
-import { wordReader, wordSigns } from "../src/reader/words";
+import { wordReader, motionSigns } from "../src/reader/words";
 import { planPhrase } from "../src/core/phrase";
 import { MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -366,7 +366,7 @@ test("isolated words round-trip through the signer at different speeds, rolls an
   for (const id of ["asl", "lsm"] as const) {
     const read = wordReader(bind, id);
     let clock = 0;
-    const words = wordSigns(id);
+    const words = motionSigns(id);
     for (const sign of [...words, languages[id].letters.z!, languages[id].letters.b!]) {
       const expected = words.includes(sign) ? sign.gloss : "";
       const steps = timeline(bind, planPhrase(sign.gloss, languages[id]).tokens);

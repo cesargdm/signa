@@ -802,7 +802,9 @@ export function App() {
                 onUseText={(value) => {
                   setAppMode("text-to-sign");
                   setText(value);
-                  say(value);
+                  // Phrase translation can reinterpret a recognized gloss (e.g. SAW).
+                  const sign = Object.values(languages[lang].words).find((s) => s.gloss === value);
+                  say(sign ?? value);
                 }}
               />
             )}

@@ -5,7 +5,7 @@ import { PLACES } from "../src/core/body";
 import { bodyFrameFromPose, figureBodyFrame, handInBodySpace, signBodyProfile } from "../src/core/cues";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
 import type { Skeleton } from "../src/core/rig";
-import { signStates, type HandState } from "../src/core/timeline";
+import { duration, signStates, type HandState } from "../src/core/timeline";
 import type { JointName } from "../src/core/types";
 import { languages } from "../src/languages";
 import { analyzeHand, type Point3 } from "../src/reader/features";
@@ -25,7 +25,7 @@ import {
   supportedSymbols,
 } from "../src/reader/recognize";
 import { createTranscriptSpeech, createUnifiedReader, scopeSymbols } from "../src/reader/unified";
-import { wordReader, wordSigns } from "../src/reader/words";
+import { createWordReader, wordReader, motionSigns } from "../src/reader/words";
 
 test("two-hand recognition handles a mirrored, tilted, faster performance but rejects ambiguity", () => {
   const left = getTemplateLandmarks("asl", "letters", "A")!;
@@ -780,6 +780,47 @@ describe("unified real-time sign-to-speech pipeline", () => {
     expect(emitted).toEqual(["AGAIN", "CAR"]);
   });
 
+  test("every signed word returns through the unified reader, with explicit choices for shared motions", async () => {
+    const data = await Bun.file("src/render/right.glb").arrayBuffer();
+    const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
+    const mesh = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+    const bind = Object.fromEntries(
+      mesh.skeleton.bones.map(({ name, position, quaternion }) => [name, { position, quaternion }]),
+    ) as Skeleton;
+    for (const lang of ["lsm", "asl"] as const) {
+      const vocabulary = new Set(scopeSymbols(lang, "words").words);
+      const held = getTemplateLandmarks(lang, "letters", "D")!;
+      const isolated = createWordReader(bind, lang);
+      for (let i = 0; i < 8; i++) isolated(held, i * 70);
+      expect(isolated([], Infinity)).toEqual({ word: "", source: "" });
+      const results: string[][] = [];
+      const reader = createUnifiedReader(bind, lang, "all", (choices) => results.push(choices));
+      let time = 0;
+      for (const sign of new Set(Object.values(languages[lang].words))) {
+        expect(vocabulary.has(sign.gloss), sign.gloss).toBe(true);
+        const steps = figureTimeline(bind, [{ kind: "sign", text: sign.gloss, sign }]);
+        const end = duration(steps);
+        results.length = 0;
+        for (let t = steps[0]!.travel; t < end; t += 80) {
+          const { hand, other } = sampleFigure(steps, t)!.state;
+          const primary = projectHand(hand).map((p) => ({ ...p, x: -p.x }));
+          const secondary = other.position.y > -0.25 ? projectHand(other) : [];
+          const swap = secondary.length && t % 160;
+          const left = swap ? secondary : primary;
+          const right = swap ? primary : secondary;
+          const { commit } = reader.step(left, right, true, time, figureBodyFrame());
+          if (commit) results.push([commit.text]);
+          time += 80;
+        }
+        const tail = reader.flush();
+        if (tail) results.push([tail.text]);
+        expect(results, sign.gloss).toHaveLength(1);
+        expect(results[0], sign.gloss).toContain(sign.gloss);
+        time += 600;
+      }
+    }
+  }, 60000);
+
   test("shared head and shoulder body cues give exact Text-to-Sign and Sign-to-Text parity", async () => {
     const data = await Bun.file("src/render/right.glb").arrayBuffer();
     const scene = (await new GLTFLoader().parseAsync(data, "")).scene;
@@ -873,7 +914,7 @@ describe("unified real-time sign-to-speech pipeline", () => {
 
     // 4. All expanded 3D-parity words (30 LSM + 27 ASL) recognize across right-hand, mirrored cam, and left-hand signers.
     for (const lang of ["lsm", "asl"] as const) {
-      const signs = wordSigns(lang, true);
+      const signs = motionSigns(lang, true);
       expect(signs.length).toBeGreaterThanOrEqual(27);
       for (const sign of signs) {
         const raw = signStates(bind, sign).map((s) => projectHand(s.hand));
@@ -893,14 +934,16 @@ describe("unified real-time sign-to-speech pipeline", () => {
           [true, false],
           [false, true],
         ] as const) {
-          const reader = wordReader(bind, lang);
+          const reader = createWordReader(bind, lang);
           const { body, toHand } = makePose(mc, lh);
-          let hit = "";
-          seq.forEach((pts, i) => {
-            const w = reader(toHand(pts), i * 95, [], body);
-            if (w && !hit) hit = w;
-          });
-          expect(hit).toBe(sign.gloss);
+          const hits = seq.map((pts, i) => reader(toHand(pts), i * 95, [], body));
+          hits.push(reader([], Infinity));
+          const results = hits.filter((h) => h.word || h.choices);
+          expect(results, sign.gloss).toHaveLength(1);
+          if (sign.gloss === "MI" || sign.gloss === "NOSOTROS") {
+            expect(results[0]!.word).toBe("");
+            expect(results[0]!.choices).toEqual(sign.gloss === "MI" ? ["MI", "MÍO"] : ["NOSOTROS", "NUESTRO"]);
+          } else expect(results[0]!.word, sign.gloss).toBe(sign.gloss);
         }
       }
     }

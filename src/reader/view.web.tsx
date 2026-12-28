@@ -48,6 +48,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const [isLiveCamera, setIsLiveCamera] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [progress, setProgress] = useState(0);
+  const [choices, setChoices] = useState<string[]>([]);
+  const pending = useRef<(CommitEvent | string[])[]>([]);
   const [transcript, setTranscript] = useState("");
   const [speakingCount, setSpeakingCount] = useState(0);
   const [voiceError, setVoiceError] = useState(false);
@@ -122,7 +124,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     [canSpeak],
   );
 
-  const handleCommit = useCallback(
+  const append = useCallback(
     (event: CommitEvent) => {
       const { nextText, speak } = speechStateRef.current.apply(transcriptRef.current, event, liveRef.current.autoSpeak);
       transcriptRef.current = nextText;
@@ -131,6 +133,27 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     },
     [readAloud],
   );
+
+  const handleCommit = useCallback(
+    (event: CommitEvent | string[]) => {
+      if (!pending.current.length && !Array.isArray(event)) return append(event);
+      if (!pending.current.length && Array.isArray(event)) setChoices(event);
+      pending.current.push(event);
+    },
+    [append],
+  );
+
+  const choose = (text: string) => {
+    if (text) append({ kind: "word", text });
+    pending.current.shift();
+    while (pending.current.length) {
+      const next = pending.current[0]!;
+      if (Array.isArray(next)) return setChoices(next);
+      append(next);
+      pending.current.shift();
+    }
+    setChoices([]);
+  };
 
   const syncCanvasSize = (width: number, height: number) => {
     const canvas = overlayRef.current;
@@ -356,7 +379,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
 
         let activeScope = selectedScope;
         let activeLang = selectedLang;
-        let reader = createUnifiedReader(curBind, activeLang, activeScope);
+        let reader = createUnifiedReader(curBind, activeLang, activeScope, handleCommit);
         readerRef.current = reader;
 
         const stepThrough =
@@ -372,7 +395,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           if (liveRef.current.scope !== activeScope || liveRef.current.lang !== activeLang) {
             activeScope = liveRef.current.scope;
             activeLang = liveRef.current.lang;
-            reader = createUnifiedReader(curBind!, activeLang, activeScope);
+            reader = createUnifiedReader(curBind!, activeLang, activeScope, handleCommit);
             readerRef.current = reader;
             setProgress(0);
           }
@@ -814,6 +837,20 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             createElement("div", { id: "hold-progress", style: { width: `${progress}%` } }),
           ),
       ),
+      choices.length > 0 &&
+        createElement(
+          "select",
+          {
+            className: "reader-btn",
+            value: "",
+            "aria-label": t("Elige la palabra"),
+            onChange: (e: ChangeEvent<HTMLSelectElement>) =>
+              choose(e.currentTarget.value === "-" ? "" : e.currentTarget.value),
+          },
+          createElement("option", { value: "", disabled: true }, t("Elige la palabra")),
+          ...choices.map((word) => createElement("option", { key: word, value: word }, word)),
+          createElement("option", { value: "-" }, t("Omitir")),
+        ),
       createElement("textarea", {
         rows: 2,
         className: "reader-transcript",
@@ -894,6 +931,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             onClick: () => {
               transcriptRef.current = "";
               setTranscript("");
+              pending.current = [];
+              setChoices([]);
               readerRef.current?.reset();
               cancelVoice();
             },
@@ -917,7 +956,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             type: "button",
             id: "use-text",
             className: "reader-btn reader-btn-primary",
-            disabled: !transcript.trim(),
+            disabled: !transcript.trim() || choices.length > 0,
             onClick: () => {
               const value = transcriptRef.current.trim();
               stopSession();
