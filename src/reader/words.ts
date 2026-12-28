@@ -10,7 +10,7 @@ import { signStates } from "../core/timeline";
 import type { Sign } from "../core/types";
 import { normalize } from "../core/translate";
 import { languages, type LanguageId } from "../languages";
-import { dictionaryMatches, landmarks, project, wordSigns } from "./dictionary";
+import { dictionaryMatches, landmarks, matchesHold, project, wordSigns } from "./dictionary";
 import recordings from "./recordings.json";
 import variants from "./variants.json";
 import { matchSequence, validHand, type Observation } from "./sequence";
@@ -423,7 +423,7 @@ export function createWordReader(bind: Skeleton, language: LanguageId) {
     stillSince = Infinity;
   };
 
-  return (points: Point[], time: number, other: Point[] = [], body?: BodyLandmarks): WordMatch => {
+  const read = (points: Point[], time: number, other: Point[] = [], body?: BodyLandmarks): WordMatch => {
     let result: WordMatch = { word: "", source: "" };
     if (time < last || time - last > 480) {
       if (!written && time > last && frames.length >= 5) {
@@ -564,6 +564,10 @@ export function createWordReader(bind: Skeleton, language: LanguageId) {
 
     return result;
   };
+
+  read.holdChoices = (label: string) =>
+    matchesHold(bind, language, frames, label) ? dictionaryMatches(bind, language, [frames], true) : undefined;
+  return read;
 }
 
 export function wordReader(bind: Skeleton, language: LanguageId) {

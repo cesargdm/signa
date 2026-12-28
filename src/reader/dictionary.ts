@@ -30,6 +30,8 @@ export function wordSigns(language: LanguageId) {
 }
 
 const bins = 8;
+const stillMotion = 0.004;
+const earlyDistance = 0.015;
 const width = 2 + (landmarks.length - 1) * 3;
 type Pose = { time: number; hands: Point3[][]; rest?: Point3[] };
 type Model = { motion: number; label: string; samples: Float32Array; two: boolean; x: number; y: number };
@@ -128,7 +130,7 @@ function dictionary(bind: Skeleton, language: LanguageId) {
 }
 
 function distance(input: Model, model: Model, mirror: number, body: boolean, limit: number, firstOnly = false) {
-  if (!firstOnly && input.motion < 0.004 && model.motion > 0.03) return Infinity;
+  if (!firstOnly && input.motion < stillMotion && model.motion > 0.03) return Infinity;
   const a = input.samples,
     b = model.samples;
   const dx = body ? 0 : input.x * mirror - model.x;
@@ -195,6 +197,16 @@ function observationModel(frames: Observation[], body: boolean) {
   return describe(poses);
 }
 
+export function matchesHold(bind: Skeleton, language: LanguageId, frames: Observation[], label: string) {
+  const sign = languages[language].letters[label.toLowerCase()] ?? languages[language].words[label];
+  if (sign?.frames.length !== 1 || !frames.length || !frames.every((f) => f.body && f.hands.length === 1)) return false;
+  const input = observationModel(frames, true);
+  if (input.motion >= stillMotion) return false;
+  const hold = describe([{ time: 0, hands: [project(signStates(bind, sign)[0]!.hand)] }]);
+  const limit = earlyDistance * bins;
+  return distance(input, hold, 1, true, limit) <= limit || distance(input, hold, -1, true, limit) <= limit;
+}
+
 export function startsWord(bind: Skeleton, language: LanguageId, frame: Observation) {
   const input = observationModel([frame], true);
   return dictionary(bind, language).some(
@@ -209,7 +221,7 @@ export function dictionaryMatches(bind: Skeleton, language: LanguageId, segments
   // Without body location a held letter is indistinguishable from many unrelated words.
   if (!body && !inputs[0]!.two && inputs[0]!.motion < 0.015) return [];
   const n = bins * (inputs[0]!.two ? 2 : 1);
-  let limit = (early ? 0.015 : body ? 0.55 : 0.28) * n;
+  let limit = (early ? earlyDistance : body ? 0.55 : 0.28) * n;
   const matches = new Map<string, number>();
   for (const model of dictionary(bind, language)) {
     let d = Infinity;
