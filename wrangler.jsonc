@@ -2,7 +2,7 @@
   "name": "text-to-sign",
   "compatibility_date": "2026-12-01",
   "main": "worker/index.ts",
-  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/", "/card.png"] },
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/", "/card.png", "/lsm", "/asl", "/en"] },
   "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   "routes": [
     { "pattern": "signa.cesargdm.com", "custom_domain": true },

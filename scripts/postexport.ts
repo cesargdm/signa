@@ -1,9 +1,9 @@
 /** Finishes the web export: license notices and a service worker that keeps every file for offline use. */
 import { Glob } from "bun";
-import { languages } from "../src/languages";
 import postures from "../src/reader/postures.json";
 import recordings from "../src/reader/recordings.json";
 import variants from "../src/reader/variants.json";
+import { signs } from "./signs";
 
 const licenses = [
   "@jirimracek/conjugate-esp",
@@ -77,18 +77,7 @@ Licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0): https://cr
 English synonym links derived from Princeton WordNet 3.0: https://wordnet.princeton.edu/
 WordNet Release 3.0 Copyright 2006 by Princeton University. All rights reserved.`;
 
-// One page and one sitemap entry per sign, named by the first word that asks for it.
-const words = Object.fromEntries(
-  Object.entries(languages).map(([lang, { words }]) => {
-    const seen = new Set<unknown>();
-    const names = Object.keys(words).filter((name) => {
-      const sign = words[name];
-      return !seen.has(sign) && seen.add(sign);
-    });
-    return [lang, names];
-  }),
-);
-await Bun.write("dist/words.json", JSON.stringify(words));
+await Bun.write("dist/signs.json", JSON.stringify(signs()));
 
 await Bun.write("dist/third-party-licenses.txt", [...notices.filter(Boolean), lexiconNotices].join("\n\n"));
 
@@ -102,6 +91,7 @@ const urls = files
   .filter(
     (f) =>
       f !== "index.html" &&
+      f !== "signs.json" &&
       !f.startsWith("mediapipe/") &&
       !f.startsWith("screenshot-") &&
       (!f.endsWith(".glb") || f.includes("-lite.")),
@@ -121,7 +111,12 @@ addEventListener("fetch", (e) => {
   const { request } = e;
   if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
   // Any address of the page opens the app; a file asked for by name is that file.
-  const key = request.mode === "navigate" && !FILES.includes(new URL(request.url).pathname) ? "/" : request;
+  const path = new URL(request.url).pathname;
+  if (request.mode === "navigate" && path !== "/" && !FILES.includes(path)) {
+    e.respondWith(fetch(request).catch(() => caches.match("/")));
+    return;
+  }
+  const key = request.mode === "navigate" && path === "/" ? "/" : request;
   const get = () =>
     fetch(request).then((response) => {
       if (response.ok && request.url.includes(".glb")) {

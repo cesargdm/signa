@@ -1,3 +1,5 @@
+import { signs } from "../scripts/signs";
+import { signArticle, signData } from "../worker/pages";
 import { wordPath } from "../src/share";
 import { sitemap } from "../worker/sitemap";
 import { expect, test } from "bun:test";
@@ -34,5 +36,11 @@ test("a sign has its own address and sitemap entry", () => {
   expect(wordPath("/lsm/por%20favor")).toEqual({ lang: "lsm", word: "por favor" });
   expect(wordPath("/lsm/%E0%A4")).toBeUndefined();
   expect(wordPath("/card.png")).toBeUndefined();
-  expect(sitemap({ lsm: ["a&b"], asl: [] })).toContain("<loc>https://signa.cesargdm.com/lsm/a%26b</loc>");
+  const data = signs();
+  expect(sitemap(data)).toContain("<loc>https://signa.cesargdm.com/lsm/agua</loc>");
+  expect(signArticle("lsm", data.lsm, "agua")).toContain("<h1>");
+  const odd = { ...data.asl.signs.water!, gloss: "<b>", also: ["</script>"] };
+  const hostile = { groups: [{ title: "x", words: ["<i>"] }], signs: { "<i>": { ...odd, group: 0 } } };
+  expect(signArticle("asl", hostile, "<i>")).not.toContain("<i>");
+  expect(signData("asl", hostile, "<i>").match(/<\/script>/g)).toHaveLength(1);
 });
