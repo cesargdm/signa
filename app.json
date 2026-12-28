@@ -15,6 +15,7 @@
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "El dictado se usa para convertir tu voz en señas.",
         "NSMicrophoneUsageDescription": "El micrófono se usa para convertir tu voz en señas.",
+        "NSPhotoLibraryUsageDescription": "Signa solo accede a tus fotos si eliges guardar o compartir un archivo.",
         "CFBundleAllowMixedLocalizations": true
       }
     },

@@ -1,5 +1,6 @@
 {
   "ios": {
+    "NSPhotoLibraryUsageDescription": "Signa solo accede a tus fotos si eliges guardar o compartir un archivo.",
     "NSMicrophoneUsageDescription": "El micrófono se usa para convertir tu voz en señas.",
     "NSSpeechRecognitionUsageDescription": "El dictado se usa para convertir tu voz en señas."
   }
