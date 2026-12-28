@@ -243,7 +243,7 @@ export function createUnifiedReader(
 
       // A hand lowering to the lap or touching the head can briefly resemble a held letter.
       if (bodySpace && (bodySpace.onHead || bodySpace.by < -0.5 || bodySpace.zone === "headUpper")) {
-        speller.reset();
+        speller.releaseHold();
         motion.reset();
         temporal.reset();
         return {

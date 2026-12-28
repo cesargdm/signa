@@ -1079,6 +1079,11 @@ describe("unified real-time sign-to-speech pipeline", () => {
 
     const fist = getTemplateLandmarks("lsm", "A")!;
     const lowered = placeHandAt(fist, { x: -0.2, y: 0.11 });
+    expect(unified.step(lowered, [], false, 1000, fig).commit).toBeUndefined();
+    expect(unified.step([], [], false, 1600).commit).toBeUndefined();
+    expect(unified.step([], [], false, 2300).commit).toEqual({ text: " ", kind: "space" });
+    expect(unified.step([], [], false, 2600).commit).toBeUndefined();
+
     const byEar = placeHandAt(fist, { x: -0.13, y: -0.29 });
     for (const hand of [lowered, byEar]) {
       const reader = createUnifiedReader(bind, "lsm");
