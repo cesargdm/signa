@@ -100,7 +100,7 @@ describe("core/contacts: fitPose and flexFingers", () => {
 });
 
 describe("figure selection and motion", () => {
-  test("short hair covers the scalp above both ears at both detail levels", async () => {
+  test("hair covers the scalp and clears the shirt on both detail levels", async () => {
     for (const model of ["signer", "signer-lite"]) {
       const { scene } = await new GLTFLoader().parseAsync(
         await Bun.file("src/render/" + model + ".glb").arrayBuffer(),
@@ -117,6 +117,22 @@ describe("figure selection and motion", () => {
               ray.intersectObject(face, false)[0]!.distance,
             );
           }
+        }
+      }
+      const figure = createFigure(scene);
+      const shirt = scene.getObjectByName("Jersey")!;
+      const longHair = scene.getObjectByName("LongHair") as Mesh;
+      const position = longHair.geometry.getAttribute("position");
+      const ray = new Raycaster(new Vector3(), new Vector3(0, 0, 1));
+      for (const language of ["lsm", "asl"]) {
+        figure.setFace("female", language);
+        scene.updateMatrixWorld(true);
+        for (let i = 0; i < position.count; i++) {
+          const origin = ray.ray.origin.fromBufferAttribute(position, i).applyMatrix4(longHair.matrixWorld);
+          if (origin.y > 0.18) continue;
+          ray.far = 0.3 + origin.z;
+          origin.z = -0.3;
+          expect(ray.intersectObject(shirt, false)).toHaveLength(0);
         }
       }
     }
