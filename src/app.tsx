@@ -22,7 +22,7 @@ import { duration } from "./core/timeline";
 import { DictionaryModal } from "./dictionary";
 import { translator } from "./i18n";
 import { Icon, type IconName } from "./icon";
-import { shared } from "./share";
+import { shared, wordPath } from "./share";
 import type { Sign } from "./core/types";
 import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
@@ -38,6 +38,11 @@ import { speakOwned, stopAllVoice, stopOwned } from "./voice";
 const SITE = "https://signa.cesargdm.com";
 const web = Platform.OS === "web";
 const params = new URLSearchParams(web ? location.search : "");
+const page = web ? wordPath(location.pathname) : undefined;
+if (page) {
+  params.set("lang", page.lang);
+  params.set("text", page.word);
+}
 /** Choices kept between visits. The address still wins over them. */
 const saved: { lang?: string; face?: string; speed?: number } = (() => {
   try {

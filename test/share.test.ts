@@ -1,3 +1,5 @@
+import { wordPath } from "../src/share";
+import { sitemap } from "../worker/sitemap";
 import { expect, test } from "bun:test";
 import { cardSvg, fit, width } from "../worker/card";
 import { withCard } from "../worker/meta";
@@ -26,4 +28,11 @@ test("any text stays inside the safe column", () => {
     expect(lines.join("").replaceAll(" ", "")).toBe(text.replaceAll(" ", ""));
     for (const line of lines) expect(width(line) * size).toBeLessThanOrEqual(580);
   }
+});
+
+test("a sign has its own address and sitemap entry", () => {
+  expect(wordPath("/lsm/por%20favor")).toEqual({ lang: "lsm", word: "por favor" });
+  expect(wordPath("/lsm/%E0%A4")).toBeUndefined();
+  expect(wordPath("/card.png")).toBeUndefined();
+  expect(sitemap({ lsm: ["a&b"], asl: [] })).toContain("<loc>https://signa.cesargdm.com/lsm/a%26b</loc>");
 });
