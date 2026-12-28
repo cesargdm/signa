@@ -326,7 +326,8 @@ export function App() {
   useEffect(() => {
     if (!scene) return;
     if (web && params.has("sheet")) return void renderSheet(scene, lang);
-    say(params.get("text") ?? (lang === "asl" ? "hello" : "hola"));
+    // A sign's own page plays that entry, which phrase translation could rewrite ("us" → WE).
+    say((page && languages[page.lang].words[page.word]) ?? params.get("text") ?? (lang === "asl" ? "hello" : "hola"));
     let last = performance.now();
     let frame = requestAnimationFrame(function draw(at: number) {
       // Pause 3D rendering while full-screen sign-to-text camera mode is active.
