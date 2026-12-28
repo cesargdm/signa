@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Group, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
+import { Group, Mesh, MeshBasicMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, PLACES, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { FOREARM, orient, poseHand, type Skeleton } from "../src/core/rig";
@@ -181,6 +181,38 @@ describe("figure selection and motion", () => {
       expect(solved.elbow.distanceTo(SHOULDER)).toBeCloseTo(UPPER_ARM, 5);
       expect(solved.elbow.distanceTo(solved.position)).toBeCloseTo(FOREARM_LENGTH, 5);
       expect(solved.position.distanceTo(SHOULDER)).toBeGreaterThan(0.1);
+    }
+  });
+
+  test("a blink stays between words and restores both rigs after a face switch", async () => {
+    const steps = figureTimeline(bind, translate("hola mundo casa agua escuela libro gracias", languages.lsm));
+    const index = steps.findIndex(
+      (step, i) => step.startsSign && sampleFigure(steps, duration(steps.slice(0, i)) + 90)!.blink === 1,
+    );
+    expect(index).toBeGreaterThan(0);
+    expect(steps[index]!.word).not.toBe(steps[index - 1]!.word);
+    const start = duration(steps.slice(0, index));
+    expect(sampleFigure(steps, start)!.blink).toBe(0);
+    const closed = sampleFigure(steps, start + 90)!.blink;
+    expect(closed).toBe(1);
+    expect(sampleFigure(steps, start + steps[index]!.travel)!.blink).toBe(0);
+    for (const model of ["signer", "signer-lite"]) {
+      const scene = (
+        await new GLTFLoader().parseAsync(await Bun.file("src/render/" + model + ".glb").arrayBuffer(), "")
+      ).scene;
+      const figure = createFigure(scene);
+      for (const [face, name] of [
+        ["male", "Face"],
+        ["female", "FemaleFace"],
+      ] as const) {
+        figure.setFace(face);
+        const position = (scene.getObjectByName(name) as Mesh).geometry.getAttribute("position");
+        const open = Array.from({ length: position.count }, (_, i) => position.getY(i));
+        figure.blink(closed);
+        expect(open.some((y, i) => y - position.getY(i) > 0.005)).toBe(true);
+        figure.setFace(face === "male" ? "female" : "male");
+        expect(open.every((y, i) => y === position.getY(i))).toBe(true);
+      }
     }
   });
 

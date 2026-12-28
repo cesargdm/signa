@@ -221,7 +221,8 @@ export async function createSignerScene(
       _around.makeSafe();
       camera.position.setFromSpherical(_around).add(centre);
     },
-    render(state: SolvedPose, closeUp = false) {
+    render(state: SolvedPose, closeUp = false, blink = 0) {
+      figure.blink(blink);
       dominant.update(state.hand);
       other.update(state.other);
       signer.rotation.y = state.view * MathUtils.DEG2RAD;

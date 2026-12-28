@@ -1,5 +1,27 @@
 import { MathUtils, Mesh, type BufferGeometry, type Object3D } from "three";
 
+function eyelids(mesh: Mesh) {
+  const position = mesh.geometry.getAttribute("position");
+  const lids: { i: number; y: number; z: number; dy: number; dz: number }[] = [];
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(position.getX(i));
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    if (z < 0.07 || x < 0.011 || x > 0.049 || y < 0.293 || y > 0.32) continue;
+    const corner = (x - 0.029) / 0.016;
+    // Both rigs share eye centers at ±29 mm. The upper lid travels farther over the cornea.
+    const seam = 0.3026 + 0.0026 * corner * corner;
+    const weight =
+      (1 - MathUtils.smoothstep(Math.abs(corner), 0.8, 1.22)) *
+      (1 - MathUtils.smoothstep(Math.abs(y - 0.306), 0.0056, 0.012));
+    lids.push({ i, y, z, dy: (seam - y) * weight, dz: Math.max(0, 0.088 - 0.01 * corner * corner - z) * weight });
+  }
+  return (amount: number) => {
+    for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
+    position.needsUpdate = true;
+  };
+}
+
 export function createFigure(scene: Object3D) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
@@ -7,6 +29,19 @@ export function createFigure(scene: Object3D) {
   const longHair = scene.getObjectByName("LongHair")!;
   const eyes = scene.getObjectByName("Eyes1");
   const shirt = scene.getObjectByName("Jersey");
+  let lids: ReturnType<typeof eyelids>[] | undefined;
+  let blinking = false;
+  function blink(amount: number) {
+    if (!amount && !blinking) return;
+    blinking = amount > 0;
+    if (!lids) {
+      const head = female.visible ? female : male;
+      lids = [head, ...head.children.filter((child) => child.name.startsWith("lash"))]
+        .filter((part): part is Mesh => part instanceof Mesh)
+        .map(eyelids);
+    }
+    for (const apply of lids) apply(amount);
+  }
   let asl = false;
   function selectPortrait() {
     if (shortHair instanceof Mesh) shortHair.material.color.setHex(asl ? 0xffdfc4 : 0xc5bdb9);
@@ -61,7 +96,10 @@ export function createFigure(scene: Object3D) {
     shirt.geometry = fitted;
   }
   return {
+    blink,
     retireShirt(retired: Set<BufferGeometry>) {
+      lids = undefined;
+      blinking = false;
       if (original) retired.add(original);
       if (fitted) retired.add(fitted);
       selectPortrait();
@@ -69,6 +107,8 @@ export function createFigure(scene: Object3D) {
     },
     scene,
     setFace(face: string, language = "lsm") {
+      blink(0);
+      lids = undefined;
       asl = language === "asl";
       selectPortrait();
       longHair.visible = female.visible = face === "female";
