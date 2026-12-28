@@ -1,10 +1,25 @@
-# Signa
+<p align="center">
+  <img src="assets/icon.png" width="88" alt="">
+</p>
+<h1 align="center">Signa</h1>
+<p align="center">
+  Type or speak a phrase and watch a 3D signer perform it in<br>
+  Mexican Sign Language (LSM) or American Sign Language (ASL).
+</p>
+<p align="center">
+  <a href="https://signa.cesargdm.com/?text=hola%20gracias"><strong>Try LSM in Spanish</strong></a> ·
+  <a href="https://signa.cesargdm.com/en?text=hello%20thank%20you"><strong>Try ASL in English</strong></a> ·
+  <a href="assets/readme/signa.mp4">Watch the video</a>
+</p>
+<p align="center">
+  <a href="https://signa.cesargdm.com/en?text=hello%20thank%20you">
+    <img src="assets/readme/signa.gif" width="800" alt="Signa highlights “hello” and “thank you” in turn as the 3D signer demonstrates each in ASL.">
+  </a>
+</p>
 
-Type or speak and a 3D signer signs it, in Mexican Sign Language (LSM) or American Sign Language (ASL).
+Browse the [LSM dictionary](https://signa.cesargdm.com/lsm) or [ASL dictionary](https://signa.cesargdm.com/asl) to practice a single sign. Slow down playback, switch angles or zoom in on the hand.
 
-**Demo:** https://signa.cesargdm.com · [English](https://signa.cesargdm.com/en) · [LSM signs](https://signa.cesargdm.com/lsm) · [ASL signs](https://signa.cesargdm.com/asl)
-
-One Expo app for the web, iOS and Android. Signing works offline: on the web after the first visit.
+Signa runs on the web, iOS and Android with Expo. Signing works offline, including on the web after the first visit.
 
 > Experimental. No sign has been reviewed by Deaf signers. It is not a substitute for a human interpreter.
 
