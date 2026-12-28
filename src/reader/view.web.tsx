@@ -1,33 +1,19 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 import { bodyFrameFromPose, smoothBodyFrame, type BodyLandmarks } from "../core/cues";
-import type { Skeleton } from "../core/rig";
 import { localize, translator } from "../i18n";
-import { languages, type LanguageId } from "../languages";
+import { languages } from "../languages";
 import { maxSpeechInputLength, speakOwned, stopOwned } from "../voice";
 import { drawHandOverlay, renderDebuggerPanel } from "./debugger";
 import type { Point3 } from "./features";
-import { analyzeAndRecognize, getTemplateLandmarks } from "./recognize";
-import {
-  createTranscriptSpeech,
-  createUnifiedReader,
-  scopeSymbols,
-  type CommitEvent,
-  type ReaderScope,
-} from "./unified";
-import { signForGloss } from "./words";
+import { analyzeAndRecognize, getTemplateLandmarks, supportedSymbols, symbolReadings } from "./recognize";
+import { createTranscriptSpeech, createUnifiedReader, type CommitEvent } from "./unified";
+import { signForGloss, supportedWords } from "./words";
 import type { SignReaderProps } from "./view";
 
 declare const window: Window & { vision(): Promise<typeof import("@mediapipe/tasks-vision")> };
 
 type TranscriptEvent = CommitEvent | "flush";
-
-const SCOPES: readonly [ReaderScope, string][] = [
-  ["all", "Todo"],
-  ["words", "Palabras"],
-  ["letters", "Letras"],
-  ["numbers", "Números"],
-];
 
 export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderProps) {
   const t = translator(lang);
@@ -35,7 +21,6 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     typeof window !== "undefined" && Boolean(window.speechSynthesis) && typeof SpeechSynthesisUtterance !== "undefined";
   const hasCamera = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
-  const [scope, setScope] = useState<ReaderScope>("all");
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => {
     if (!canSpeak) return false;
     try {
@@ -51,8 +36,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const [isLiveCamera, setIsLiveCamera] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [progress, setProgress] = useState(0);
-  const [choices, setChoices] = useState<string[]>([]);
-  const pending = useRef<(TranscriptEvent | string[])[]>([]);
+  const [choices, setChoices] = useState<CommitEvent[]>([]);
+  const pending = useRef<(TranscriptEvent | CommitEvent[])[]>([]);
   const [transcript, setTranscript] = useState("");
   const [speakingCount, setSpeakingCount] = useState(0);
   const [voiceError, setVoiceError] = useState(false);
@@ -78,10 +63,11 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
 
-  const liveRef = useRef({ lang, scope, autoSpeak, mirror, debugOpen, bind });
-  liveRef.current = { lang, scope, autoSpeak, mirror, debugOpen, bind };
+  const liveRef = useRef({ lang, autoSpeak, mirror, debugOpen, bind });
+  liveRef.current = { lang, autoSpeak, mirror, debugOpen, bind };
 
-  const supported = useMemo(() => scopeSymbols(lang, scope), [lang, scope]);
+  const symbols = useMemo(() => supportedSymbols(lang), [lang]);
+  const vocabulary = useMemo(() => [...new Set([...symbols, ...supportedWords(lang)])], [lang, symbols]);
 
   useEffect(() => {
     try {
@@ -152,7 +138,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   );
 
   const handleCommit = useCallback(
-    (event: TranscriptEvent | string[]) => {
+    (event: TranscriptEvent | CommitEvent[]) => {
       if (!pending.current.length && !Array.isArray(event)) return append(event);
       if (!pending.current.length && Array.isArray(event)) setChoices(event);
       pending.current.push(event);
@@ -161,7 +147,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   );
 
   const choose = (text: string) => {
-    if (text) append({ kind: "word", text });
+    const selected = choices.find((c) => c.text === text);
+    if (selected) append(selected);
     pending.current.shift();
     while (pending.current.length) {
       const next = pending.current[0]!;
@@ -229,10 +216,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   );
 
   const runSamplePose = useCallback((symbol: string, preserveNotice = false) => {
-    const { lang: curLang, scope: curScope } = liveRef.current;
-    if (curScope === "words") return;
-    const mode = curScope === "all" ? "unified" : curScope;
-    const pts = getTemplateLandmarks(curLang, mode, symbol);
+    const curLang = liveRef.current.lang;
+    const pts = getTemplateLandmarks(curLang, symbol);
     const canvas = overlayRef.current;
     const panel = debugPanelRef.current;
     if (!pts || !canvas) return;
@@ -242,7 +227,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
     const compact = typeof window !== "undefined" && window.innerWidth <= 640;
     syncCanvasSize(compact ? 480 : 640, compact ? 640 : 480);
     const t0 = performance.now();
-    const result = analyzeAndRecognize(pts, false, curLang, mode);
+    const result = analyzeAndRecognize(pts, false, curLang);
     const inferenceMs = performance.now() - t0;
 
     let minX = Infinity,
@@ -278,7 +263,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       const tr = translator(curLang);
       setStatusText(
         result.label
-          ? `${result.label} · ${result.confidence}% (${tr("simulación")})`
+          ? `${symbolReadings(curLang, result.label)?.join(" / ") ?? result.label} · ${result.confidence}% (${tr("simulación")})`
           : `${symbol} · ${tr("gesto con movimiento")}`,
       );
       setProgress(result.confidence);
@@ -292,7 +277,6 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       stopSession();
       const id = ++sessionRef.current;
       const selectedLang = liveRef.current.lang;
-      const selectedScope = liveRef.current.scope;
       const liveCam = !clip;
       setRunning(true);
       setIsLiveCamera(liveCam);
@@ -390,25 +374,19 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         await video.play();
         if (id !== sessionRef.current) return;
 
-        let activeScope = selectedScope;
         let activeLang = selectedLang;
-        let reader = createUnifiedReader(curBind, activeLang, activeScope, handleCommit);
+        let reader = createUnifiedReader(curBind, activeLang, handleCommit);
         readerRef.current = reader;
 
-        const stepThrough =
-          Boolean(clip) &&
-          (activeScope === "words" || activeScope === "all") &&
-          Number.isFinite(video.duration) &&
-          video.seekable.length > 0;
+        const stepThrough = Boolean(clip) && Number.isFinite(video.duration) && video.seekable.length > 0;
         let lastVideoMs = -1;
         let lastMpTs = 0;
 
         function readFrame(time: number) {
           if (id !== sessionRef.current || !video) return;
-          if (liveRef.current.scope !== activeScope || liveRef.current.lang !== activeLang) {
-            activeScope = liveRef.current.scope;
+          if (liveRef.current.lang !== activeLang) {
             activeLang = liveRef.current.lang;
-            reader = createUnifiedReader(curBind!, activeLang, activeScope, handleCommit);
+            reader = createUnifiedReader(curBind!, activeLang, handleCommit);
             readerRef.current = reader;
             setProgress(0);
           }
@@ -481,7 +459,7 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
                 setStatusText(
                   hint && hint.confidence >= 35
                     ? `${activeLang === "asl" ? "" : "¿"}${hint.label}? (${hint.confidence}%)`
-                    : tr(activeScope === "words" ? "Haz una seña" : "Ajusta la mano"),
+                    : tr("Ajusta la mano"),
                 );
               } else {
                 setStatusText(tr("Muestra una mano"));
@@ -574,8 +552,8 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
   useEffect(() => {
     if (running) return;
     const notice = sessionNoticeRef.current;
-    if (debugOpen && supported.symbols.length > 0) {
-      const target = supported.symbols.includes(activeSample) ? activeSample : supported.symbols[0]!;
+    if (debugOpen) {
+      const target = symbols.includes(activeSample) ? activeSample : symbols[0]!;
       runSamplePose(target, Boolean(notice));
       if (notice) {
         setStatusText(translator(lang)(notice));
@@ -583,20 +561,12 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
       }
     } else {
       overlayRef.current?.getContext("2d")?.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
-      if (debugOpen && debugPanelRef.current) {
-        renderDebuggerPanel(debugPanelRef.current, {
-          result: { label: "", confidence: 0, candidates: [], analysis: undefined, usedLeft: false },
-          mirror: false,
-          showLabels: true,
-        });
-        localize(debugPanelRef.current, lang);
-      }
       setStatusText(notice ? translator(lang)(notice) : "");
       setProgress(0);
     }
-  }, [debugOpen, running, lang, scope, supported.symbols, activeSample, runSamplePose]);
+  }, [debugOpen, running, lang, symbols, activeSample, runSamplePose]);
 
-  const showStageOverlay = running || (debugOpen && supported.symbols.length > 0);
+  const showStageOverlay = running || debugOpen;
   const fitClass = isLiveCamera ? "fit-cover" : "fit-contain";
 
   return createElement(
@@ -631,86 +601,61 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         "div",
         { className: "reader-controls" },
         createElement(
-          "div",
-          { className: "reader-seg", role: "group", "aria-label": t("Modo") },
-          ...SCOPES.map(([id, label]) =>
-            createElement(
-              "button",
-              {
-                key: id,
-                type: "button",
-                className: "reader-pill",
-                "aria-pressed": String(scope === id),
-                onClick: () => {
-                  sessionNoticeRef.current = "";
-                  setScope(id);
-                  setActiveSample("");
-                },
-              },
-              t(label),
-            ),
+          "button",
+          {
+            type: "button",
+            id: "reader-auto",
+            role: "switch",
+            className: "reader-toggle reader-toggle-accent",
+            "aria-checked": String(autoSpeak),
+            disabled: !canSpeak,
+            onClick: () => {
+              if (autoSpeak) cancelVoice();
+              setAutoSpeak((prev) => !prev);
+            },
+          },
+          createElement("span", null, t("Voz automática")),
+          createElement(
+            "span",
+            { className: "reader-switch-track", "aria-hidden": "true" },
+            createElement("span", { className: "reader-switch-thumb" }),
           ),
         ),
-        createElement(
-          "div",
-          { className: "reader-actions" },
+        isLiveCamera &&
           createElement(
             "button",
             {
               type: "button",
-              id: "reader-auto",
               role: "switch",
-              className: "reader-toggle reader-toggle-accent",
-              "aria-checked": String(autoSpeak),
-              disabled: !canSpeak,
-              onClick: () => {
-                if (autoSpeak) cancelVoice();
-                setAutoSpeak((prev) => !prev);
-              },
+              className: "reader-toggle",
+              "aria-checked": String(mirror),
+              onClick: () => setMirror((m) => !m),
             },
-            createElement("span", null, t("Voz automática")),
+            createElement("span", null, t("Espejo")),
             createElement(
               "span",
               { className: "reader-switch-track", "aria-hidden": "true" },
               createElement("span", { className: "reader-switch-thumb" }),
             ),
           ),
-          isLiveCamera &&
-            createElement(
-              "button",
-              {
-                type: "button",
-                role: "switch",
-                className: "reader-toggle",
-                "aria-checked": String(mirror),
-                onClick: () => setMirror((m) => !m),
-              },
-              createElement("span", null, t("Espejo")),
-              createElement(
-                "span",
-                { className: "reader-switch-track", "aria-hidden": "true" },
-                createElement("span", { className: "reader-switch-thumb" }),
-              ),
-            ),
-          createElement(
-            "button",
-            {
-              type: "button",
-              id: "debug-toggle",
-              role: "switch",
-              className: "reader-toggle",
-              "aria-checked": String(debugOpen),
-              onClick: () => {
-                sessionNoticeRef.current = "";
-                setDebugOpen((d) => !d);
-              },
+        createElement(
+          "button",
+          {
+            type: "button",
+            id: "debug-toggle",
+            role: "switch",
+            className: "reader-toggle",
+            "aria-checked": String(debugOpen),
+            onClick: () => {
+              sessionNoticeRef.current = "";
+              setDebugOpen((d) => !d);
             },
-            createElement("span", null, t("Depurador")),
-            createElement(
-              "span",
-              { className: "reader-switch-track", "aria-hidden": "true" },
-              createElement("span", { className: "reader-switch-thumb" }),
-            ),
+          },
+          createElement("span", null, t("Depurador")),
+          createElement(
+            "span",
+            { className: "reader-switch-track", "aria-hidden": "true" },
+            createElement("span", { className: "reader-switch-thumb" }),
           ),
         ),
       ),
@@ -725,15 +670,6 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           "div",
           { className: "reader-empty-card" },
           createElement("p", { className: "reader-empty-title" }, `${t("Señas → Texto")} · ${lang.toUpperCase()}`),
-          createElement(
-            "p",
-            { className: "reader-empty-sub" },
-            scope === "all"
-              ? `${supported.words.length} ${t("palabras")} · ${supported.symbols.length} ${t("letras y números")}`
-              : scope === "words"
-                ? `${supported.words.length} ${t("palabras")}`
-                : supported.symbols.join(" "),
-          ),
           createElement(
             "div",
             { className: "reader-empty-btns" },
@@ -759,13 +695,12 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
               t("Elegir video"),
             ),
           ),
-          supported.words.length > 0 &&
-            createElement(
-              "details",
-              { className: "reader-vocab" },
-              createElement("summary", null, `${t("Palabras")} (${supported.words.length})`),
-              createElement("p", null, supported.words.join(" · ")),
-            ),
+          createElement(
+            "details",
+            { className: "reader-vocab" },
+            createElement("summary", null, `${t("Señas disponibles")} (${vocabulary.length})`),
+            createElement("p", null, vocabulary.join(" · ")),
+          ),
         ),
       ),
 
@@ -779,33 +714,32 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
         "aria-label": t("Depurador de mano y dedos"),
         hidden: !debugOpen,
       },
-      supported.symbols.length > 0 &&
+      createElement(
+        "div",
+        { className: "dbg-block" },
+        createElement("div", { className: "dbg-title" }, t("Probar seña (mapa 21 puntos)")),
         createElement(
           "div",
-          { className: "dbg-block" },
-          createElement("div", { className: "dbg-title" }, t("Probar seña (mapa 21 puntos)")),
-          createElement(
-            "div",
-            { id: "debug-samples", className: "dbg-samples" },
-            ...supported.symbols.map((sym) =>
-              createElement(
-                "button",
-                {
-                  key: sym,
-                  type: "button",
-                  className: "dbg-pill",
-                  "data-symbol": sym,
-                  "aria-pressed": String(!running && sym === activeSample),
-                  onClick: () => {
-                    if (running) stopSession();
-                    runSamplePose(sym);
-                  },
+          { id: "debug-samples", className: "dbg-samples" },
+          ...symbols.map((sym) =>
+            createElement(
+              "button",
+              {
+                key: sym,
+                type: "button",
+                className: "dbg-pill",
+                "data-symbol": sym,
+                "aria-pressed": String(!running && sym === activeSample),
+                onClick: () => {
+                  if (running) stopSession();
+                  runSamplePose(sym);
                 },
-                sym,
-              ),
+              },
+              sym,
             ),
           ),
         ),
+      ),
       createElement("div", { className: "dbg-title" }, t("Estado de dedos (MCP / PIP / DIP · distancia al pulgar)")),
       createElement("div", { className: "dbg-fingers", "data-debug-fingers": "" }),
       createElement("div", { className: "dbg-meta", "data-debug-meta": "" }),
@@ -843,12 +777,11 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
             : createElement("span"),
           speakingCount > 0 && createElement("span", { className: "reader-speaking" }, t("Hablando…")),
         ),
-        scope !== "words" &&
-          createElement(
-            "div",
-            { className: "hold-track" },
-            createElement("div", { id: "hold-progress", style: { width: `${progress}%` } }),
-          ),
+        createElement(
+          "div",
+          { className: "hold-track" },
+          createElement("div", { id: "hold-progress", style: { width: `${progress}%` } }),
+        ),
       ),
       choices.length > 0 &&
         createElement(
@@ -856,12 +789,12 @@ export function SignReaderView({ bind, lang, topOffset, onUseText }: SignReaderP
           {
             className: "reader-btn",
             value: "",
-            "aria-label": t("Elige la palabra"),
+            "aria-label": t("Elige la seña"),
             onChange: (e: ChangeEvent<HTMLSelectElement>) =>
               choose(e.currentTarget.value === "-" ? "" : e.currentTarget.value),
           },
-          createElement("option", { value: "", disabled: true }, t("Elige la palabra")),
-          ...choices.map((word) => createElement("option", { key: word, value: word }, word)),
+          createElement("option", { value: "", disabled: true }, t("Elige la seña")),
+          ...choices.map(({ text }) => createElement("option", { key: text, value: text }, text)),
           createElement("option", { value: "-" }, t("Omitir")),
         ),
       createElement("textarea", {

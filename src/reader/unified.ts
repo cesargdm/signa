@@ -6,15 +6,12 @@ import {
   createMotionTracker,
   createSmoothSpeller,
   createTemporalRecognizer,
-  supportedSymbols,
+  symbolReadings,
   type RecognitionResult,
-  type RecognizeMode,
 } from "./recognize";
 import { validHand, type Observation } from "./sequence";
 import { startsWord } from "./dictionary";
-import { createWordReader, supportedWords, type WordMatch } from "./words";
-
-export type ReaderScope = "all" | "words" | "letters" | "numbers";
+import { createWordReader, type WordMatch } from "./words";
 
 export type CommitEvent = {
   text: string;
@@ -36,25 +33,32 @@ export type UnifiedStep = {
   bodyCue?: BodyCue;
 };
 
-export function scopeSymbols(language: LanguageId, scope: ReaderScope): { symbols: string[]; words: string[] } {
-  if (scope === "words") return { symbols: [], words: supportedWords(language) };
-  if (scope === "letters") return { symbols: supportedSymbols(language, "letters"), words: [] };
-  if (scope === "numbers") return { symbols: supportedSymbols(language, "numbers"), words: [] };
-  return { symbols: supportedSymbols(language, "unified"), words: supportedWords(language) };
-}
-
 /** A choice is never a transcript or speech commit until the signer resolves it. */
 export function createUnifiedReader(
   bind: Skeleton,
   language: LanguageId,
-  scope: ReaderScope = "all",
-  onChoices?: (choices: string[]) => void,
+  onChoices?: (choices: CommitEvent[]) => void,
 ) {
-  let words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
+  let words = createWordReader(bind, language);
   const speller = createSmoothSpeller(350, language);
-  const staticMode: RecognizeMode | undefined = scope === "words" ? undefined : scope === "all" ? "unified" : scope;
-  const motion = createMotionTracker(language, staticMode === "numbers" ? "numbers" : "letters");
-  const temporal = staticMode ? createTemporalRecognizer(language, staticMode) : undefined;
+  const motion = createMotionTracker(language);
+  const temporal = createTemporalRecognizer(language);
+
+  function offerChoices(labels: string[], symbol?: string) {
+    const choices = new Map<string, CommitEvent>();
+    for (const label of symbol ? [symbol, ...labels] : labels) {
+      const pair = symbolReadings(language, label);
+      if (pair || label === symbol) {
+        for (const text of pair ?? [label]) choices.set(text, { kind: "letter", text });
+      } else choices.set(label, { kind: "word", text: label });
+    }
+    onChoices?.([...choices.values()]);
+  }
+
+  function resolve(commit?: CommitEvent) {
+    if (!commit || !symbolReadings(language, commit.text)) return commit;
+    offerChoices([], commit.text);
+  }
 
   let usedTwoHands = false;
   let committedStaticInSegment = false;
@@ -73,31 +77,31 @@ export function createUnifiedReader(
   };
 
   function finish(match: WordMatch): CommitEvent | undefined {
-    const accept = scope === "words" || usedTwoHands || !committedStaticInSegment;
+    const accept = usedTwoHands || !committedStaticInSegment;
     let commit = deferred;
     if (accept && match.choices) {
-      onChoices?.(match.choices);
+      offerChoices(match.choices);
       commit = undefined;
     } else if (accept && match.word) {
       commit = { text: match.word, kind: "word" };
     }
     if (accept && (match.choices || match.word)) speller.reset();
     clearSegment();
-    return commit;
+    return resolve(commit);
   }
 
   return {
     reset() {
       speller.reset();
       motion.reset();
-      temporal?.reset();
-      words = scope === "all" || scope === "words" ? createWordReader(bind, language) : undefined;
+      temporal.reset();
+      words = createWordReader(bind, language);
       suppressStaticUntil = 0;
       lastHandTime = -Infinity;
       clearSegment();
     },
     flush(time = Infinity): CommitEvent | undefined {
-      return words ? finish(words([], time)) : undefined;
+      return finish(words([], time));
     },
     step(
       points: Point3[],
@@ -117,33 +121,30 @@ export function createUnifiedReader(
       const bodyCue = bodySpace?.cue;
 
       const gap = Number.isFinite(lastHandTime) && (time < lastHandTime || time - lastHandTime > 480);
-      const wordMatch = words
-        ? words(hasPrimary ? points : [], time, hasOther ? other : [], body)
-        : { word: "", source: "" as const };
+      const wordMatch = words(hasPrimary ? points : [], time, hasOther ? other : [], body);
       if (time < lastHandTime) clearSegment();
       const previous = gap ? finish(wordMatch) : undefined;
-      if (hasPrimary && body && scope === "all") firstFrame ??= { time, hands: [points], body };
-      if (twoHanded && scope === "all") {
+      if (hasPrimary && body) firstFrame ??= { time, hands: [points], body };
+      if (twoHanded) {
         deferred = undefined;
         usedTwoHands = true;
         // Two-handed signs never produce single-hand fingerspelled letters.
         speller.reset();
         motion.reset();
-        temporal?.reset();
+        temporal.reset();
       }
 
-      const acceptWord = scope === "words" || usedTwoHands || !committedStaticInSegment;
+      const acceptWord = usedTwoHands || !committedStaticInSegment;
       if (!gap && wordMatch.choices && acceptWord) {
-        onChoices?.(wordMatch.choices);
+        offerChoices(wordMatch.choices);
         deferred = undefined;
         firstFrame = undefined;
         speller.reset();
         motion.reset();
-        temporal?.reset();
+        temporal.reset();
         suppressStaticUntil = time + 650;
       }
 
-      // 1. Hand left the frame: keep segment flags intact until wordReader's 480ms flush window fires.
       if (!hasPrimary) {
         const emptyRec: RecognitionResult = {
           label: "",
@@ -152,10 +153,10 @@ export function createUnifiedReader(
           analysis: undefined,
           usedLeft: reportedLeft,
         };
-        if (scope !== "words") motion.push([], undefined, time);
-        temporal?.step(undefined, reportedLeft, time);
+        motion.push([], undefined, time);
+        temporal.step(undefined, reportedLeft, time);
 
-        const space = staticMode && speller.step("", false, time).commit === " ";
+        const space = speller.step("", false, time).commit === " ";
         const commit = previous ?? (space ? { text: " ", kind: "space" as const } : undefined);
         const word = commit?.kind === "word" ? commit.text : "";
         return {
@@ -173,14 +174,13 @@ export function createUnifiedReader(
 
       lastHandTime = time;
 
-      // 2. Direct motion matches win immediately; pause-segmented recorded words obey the fingerspelling guard.
       const direct = !gap && (wordMatch.source === "motion" || acceptWord);
       const wordHit = previous?.kind === "word" ? previous.text : direct && wordMatch.word;
       if (wordHit) {
         const analysis = analyzeHand(points, worldPoints);
         speller.reset();
         motion.reset();
-        temporal?.reset();
+        temporal.reset();
         usedTwoHands = twoHanded;
         committedStaticInSegment = false;
         suppressStaticUntil = time + 650;
@@ -188,7 +188,7 @@ export function createUnifiedReader(
         firstFrame = undefined;
         deferred = undefined;
         return {
-          commit: { text: wordHit, kind: "word" },
+          commit: resolve({ text: wordHit, kind: "word" }),
           displayLabel: wordHit,
           confidence: 95,
           progress: 1,
@@ -210,8 +210,7 @@ export function createUnifiedReader(
         };
       }
 
-      // 3. Pure words mode or active two-hand sign: analyze hand for debugger without firing 1-hand speller.
-      if (!staticMode || usedTwoHands || previous) {
+      if (usedTwoHands || previous) {
         const analysis = analyzeHand(points, worldPoints);
         return {
           commit: previous,
@@ -233,9 +232,8 @@ export function createUnifiedReader(
         };
       }
 
-      // 4. Unified / Letters / Numbers static (One-Euro + temporal pooling) + dynamic motion recognition.
-      const rec = temporal!.step(points, reportedLeft, time, worldPoints);
-      const mot = motion.push(temporal!.lastSmoothed() ?? points, rec.analysis, time);
+      const rec = temporal.step(points, reportedLeft, time, worldPoints);
+      const mot = motion.push(temporal.lastSmoothed() ?? points, rec.analysis, time);
 
       if (mot.letter) {
         rec.motion = mot.letter;
@@ -243,11 +241,11 @@ export function createUnifiedReader(
         rec.confidence = 95;
       }
 
-      // In unified mode, hands anchored directly on the head/face are head-cued word signs, not fingerspelling.
-      if (scope === "all" && bodySpace?.onHead) {
+      // Head contact rules out fingerspelling.
+      if (bodySpace?.onHead) {
         speller.reset();
         motion.reset();
-        temporal?.reset();
+        temporal.reset();
         return {
           displayLabel: lastWord,
           confidence: lastWord ? 95 : 0,
@@ -282,14 +280,23 @@ export function createUnifiedReader(
         commit = { text: sp.commit, kind: sp.commit === " " ? "space" : "letter" };
         // Buffer fingerspelling while a body-anchored word is still possible.
         if (firstFrame && !committedStaticInSegment && startsWord(bind, language, firstFrame)) {
-          deferred = { kind: "letter", text: (deferred?.text ?? "") + commit.text };
-          commit = undefined;
-        } else committedStaticInSegment = true;
+          const matches = words.holdChoices(sp.commit);
+          if (!matches) {
+            deferred = { kind: "letter", text: (deferred?.text ?? "") + commit.text };
+            commit = undefined;
+          } else if (matches.some((label) => label !== sp.commit)) {
+            offerChoices(matches, sp.commit);
+            motion.reset();
+            committedStaticInSegment = true;
+            commit = undefined;
+          }
+        }
+        if (commit) committedStaticInSegment = true;
       }
 
       return {
-        commit,
-        displayLabel: rec.label,
+        commit: resolve(commit),
+        displayLabel: symbolReadings(language, rec.label)?.join(" / ") ?? rec.label,
         confidence: rec.confidence,
         progress: sp.progress,
         recognition: rec,
