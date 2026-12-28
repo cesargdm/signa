@@ -408,6 +408,7 @@ describe("biomechanical hand-finger analysis and extended recognition", () => {
 });
 
 describe("unified real-time sign-to-speech pipeline", () => {
+  const thumbShake = [0, 0.05, 0.08, 0.01, -0.06, -0.08, -0.01, 0.06];
   const MEDIAPIPE_JOINTS: JointName[] = [
     "wrist",
     "thumb-metacarpal",
@@ -561,6 +562,21 @@ describe("unified real-time sign-to-speech pipeline", () => {
       if (step.commit) twoHandCommits.push(step.commit);
     }
     expect(twoHandCommits.filter((c) => c.kind === "letter")).toEqual([]);
+
+    aslReader.reset();
+    const ten = thumbShake.map((dx, i) => {
+      const points = aPts.map((p) => ({ ...p, x: p.x + dx }));
+      return aslReader.step(points, [], false, i * 100).commit?.text;
+    });
+    expect(ten.filter(Boolean)).toEqual(["10"]);
+
+    aslReader.reset();
+    const aslC = getTemplateLandmarks("asl", "C")!;
+    const spelling = Array.from(
+      { length: 14 },
+      (_, i) => aslReader.step(i < 7 ? aslC : aPts, [], false, i * 70).commit?.text,
+    );
+    expect(spelling.filter(Boolean)).toEqual(["C", "A"]);
   });
 
   test("createTranscriptSpeech speaks words immediately, buffers spelled words until pause/flush, and spaces mixed transitions", () => {
@@ -660,7 +676,7 @@ describe("unified real-time sign-to-speech pipeline", () => {
     const asl10Base = getTemplateLandmarks("asl", "A")!;
     const aslNumTracker = createMotionTracker("asl");
     let asl10 = "";
-    [0, 0.05, 0.08, 0.01, -0.06, -0.08, -0.01, 0.06].forEach((dx, i) => {
+    thumbShake.forEach((dx, i) => {
       const pts = asl10Base.map((p) => ({ x: p.x + dx, y: p.y, z: p.z }));
       const hit = aslNumTracker.push(pts, analyzeHand(pts), i * 80).letter;
       if (hit) asl10 = hit;

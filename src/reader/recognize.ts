@@ -558,6 +558,12 @@ type MotionSample = {
  * Tracks dynamic/motion letters (Z, J, Ñ, LSM K) and dynamic number 10 over a 1.15s sliding window.
  */
 export function createMotionTracker(language: LanguageId) {
+  const isA10 = (a: HandAnalysis) =>
+    a.fingers.thumb.state === "extended" &&
+    a.fingers.index.curl > 0.65 &&
+    a.fingers.middle.curl > 0.65 &&
+    a.fingers.ring.curl > 0.65 &&
+    a.fingers.pinky.curl > 0.65;
   const isJShape = (a: HandAnalysis) =>
     a.fingers.pinky.extension > 0.58 &&
     a.fingers.index.curl > 0.52 &&
@@ -598,6 +604,7 @@ export function createMotionTracker(language: LanguageId) {
       const activeTrail = samples.map((s) => (pinkyUp ? s.pinkyTip : s.indexTip));
 
       const pw = Math.max(0.03, analysis.palmWidth);
+      const wristStep = pw * 0.14;
       const win = samples.filter((s) => time - s.time <= (pinkyUp ? 350 : 180));
       let moving = false;
       if (win.length >= 2) {
@@ -608,7 +615,10 @@ export function createMotionTracker(language: LanguageId) {
           Math.hypot(b.pinkyTip.x - a.pinkyTip.x, b.pinkyTip.y - a.pinkyTip.y),
           Math.hypot(b.wrist.x - a.wrist.x, b.wrist.y - a.wrist.y),
         );
-        moving = moveTip > pw * (pinkyUp ? 0.16 : 0.32);
+        moving =
+          language === "asl" && isA10(analysis)
+            ? Math.abs(b.wrist.x - a.wrist.x) > wristStep
+            : moveTip > pw * (pinkyUp ? 0.16 : 0.32);
       }
 
       if (samples.length < 5 || time < cooldownUntil) return { letter: "", trail: activeTrail, moving };
@@ -616,12 +626,6 @@ export function createMotionTracker(language: LanguageId) {
       const recent = samples;
 
       if (language === "asl") {
-        const isA10 = (a: HandAnalysis) =>
-          a.fingers.thumb.state === "extended" &&
-          a.fingers.index.curl > 0.65 &&
-          a.fingers.middle.curl > 0.65 &&
-          a.fingers.ring.curl > 0.65 &&
-          a.fingers.pinky.curl > 0.65;
         if (recent.filter((s) => isA10(s.analysis)).length >= Math.max(5, Math.floor(recent.length * 0.7))) {
           let dir = 0,
             reversals = 0,
@@ -633,7 +637,7 @@ export function createMotionTracker(language: LanguageId) {
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             const dx = x - lastX;
-            if (Math.abs(dx) > pw * 0.14) {
+            if (Math.abs(dx) > wristStep) {
               const nextDir = dx > 0 ? 1 : -1;
               if (dir !== 0 && nextDir !== dir) reversals++;
               dir = nextDir;
@@ -808,6 +812,7 @@ const MOTION_RESIDUAL_SHAPES: Record<string, Set<string>> = {
  */
 export function createSmoothSpeller(holdMs = 350, language: LanguageId = "lsm") {
   const starters = new Set([...MOTION_ONLY[language]].flatMap((key) => [...MOTION_RESIDUAL_SHAPES[key]!]));
+  if (language === "asl") starters.add("A");
   let held = "";
   let since = 0;
   let written = "";
