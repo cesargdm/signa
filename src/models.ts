@@ -13,7 +13,15 @@ export type Models = { hand: ArrayBuffer; figure: ArrayBuffer };
 async function read(module: number, signal?: AbortSignal) {
   const asset = await Asset.fromModule(module).downloadAsync();
   if (Platform.OS !== "web") return new File(asset.localUri!).arrayBuffer();
-  const response = await fetch(asset.uri, { signal });
+  let response = await fetch(asset.uri, { signal });
+  // Let a missing preview fall through immediately. New hashed assets can briefly 404 during rollout.
+  if (!signal && module !== lightHand && module !== lightFigure) {
+    for (const delay of [500, 1500, 4000, 8000]) {
+      if (response.status !== 404 || !navigator.onLine) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      response = await fetch(asset.uri, { cache: "reload" });
+    }
+  }
   if (!response.ok) throw new Error(`Model download failed (${response.status})`);
   return response.arrayBuffer();
 }
