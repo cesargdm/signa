@@ -395,7 +395,18 @@ export function App() {
   }, [scene, angle]);
   useEffect(() => {
     player.current.dirty = true;
-  }, [closeUp]);
+    if (!scene || closeUp || angle === "own" || angle === "full" || appMode !== "text-to-sign" || params.has("sheet"))
+      return;
+    const frame = requestAnimationFrame(() => {
+      void scene.prepareFullBody().then(
+        () => {
+          player.current.dirty = true;
+        },
+        () => {},
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scene, angle, closeUp, appMode]);
 
   const drag = useMemo(() => {
     let x = 0;
@@ -620,6 +631,7 @@ export function App() {
     </View>
   );
 
+  const backdrop = { backgroundColor: c.surface, borderRadius: 6, overflow: "hidden" } as const;
   const bottom = (
     <View
       pointerEvents="box-none"
@@ -627,7 +639,7 @@ export function App() {
         const { height } = nativeEvent.layout;
         setHeights((h) => ({ ...h, bottom: height }));
       }}
-      style={[column, { gap: 6, paddingBottom: 8 }]}
+      style={[column, { gap: 6 }]}
     >
       <View
         pointerEvents="box-none"
@@ -690,63 +702,65 @@ export function App() {
         })}
       </ScrollView>
       {caption ? (
-        <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 17 }}>
+        <Text accessibilityLiveRegion="polite" style={[backdrop, { color: c.ink, fontSize: 17 }]}>
           {caption}
         </Text>
       ) : null}
       {log.length ? (
-        <Text selectable style={small}>
+        <Text selectable style={[small, backdrop]}>
           {log.slice(-6).join("\n")}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <View style={[flat, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
-          <TextInput
-            accessibilityLabel={t("Texto")}
-            placeholder={t("Escribe una frase")}
-            placeholderTextColor={c.muted}
-            value={text}
-            onChangeText={setText}
-            onSubmitEditing={() => say(text)}
-            returnKeyType="send"
-            autoCorrect={false}
-            style={{ flex: 1, minWidth: 0, paddingHorizontal: 10, fontSize: 16, color: c.ink }}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("Señar")}
-            onPress={() => say(text)}
-            style={{
-              justifyContent: "center",
-              paddingHorizontal: 14,
-              minHeight: 44,
-              borderRadius: 10,
-              backgroundColor: c.accent,
-            }}
-          >
-            <Icon name="send" color={c.onAccent} />
-          </Pressable>
+      <View style={{ backgroundColor: c.surface, gap: 6, paddingBottom: 8 }}>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={[flat, { flex: 1, flexDirection: "row", padding: 4, borderRadius: 14 }]}>
+            <TextInput
+              accessibilityLabel={t("Texto")}
+              placeholder={t("Escribe una frase")}
+              placeholderTextColor={c.muted}
+              value={text}
+              onChangeText={setText}
+              onSubmitEditing={() => say(text)}
+              returnKeyType="send"
+              autoCorrect={false}
+              style={{ flex: 1, minWidth: 0, paddingHorizontal: 10, fontSize: 16, color: c.ink }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("Señar")}
+              onPress={() => say(text)}
+              style={{
+                justifyContent: "center",
+                paddingHorizontal: 14,
+                minHeight: 44,
+                borderRadius: 10,
+                backgroundColor: c.accent,
+              }}
+            >
+              <Icon name="send" color={c.onAccent} />
+            </Pressable>
+          </View>
+          {canListen() && scene && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(status ? "Detener" : "Hablar")}
+              onPress={dictate}
+              style={{
+                width: 56,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 14,
+                backgroundColor: status ? "#dc2626" : c.mic,
+              }}
+            >
+              <Icon name={status ? "stop" : "mic"} color={status ? "#fff" : c.bg} size={24} />
+            </Pressable>
+          )}
         </View>
-        {canListen() && scene && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t(status ? "Detener" : "Hablar")}
-            onPress={dictate}
-            style={{
-              width: 56,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 14,
-              backgroundColor: status ? "#dc2626" : c.mic,
-            }}
-          >
-            <Icon name={status ? "stop" : "mic"} color={status ? "#fff" : c.bg} size={24} />
-          </Pressable>
-        )}
+        {web && canListen() ? (
+          <Text style={small}>{t("Al hablar, tu navegador puede enviar el audio a sus servidores.")}</Text>
+        ) : null}
       </View>
-      {web && canListen() ? (
-        <Text style={small}>{t("Al hablar, tu navegador puede enviar el audio a sus servidores.")}</Text>
-      ) : null}
     </View>
   );
 

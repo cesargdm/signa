@@ -174,6 +174,7 @@ export async function createSignerScene(
   let pending: Promise<void> | undefined;
   let female = false;
   let full = false;
+  let standing = false;
   function fitLegs() {
     if (!legs) return;
     legs.getObjectByName("FemaleLegs")!.visible = female;
@@ -192,9 +193,8 @@ export async function createSignerScene(
         .then((bytes) => loader.parseAsync(bytes, ""))
         .then(({ scene }) => {
           legs = scene;
-          legs.visible = false;
           fitLegs();
-          signer.add(legs);
+          body.scene.add(legs);
         })
         .catch((error) => {
           pending = undefined;
@@ -261,9 +261,9 @@ export async function createSignerScene(
       other.update(state.other);
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
 
-      const standing = full && !closeUp;
-      if (legs && legs.visible !== standing) {
-        legs.visible = standing;
+      if (legs) legs.visible = !closeUp;
+      if (standing !== (full && !closeUp)) {
+        standing = full && !closeUp;
         layoutDirty = true;
       }
       const target = closeUp
