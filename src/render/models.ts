@@ -10,6 +10,7 @@ type Connection = { saveData?: boolean; effectiveType?: string; downlink?: numbe
 
 export function canUpgrade(connection: Connection | undefined, previewMs: number) {
   if (connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType ?? "")) return false;
-  // The 500 KB preview doubles as a bandwidth sample on browsers without Network Information.
-  return connection?.downlink != null ? connection.downlink >= 3 : previewMs < 3800;
+  // Browser downlink estimates fluctuate even on a stable 4G connection.
+  if ((connection?.downlink ?? 0) >= 3) return true;
+  return (connection?.downlink == null || connection.effectiveType === "4g") && previewMs < 3800;
 }
