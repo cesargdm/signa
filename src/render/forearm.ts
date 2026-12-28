@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Mesh, Quaternion, Vector3, type Material } from "three";
-import { SHOULDER } from "../core/body";
+import { FOREARM_LENGTH, SHOULDER } from "../core/body";
 
 const WRIST_RINGS = 12;
 const FOREARM_RINGS = 32;
@@ -25,8 +25,9 @@ for (let s = 0; s < SIDES; s++) {
 }
 
 const SHAFT_T = new Float32Array(FOREARM_RINGS);
-const SHAFT_A = new Float32Array(FOREARM_RINGS);
-const SHAFT_B = new Float32Array(FOREARM_RINGS);
+const SECTION_X = new Float32Array(FOREARM_RINGS * SIDES);
+const SECTION_Z = new Float32Array(FOREARM_RINGS * SIDES);
+const PROFILE_Y = new Float32Array(FOREARM_RINGS * SIDES);
 const SHAFT_FLEX = new Float32Array(FOREARM_RINGS);
 const SHAFT_BLEND = new Float32Array(FOREARM_RINGS);
 const PROFILE_X = new Float32Array(FOREARM_RINGS * SIDES);
@@ -38,18 +39,39 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
   const bulge = Math.exp(-(dt * dt));
   const u = r < WRIST_RINGS ? r / WRIST_RINGS : 1;
   SHAFT_T[r] = t;
-  SHAFT_A[r] = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * Math.sin(Math.PI * t);
-  SHAFT_B[r] = 0.0197 + 0.013 * t + 0.007 * bulge;
+  const a = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * Math.sin(Math.PI * t);
+  const b = 0.0197 + 0.013 * t + 0.007 * bulge;
   for (let s = 0; s < SIDES; s++) {
-    const x = COS_PHI[s]! * SHAFT_B[r]!;
-    const z = SIN_PHI[s]! * SHAFT_A[r]!;
-    const inv = 1 / Math.hypot(x, z);
-    PROFILE_X[r * SIDES + s] = x * inv;
-    PROFILE_Z[r * SIDES + s] = z * inv;
+    const c = COS_PHI[s]!;
+    const sn = SIN_PHI[s]!;
+    const relief = Math.sin(Math.PI * t) * (0.0014 * c - 0.001 * sn * c + 0.0012 * (4 * c ** 3 - 3 * c));
+    SECTION_X[r * SIDES + s] = c * (a + relief);
+    SECTION_Z[r * SIDES + s] = sn * (b + relief);
   }
   SHAFT_FLEX[r] = t * (1 - u) * (1 - u) * 0.78;
   SHAFT_BLEND[r] = u * (2 - u);
   if (r < 5) RIM_WEIGHT[r] = (1 - r / 5) * (1 - r / 5);
+}
+
+// Cross the circumferential and lengthwise tangents once in the transported frame.
+for (let r = 0; r < FOREARM_RINGS; r++) {
+  const lo = Math.max(0, r - 1);
+  const hi = Math.min(FOREARM_RINGS - 1, r + 1);
+  const length = ((hi - lo) * (FOREARM_LENGTH - 0.04)) / FOREARM_RINGS;
+  for (let s = 0; s < SIDES; s++) {
+    const i = r * SIDES + s;
+    const before = r * SIDES + ((s + SIDES - 1) % SIDES);
+    const after = r * SIDES + ((s + 1) % SIDES);
+    const x = SECTION_Z[after]! - SECTION_Z[before]!;
+    const z = SECTION_X[before]! - SECTION_X[after]!;
+    const dx = SECTION_X[hi * SIDES + s]! - SECTION_X[lo * SIDES + s]!;
+    const dz = SECTION_Z[hi * SIDES + s]! - SECTION_Z[lo * SIDES + s]!;
+    const y = -(x * dx + z * dz) / length;
+    const inv = 1 / Math.hypot(x, y, z);
+    PROFILE_X[i] = x * inv;
+    PROFILE_Y[i] = y * inv;
+    PROFILE_Z[i] = z * inv;
+  }
 }
 
 const CAP_SIN = new Float32Array(RINGS - FOREARM_RINGS);
@@ -69,7 +91,9 @@ for (let r = 0; r < RINGS; r++) {
   const wrist = Math.sin(Math.min(1, r / WRIST_RINGS) * Math.PI);
   for (let s = 0; s < SIDES; s++) {
     const i = (r * SIDES + s) * 3;
-    const shade = 1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2;
+    const grain = Math.sin(41 * s + 17 * r) * Math.sin(23 * s - 11 * r);
+    const shade =
+      1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2 - Math.min(1, r / 6) * (0.035 + 0.033 * grain);
     skinTones[i] = 255 * shade;
     skinTones[i + 1] = 255 * shade * (1 - 0.16 * elbow);
     skinTones[i + 2] = 255 * shade * (1 - 0.08 * elbow);
@@ -210,12 +234,10 @@ export function createForearm(material: Material) {
 
       for (let r = 0; r < RINGS; r++) {
         const section = r - FOREARM_RINGS;
-        let a: number;
-        let b: number;
-        let capTip = false;
+        let radius = 0;
+        let slope = 0;
+        let radial = 1;
         if (section < 0) {
-          a = SHAFT_A[r]!;
-          b = SHAFT_B[r]!;
           centre.lerpVectors(wrist, v0, SHAFT_T[r]!);
           const fScale = SHAFT_FLEX[r]! * wristToV0;
           if (fScale) centre.addScaledVector(flex, fScale);
@@ -224,8 +246,9 @@ export function createForearm(material: Material) {
           // The signer’s view hides the sleeves, so round off the exposed elbows.
           next.copy(shaft);
           centre.lerpVectors(v0, elbow, CAP_SIN[section]!);
-          a = b = CAP_RAD[section]!;
-          if (a < 1e-5) capTip = true;
+          radius = CAP_RAD[section]!;
+          slope = CAP_SIN[section]!;
+          radial = radius / 0.036;
         } else if (section <= 8) {
           const u = section * 0.125;
           const mu = 1 - u;
@@ -241,12 +264,12 @@ export function createForearm(material: Material) {
               2 * mu * (elbow.z - v0.z) + 2 * u * (v2.z - elbow.z),
             )
             .normalize();
-          a = b = 0.036;
+          radius = 0.036;
         } else {
           const k = section - 8;
           centre.copy(v2).addScaledVector(upper, (k / 7) * 0.09);
           next.copy(upper);
-          a = b = UPPER_RAD[k - 1]! + (contraction * 0.004 * k) / 7;
+          radius = UPPER_RAD[k - 1]! + (contraction * 0.004 * k) / 7;
         }
 
         // Parallel transport keeps the cross section from twisting.
@@ -266,44 +289,35 @@ export function createForearm(material: Material) {
         const dx = deep.x,
           dy = deep.y,
           dz = deep.z;
-        const wax = wx * a,
-          way = wy * a,
-          waz = wz * a;
-        const dbx = dx * b,
-          dby = dy * b,
-          dbz = dz * b;
-
         for (let s = 0; s < SIDES; s++) {
           const c = COS_PHI[s]!;
           const sn = SIN_PHI[s]!;
+          const i = r * SIDES + s;
+          const x = section < 0 ? SECTION_X[i]! : radius * c;
+          const z = section < 0 ? SECTION_Z[i]! : radius * sn;
           const idx = base + s * 3;
-          posArr[idx] = cx + wax * c + dbx * sn;
-          posArr[idx + 1] = cy + way * c + dby * sn;
-          posArr[idx + 2] = cz + waz * c + dbz * sn;
+          posArr[idx] = cx + wx * x + dx * z;
+          posArr[idx + 1] = cy + wy * x + dy * z;
+          posArr[idx + 2] = cz + wz * x + dz * z;
 
-          if (capTip) {
-            normArr[idx] = shaft.x;
-            normArr[idx + 1] = shaft.y;
-            normArr[idx + 2] = shaft.z;
-          } else {
-            const u = section < 0 ? PROFILE_X[r * SIDES + s]! : c;
-            const v = section < 0 ? PROFILE_Z[r * SIDES + s]! : sn;
-            let nx = wx * u + dx * v;
-            let ny = wy * u + dy * v;
-            let nz = wz * u + dz * v;
-            if (rimBlend > 0) {
-              nx += (rimRotX[s]! - nx) * rimBlend;
-              ny += (rimRotY[s]! - ny) * rimBlend;
-              nz += (rimRotZ[s]! - nz) * rimBlend;
-              const invN = 1 / Math.hypot(nx, ny, nz);
-              nx *= invN;
-              ny *= invN;
-              nz *= invN;
-            }
-            normArr[idx] = nx;
-            normArr[idx + 1] = ny;
-            normArr[idx + 2] = nz;
+          const u = section < 0 ? PROFILE_X[i]! : c;
+          const v = section < 0 ? PROFILE_Z[i]! : sn;
+          if (section < 0) slope = PROFILE_Y[i]!;
+          let nx = (wx * u + dx * v) * radial + tangent.x * slope;
+          let ny = (wy * u + dy * v) * radial + tangent.y * slope;
+          let nz = (wz * u + dz * v) * radial + tangent.z * slope;
+          if (rimBlend > 0) {
+            nx += (rimRotX[s]! - nx) * rimBlend;
+            ny += (rimRotY[s]! - ny) * rimBlend;
+            nz += (rimRotZ[s]! - nz) * rimBlend;
+            const invN = 1 / Math.hypot(nx, ny, nz);
+            nx *= invN;
+            ny *= invN;
+            nz *= invN;
           }
+          normArr[idx] = nx;
+          normArr[idx + 1] = ny;
+          normArr[idx + 2] = nz;
         }
       }
       positions.needsUpdate = true;
