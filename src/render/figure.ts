@@ -5,6 +5,7 @@ import { FEMALE_ARM_SCALE } from "./forearm";
 export const SLEEVE_REST = { x: 0.568, y: -0.823 };
 
 function eyelids(mesh: Mesh) {
+  const lashes = mesh.name.startsWith("lash");
   const position = mesh.geometry.getAttribute("position");
   const lids: { i: number; y: number; z: number; dy: number; dz: number }[] = [];
   for (let i = 0; i < position.count; i++) {
@@ -18,7 +19,10 @@ function eyelids(mesh: Mesh) {
     const weight =
       (1 - MathUtils.smoothstep(Math.abs(corner), 0.8, 1.22)) *
       (1 - MathUtils.smoothstep(Math.abs(y - 0.306), 0.0056, 0.012));
-    lids.push({ i, y, z, dy: (seam - y) * weight, dz: Math.max(0, 0.088 - 0.01 * corner * corner - z) * weight });
+    const cornea = 0.088 - 0.01 * corner * corner;
+    // Lash tips project past the lid and sweep down as it closes.
+    const drop = lashes ? Math.max(0, z - cornea) * 0.36 : 0;
+    lids.push({ i, y, z, dy: (seam - drop - y) * weight, dz: Math.max(0, cornea - z) * weight });
   }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
