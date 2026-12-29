@@ -260,10 +260,19 @@ describe("figure selection and motion", () => {
         const eyes = scene.getObjectByName(face === "male" ? "Eyes0" : "Eyes1")!;
         figure.animateFace(0, 3);
         expect(eyes.position.x).toBeLessThan(0);
+        const lashes = (scene.getObjectByName(face === "male" ? "lash0" : "lash1") as Mesh).geometry.getAttribute(
+          "position",
+        );
+        const tip = Array.from({ length: lashes.count }, (_, i) => i).reduce((a, b) =>
+          lashes.getZ(a) > lashes.getZ(b) ? a : b,
+        );
+        const openTip = lashes.getY(tip);
         figure.animateFace(closed, -3);
+        expect(lashes.getY(tip)).toBeLessThan(0.302);
         expect(eyes.position.x).toBeGreaterThan(0);
         expect(open.some((y, i) => y - position.getY(i) > 0.005)).toBe(true);
         figure.setFace(face === "male" ? "female" : "male");
+        expect(lashes.getY(tip)).toBe(openTip);
         expect(eyes.position.x).toBeCloseTo(0, 7);
         expect(open.every((y, i) => y === position.getY(i))).toBe(true);
       }
