@@ -308,6 +308,26 @@ describe("render/forearm: createForearm mesh generation", () => {
     }
   });
 
+  test("switching profiles at a held pose refits the arm without opening the wrist seam", () => {
+    const arm = createForearm(new MeshBasicMaterial());
+    const rotation = orient("front", "up");
+    const along = FOREARM.clone().applyQuaternion(rotation);
+    const wrist = PLACES.space.clone();
+    const elbow = solveElbow(wrist, along);
+    const pos = arm.mesh.geometry.getAttribute("position");
+    const point = (i: number) => new Vector3().fromBufferAttribute(pos, i);
+    const width = () => point(24 * 32).distanceTo(point(24 * 32 + 16));
+    const pose = (female: boolean) => arm.update(wrist, along, elbow, rotation, true, female);
+    const seam = pose(false);
+    const original = width();
+    const rim = Array.from({ length: 32 }, (_, i) => point(i));
+    expect(pose(true).angleTo(seam)).toBeLessThan(1e-7);
+    expect(width()).toBeLessThan(original);
+    expect(rim.map((_, i) => point(i))).toEqual(rim);
+    pose(false);
+    expect(width()).toBe(original);
+  });
+
   test("produces finite vertices and unit normals for both upper-arm and rounded-elbow modes", () => {
     const arm = createForearm(new MeshBasicMaterial());
     const orientation = orient("front", "up");

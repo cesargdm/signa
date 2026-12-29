@@ -27,11 +27,8 @@ for (let s = 0; s < SIDES; s++) {
 const SHAFT_T = new Float32Array(FOREARM_RINGS);
 const SECTION_X = new Float32Array(FOREARM_RINGS * SIDES);
 const SECTION_Z = new Float32Array(FOREARM_RINGS * SIDES);
-const PROFILE_Y = new Float32Array(FOREARM_RINGS * SIDES);
 const SHAFT_FLEX = new Float32Array(FOREARM_RINGS);
 const SHAFT_BLEND = new Float32Array(FOREARM_RINGS);
-const PROFILE_X = new Float32Array(FOREARM_RINGS * SIDES);
-const PROFILE_Z = new Float32Array(FOREARM_RINGS * SIDES);
 const RIM_WEIGHT = new Float32Array(5);
 for (let r = 0; r < FOREARM_RINGS; r++) {
   const t = r / FOREARM_RINGS;
@@ -59,26 +56,42 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
   if (r < 5) RIM_WEIGHT[r] = (1 - r / 5) * (1 - r / 5);
 }
 
-// Cross the circumferential and lengthwise tangents once in the transported frame.
-for (let r = 0; r < FOREARM_RINGS; r++) {
-  const lo = Math.max(0, r - 1);
-  const hi = Math.min(FOREARM_RINGS - 1, r + 1);
-  const length = ((hi - lo) * (FOREARM_LENGTH - 0.04)) / FOREARM_RINGS;
-  for (let s = 0; s < SIDES; s++) {
-    const i = r * SIDES + s;
-    const before = r * SIDES + ((s + SIDES - 1) % SIDES);
-    const after = r * SIDES + ((s + 1) % SIDES);
-    const x = SECTION_Z[after]! - SECTION_Z[before]!;
-    const z = SECTION_X[before]! - SECTION_X[after]!;
-    const dx = SECTION_X[hi * SIDES + s]! - SECTION_X[lo * SIDES + s]!;
-    const dz = SECTION_Z[hi * SIDES + s]! - SECTION_Z[lo * SIDES + s]!;
-    const y = -(x * dx + z * dz) / length;
-    const inv = 1 / Math.hypot(x, y, z);
-    PROFILE_X[i] = x * inv;
-    PROFILE_Y[i] = y * inv;
-    PROFILE_Z[i] = z * inv;
+function armProfile(scale: number) {
+  const taper = (value: number, i: number) => {
+    const t = Math.min(1, Math.floor(i / SIDES) / WRIST_RINGS);
+    return value * (1 + (scale - 1) * t * t * (3 - 2 * t));
+  };
+  const sectionX = scale === 1 ? SECTION_X : SECTION_X.map(taper);
+  const sectionZ = scale === 1 ? SECTION_Z : SECTION_Z.map(taper);
+  const normalX = new Float32Array(sectionX.length);
+  const normalY = new Float32Array(sectionX.length);
+  const normalZ = new Float32Array(sectionX.length);
+  // Cross the circumferential and lengthwise tangents once in the transported frame.
+  for (let r = 0; r < FOREARM_RINGS; r++) {
+    const lo = Math.max(0, r - 1);
+    const hi = Math.min(FOREARM_RINGS - 1, r + 1);
+    const length = ((hi - lo) * (FOREARM_LENGTH - 0.04)) / FOREARM_RINGS;
+    for (let s = 0; s < SIDES; s++) {
+      const i = r * SIDES + s;
+      const before = r * SIDES + ((s + SIDES - 1) % SIDES);
+      const after = r * SIDES + ((s + 1) % SIDES);
+      const x = sectionZ[after]! - sectionZ[before]!;
+      const z = sectionX[before]! - sectionX[after]!;
+      const dx = sectionX[hi * SIDES + s]! - sectionX[lo * SIDES + s]!;
+      const dz = sectionZ[hi * SIDES + s]! - sectionZ[lo * SIDES + s]!;
+      const y = -(x * dx + z * dz) / length;
+      const inv = 1 / Math.hypot(x, y, z);
+      normalX[i] = x * inv;
+      normalY[i] = y * inv;
+      normalZ[i] = z * inv;
+    }
   }
+
+  return { sectionX, sectionZ, normalX, normalY, normalZ, scale };
 }
+const MALE_ARM = armProfile(1);
+export const FEMALE_ARM_SCALE = 0.9;
+const FEMALE_ARM = armProfile(FEMALE_ARM_SCALE);
 
 const CAP_SIN = new Float32Array(RINGS - FOREARM_RINGS);
 const CAP_RAD = new Float32Array(RINGS - FOREARM_RINGS);
@@ -174,11 +187,20 @@ export function createForearm(material: Material) {
     lastQz = 0,
     lastQw = 0;
   let lastUpper = false;
+  let lastProfile = MALE_ARM;
 
   return {
     mesh,
     /** `along` continues the hand. */
-    update(wrist: Vector3, along: Vector3, elbow: Vector3, orientation: Quaternion, showUpperArm: boolean) {
+    update(
+      wrist: Vector3,
+      along: Vector3,
+      elbow: Vector3,
+      orientation: Quaternion,
+      showUpperArm: boolean,
+      female = false,
+    ) {
+      const profile = female ? FEMALE_ARM : MALE_ARM;
       if (
         cachedValid &&
         wrist.x === lastWx &&
@@ -194,6 +216,7 @@ export function createForearm(material: Material) {
         orientation.y === lastQy &&
         orientation.z === lastQz &&
         orientation.w === lastQw &&
+        profile === lastProfile &&
         showUpperArm === lastUpper
       ) {
         return outSeam.clone();
@@ -213,7 +236,9 @@ export function createForearm(material: Material) {
       lastQz = orientation.z;
       lastQw = orientation.w;
       lastUpper = showUpperArm;
+      lastProfile = profile;
 
+      const { sectionX, sectionZ, normalX, normalY, normalZ, scale } = profile;
       shaft.subVectors(elbow, wrist).normalize();
       // Split the bend between the palm heel and the forearm at their shared rim.
       tilt.setFromUnitVectors(along, shaft).slerp(IDENTITY, 0.48);
@@ -232,7 +257,7 @@ export function createForearm(material: Material) {
         .multiplyScalar(0.006 * contraction);
       // Above 90° the outer bend stretches most at the midpoint of the Bézier.
       const bendBias = 3 * Math.max(0, contraction - 0.5) ** 2;
-      const growth = 0.009 + contraction * 0.004;
+      const growth = (0.009 + contraction * 0.004) * scale;
       const wristToV0 = wrist.distanceTo(v0);
 
       // Rotate the 32 wrist-rim normals once per frame instead of once per ring.
@@ -261,9 +286,9 @@ export function createForearm(material: Material) {
           // The signer’s view hides the sleeves, so round off the exposed elbows.
           next.copy(shaft);
           centre.lerpVectors(v0, elbow, CAP_SIN[section]!);
-          radius = CAP_RAD[section]!;
+          radius = CAP_RAD[section]! * scale;
           slope = CAP_SIN[section]!;
-          radial = radius / 0.036;
+          radial = CAP_RAD[section]! / 0.036;
         } else if (section <= 8) {
           const offset = section * 0.25 - 1;
           const u = 0.5 + 0.5 * offset * (1 - bendBias * (1 - offset * offset));
@@ -280,7 +305,7 @@ export function createForearm(material: Material) {
               2 * mu * (elbow.z - v0.z) + 2 * u * (v2.z - elbow.z),
             )
             .normalize();
-          radius = 0.036;
+          radius = 0.036 * scale;
         } else {
           const t = (section - 8) / 7;
           centre.copy(v2).addScaledVector(upper, t * 0.09);
@@ -291,7 +316,7 @@ export function createForearm(material: Material) {
             .copy(upper)
             .addScaledVector(inward, (8 * arch * (1 - 2 * t)) / 0.09)
             .normalize();
-          radius = 0.036 + growth * t * t * (3 - 2 * t);
+          radius = 0.036 * scale + growth * t * t * (3 - 2 * t);
           const derivative = (6 * growth * t * (1 - t)) / 0.09;
           radial = 1 / Math.sqrt(1 + derivative * derivative);
           slope = -derivative * radial;
@@ -318,16 +343,16 @@ export function createForearm(material: Material) {
           const c = COS_PHI[s]!;
           const sn = SIN_PHI[s]!;
           const i = r * SIDES + s;
-          const x = section < 0 ? SECTION_X[i]! : radius * c;
-          const z = section < 0 ? SECTION_Z[i]! : radius * sn;
+          const x = section < 0 ? sectionX[i]! : radius * c;
+          const z = section < 0 ? sectionZ[i]! : radius * sn;
           const idx = base + s * 3;
           posArr[idx] = cx + wx * x + dx * z;
           posArr[idx + 1] = cy + wy * x + dy * z;
           posArr[idx + 2] = cz + wz * x + dz * z;
 
-          const u = section < 0 ? PROFILE_X[i]! : c;
-          const v = section < 0 ? PROFILE_Z[i]! : sn;
-          if (section < 0) slope = PROFILE_Y[i]!;
+          const u = section < 0 ? normalX[i]! : c;
+          const v = section < 0 ? normalZ[i]! : sn;
+          if (section < 0) slope = normalY[i]!;
           let nx = (wx * u + dx * v) * radial + tangent.x * slope;
           let ny = (wy * u + dy * v) * radial + tangent.y * slope;
           let nz = (wz * u + dz * v) * radial + tangent.z * slope;

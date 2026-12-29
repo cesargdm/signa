@@ -1,4 +1,8 @@
 import { MathUtils, Mesh, type BufferGeometry, type Object3D } from "three";
+import { SHOULDER } from "../core/body";
+import { FEMALE_ARM_SCALE } from "./forearm";
+
+export const SLEEVE_REST = { x: 0.568, y: -0.823 };
 
 function eyelids(mesh: Mesh) {
   const position = mesh.geometry.getAttribute("position");
@@ -82,15 +86,17 @@ export function createFigure(scene: Object3D) {
         const x = vertices.getX(i);
         const y = vertices.getY(i);
         const z = vertices.getZ(i);
-        // Keep the collar and sleeve weights fixed around the calibrated shoulders.
+        // Taper across the sleeve's bind axis so the cuff stays centered through elbow flexion.
+        const sleeve = (1 - FEMALE_ARM_SCALE) * MathUtils.smoothstep(Math.abs(x), 0.151, 0.226);
+        const offset = (Math.abs(x) + SHOULDER.x) * -SLEEVE_REST.y + (y - SHOULDER.y) * SLEEVE_REST.x;
         const torso = (1 - MathUtils.smoothstep(Math.abs(x), 0.14, 0.19)) * (1 - MathUtils.smoothstep(y, 0.04, 0.125));
         const waist = Math.exp(-(((y + 0.15) / 0.13) ** 2));
         const chest = Math.exp(-(((y + 0.012) / 0.078) ** 2 + ((Math.abs(x) - 0.073) / 0.081) ** 2));
         vertices.setXYZ(
           i,
-          x * (1 - torso * waist * 0.12),
-          y,
-          z + torso * (0.016 * chest * MathUtils.smoothstep(z, 0, 0.07) - z * waist * 0.09),
+          x * (1 - torso * waist * 0.12) + Math.sign(x) * SLEEVE_REST.y * offset * sleeve,
+          y - SLEEVE_REST.x * offset * sleeve,
+          z - (z - SHOULDER.z) * sleeve + torso * (0.016 * chest * MathUtils.smoothstep(z, 0, 0.07) - z * waist * 0.09),
         );
       }
       // Quantized normals cannot accumulate the small triangle areas.
