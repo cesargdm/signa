@@ -23,7 +23,7 @@ import type { MotionStep } from "../core/motion";
 import type { JointName } from "../core/types";
 import type { renderProfile } from "./models";
 import { phraseAspect } from "./framing";
-import { createFigure } from "./figure";
+import { createFigure, SLEEVE_REST } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
 
@@ -116,7 +116,7 @@ export async function createSignerScene(
     const wrist = mesh.getObjectByName("wrist")!;
     const forearm = createForearm(skin);
     const sleeve = body.scene.getObjectByName(mirrored ? "LeftSleeve" : "RightSleeve")!;
-    const rest = new Vector3(mirrored ? 0.568 : -0.568, -0.823, 0).normalize();
+    const rest = new Vector3(mirrored ? SLEEVE_REST.x : -SLEEVE_REST.x, SLEEVE_REST.y, 0).normalize();
     const side = new Group();
     side.add(hand, forearm.mesh);
     if (mirrored) side.scale.x = -1;
@@ -141,7 +141,7 @@ export async function createSignerScene(
         hand.position.subVectors(state.position, wristOffset);
         along.copy(FOREARM).applyQuaternion(state.rotation);
         const { elbow } = state;
-        const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible);
+        const tilt = forearm.update(state.position, along, elbow, state.rotation, body.scene.visible, female);
         wrist.quaternion.premultiply(tilt);
         // Keep the cuff aligned with the upper arm except when the armpit would collapse.
         sleeveDir.subVectors(elbow, SHOULDER).normalize();
