@@ -1,9 +1,12 @@
 import { BufferAttribute, BufferGeometry, Mesh, Quaternion, Vector3, type Material } from "three";
 import { FOREARM_LENGTH, SHOULDER } from "../core/body";
 
+// Let soft tissue compress through part of the bend instead of displacing the whole arm.
+const COMPRESSION = 0.28;
 const WRIST_RINGS = 12;
-const FOREARM_RINGS = 32;
-const RINGS = FOREARM_RINGS + 16;
+const FOREARM_RINGS = 30;
+const BEND_SEGMENTS = 10;
+const RINGS = FOREARM_RINGS + BEND_SEGMENTS + 8;
 const SIDES = 32;
 
 // Pre-compute constant trigonometric & ring profile tables once at module load.
@@ -105,7 +108,7 @@ for (let s = 0; s < CAP_SIN.length; s++) {
 const skinTones = new Uint8Array(RINGS * SIDES * 3);
 for (let r = 0; r < RINGS; r++) {
   const sleeve = Math.max(0, (r - RINGS + 6) / 5);
-  const elbow = Math.exp(-(((r - FOREARM_RINGS - 4) / 4) ** 2));
+  const elbow = Math.exp(-(((r - FOREARM_RINGS - BEND_SEGMENTS / 2) / 4) ** 2));
   const wrist = Math.sin(Math.min(1, r / WRIST_RINGS) * Math.PI);
   for (let s = 0; s < SIDES; s++) {
     const i = (r * SIDES + s) * 3;
@@ -160,6 +163,11 @@ export function createForearm(material: Material) {
   const inward = new Vector3();
   const v0 = new Vector3();
   const v2 = new Vector3();
+  const bendAxis = new Vector3();
+  const bendStep = new Quaternion();
+  const pivot = new Vector3();
+  const lowerOffset = new Vector3();
+  const upperOffset = new Vector3();
   const wide = new Vector3();
   const tangent = new Vector3();
   const next = new Vector3();
@@ -248,15 +256,28 @@ export function createForearm(material: Material) {
       upper.subVectors(SHOULDER, elbow).normalize();
       v0.copy(elbow).addScaledVector(shaft, -0.04);
       v2.copy(elbow).addScaledVector(upper, 0.04);
-      const alignment = shaft.dot(upper);
+      const alignment = Math.max(-1, Math.min(1, shaft.dot(upper)));
       const contraction = (1 - alignment) * 0.5;
       inward
         .copy(upper)
         .multiplyScalar(alignment)
         .sub(shaft)
         .multiplyScalar(0.006 * contraction);
-      // Above 90° the outer bend stretches most at the midpoint of the Bézier.
-      const bendBias = 3 * Math.max(0, contraction - 0.5) ** 2;
+      // Keep the bend radius larger than the skin radius so the inner crease never turns inside out.
+      const curved = showUpperArm && contraction > 1e-8;
+      let bendRadius = 0;
+      let spread = 0;
+      if (curved) {
+        bendAxis.crossVectors(shaft, upper).normalize();
+        if (!bendAxis.lengthSq()) bendAxis.copy(NEG_Z).applyQuaternion(seam).cross(shaft).normalize();
+        bendStep.setFromAxisAngle(bendAxis, Math.acos(alignment) / BEND_SEGMENTS);
+        const natural = 0.04 * Math.sqrt((1 - contraction) / contraction);
+        spread = Math.max(0, 0.038 * scale - natural);
+        bendRadius = natural + (1 - COMPRESSION) * spread;
+        lowerOffset.crossVectors(shaft, bendAxis);
+        upperOffset.crossVectors(upper, bendAxis);
+        pivot.copy(v0).addScaledVector(lowerOffset, -natural);
+      }
       const growth = (0.009 + contraction * 0.004) * scale;
       const wristToV0 = wrist.distanceTo(v0);
 
@@ -275,10 +296,16 @@ export function createForearm(material: Material) {
       for (let r = 0; r < RINGS; r++) {
         const section = r - FOREARM_RINGS;
         let radius = 0;
+        let compression = 0;
         let slope = 0;
         let radial = 1;
         if (section < 0) {
           centre.lerpVectors(wrist, v0, SHAFT_T[r]!);
+          if (spread && section > -12) {
+            const t = 1 + section / 12;
+            compression = spread * t * t * (3 - 2 * t);
+            centre.addScaledVector(lowerOffset, (1 - COMPRESSION) * compression);
+          }
           const fScale = SHAFT_FLEX[r]! * wristToV0;
           if (fScale) centre.addScaledVector(flex, fScale);
           next.lerpVectors(axisAtWrist, shaft, SHAFT_BLEND[r]!).normalize();
@@ -289,26 +316,26 @@ export function createForearm(material: Material) {
           radius = CAP_RAD[section]! * scale;
           slope = CAP_SIN[section]!;
           radial = CAP_RAD[section]! / 0.036;
-        } else if (section <= 8) {
-          const offset = section * 0.25 - 1;
-          const u = 0.5 + 0.5 * offset * (1 - bendBias * (1 - offset * offset));
-          const mu = 1 - u;
-          centre.set(
-            mu * mu * v0.x + 2 * mu * u * elbow.x + u * u * v2.x,
-            mu * mu * v0.y + 2 * mu * u * elbow.y + u * u * v2.y,
-            mu * mu * v0.z + 2 * mu * u * elbow.z + u * u * v2.z,
-          );
-          next
-            .set(
-              2 * mu * (elbow.x - v0.x) + 2 * u * (v2.x - elbow.x),
-              2 * mu * (elbow.y - v0.y) + 2 * u * (v2.y - elbow.y),
-              2 * mu * (elbow.z - v0.z) + 2 * u * (v2.z - elbow.z),
-            )
-            .normalize();
+        } else if (section <= BEND_SEGMENTS) {
+          if (curved) {
+            if (section === 0) next.copy(shaft);
+            else if (section === BEND_SEGMENTS) next.copy(upper);
+            else next.applyQuaternion(bendStep);
+            centre.crossVectors(next, bendAxis).multiplyScalar(bendRadius).add(pivot);
+          } else {
+            centre.lerpVectors(v0, v2, section / BEND_SEGMENTS);
+            next.lerpVectors(shaft, upper, section / BEND_SEGMENTS).normalize();
+          }
           radius = 0.036 * scale;
+          compression = spread;
         } else {
-          const t = (section - 8) / 7;
+          const t = (section - BEND_SEGMENTS) / 7;
           centre.copy(v2).addScaledVector(upper, t * 0.09);
+          if (spread && section < BEND_SEGMENTS + 4) {
+            const fade = 1 - (section - BEND_SEGMENTS) / 4;
+            compression = spread * fade * fade * (3 - 2 * fade);
+            centre.addScaledVector(upperOffset, (1 - COMPRESSION) * compression);
+          }
           // Follow the plane of elbow flexion, independent of forearm roll.
           const arch = 4 * t * (1 - t);
           centre.addScaledVector(inward, arch * arch);
@@ -328,6 +355,7 @@ export function createForearm(material: Material) {
         deep.applyQuaternion(transport);
         tangent.copy(next);
 
+        const shrink = COMPRESSION * compression;
         const rimBlend = r < 5 ? RIM_WEIGHT[r]! : 0;
         const base = r * SIDES * 3;
         const cx = centre.x,
@@ -343,8 +371,8 @@ export function createForearm(material: Material) {
           const c = COS_PHI[s]!;
           const sn = SIN_PHI[s]!;
           const i = r * SIDES + s;
-          const x = section < 0 ? sectionX[i]! : radius * c;
-          const z = section < 0 ? sectionZ[i]! : radius * sn;
+          const x = (section < 0 ? sectionX[i]! : radius * c) - shrink * c;
+          const z = (section < 0 ? sectionZ[i]! : radius * sn) - shrink * sn;
           const idx = base + s * 3;
           posArr[idx] = cx + wx * x + dx * z;
           posArr[idx + 1] = cy + wy * x + dy * z;
@@ -368,6 +396,24 @@ export function createForearm(material: Material) {
           normArr[idx] = nx;
           normArr[idx + 1] = ny;
           normArr[idx + 2] = nz;
+        }
+      }
+      // The precomputed shaft normals assume a straight axis. Refit only the displaced rings.
+      if (spread) {
+        for (let section = -12; section <= BEND_SEGMENTS + 4; section++) {
+          if (section > 0 && section < BEND_SEGMENTS) continue;
+          const base = (FOREARM_RINGS + section) * SIDES;
+          for (let s = 0; s < SIDES; s++) {
+            const i = base + s;
+            wide
+              .fromBufferAttribute(positions, base + ((s + 1) % SIDES))
+              .sub(rim.fromBufferAttribute(positions, base + ((s + SIDES - 1) % SIDES)));
+            tangent.fromBufferAttribute(positions, i + SIDES).sub(rim.fromBufferAttribute(positions, i - SIDES));
+            wide
+              .cross(tangent)
+              .normalize()
+              .toArray(normArr, 3 * i);
+          }
         }
       }
       positions.needsUpdate = true;
