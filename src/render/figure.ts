@@ -74,7 +74,7 @@ function eyelids(mesh: Mesh) {
   };
 }
 
-export function createFigure(scene: Object3D) {
+export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
   const shortHair = scene.getObjectByName("Hair")!;
@@ -113,6 +113,7 @@ export function createFigure(scene: Object3D) {
     for (const head of [male, female]) {
       if (!(head instanceof Mesh) || !head.material.map) continue;
       // The two portraits share one atlas per head in both detail levels.
+      head.material.map.anisotropy = portraitAnisotropy;
       head.material.map.repeat.x = 0.5;
       head.material.map.offset.x = asl ? 0.5 : 0;
     }

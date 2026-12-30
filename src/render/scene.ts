@@ -90,7 +90,7 @@ export async function createSignerScene(
     });
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
-  const figure = createFigure(body.scene);
+  const figure = createFigure(body.scene, profile.lite ? 1 : 2);
   const skin = new MeshStandardMaterial({ color: 0xb98166, emissive: 0x25120d, roughness: 0.65, vertexColors: true });
 
   const bind = {} as Skeleton;
