@@ -55,7 +55,7 @@ function eyelids(mesh: Mesh) {
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
     if (tips.length) {
-      const angle = amount * 68 * MathUtils.DEG2RAD;
+      const angle = (amount * Math.PI) / 2;
       const sin = Math.sin(angle);
       const cos = Math.cos(angle) - 1;
       for (const { i, y, z, dy, rise, depth } of tips) {
