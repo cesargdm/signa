@@ -64,9 +64,9 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xf4f8ff, 0xfff2ef, 1.05));
-  const sun = new DirectionalLight(0xfffaf8, 3.28);
-  sun.position.set(-0.76, 0.46, 1);
+  scene.add(new HemisphereLight(0xf4f8ff, 0xfff2ef, 1.65));
+  const sun = new DirectionalLight(0xfffaf8, 2.62);
+  sun.position.set(-0.84, 0.45, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
@@ -74,9 +74,6 @@ export async function createSignerScene(
   sun.shadow.intensity = 0.49;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const rim = new DirectionalLight(0xfff4e9, 1.48);
-  rim.position.set(2.8, 2.15, -1);
-  scene.add(rim);
 
   const loader = new GLTFLoader();
   // React Native can't build a Blob from bytes, so GLTFLoader can't read the embedded images there.
@@ -247,7 +244,6 @@ export async function createSignerScene(
       const own = view === "own";
       body.scene.visible = !own;
       sun.position.z = own ? -1 : 1;
-      rim.position.z = -sun.position.z;
       const length = camera.position.distanceTo(centre);
       camera.position
         .set(...VIEWS[view])
