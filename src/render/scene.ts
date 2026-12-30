@@ -64,18 +64,18 @@ export async function createSignerScene(
   camera.position.set(0, 0.1, 1.75);
   const centre = BODY.clone();
   camera.lookAt(centre);
-  scene.add(new HemisphereLight(0xf4f8ff, 0xfff2ef, 1.18));
-  const sun = new DirectionalLight(0xfffaf8, 2.98);
-  sun.position.set(-0.68, 0.24, 1);
+  scene.add(new HemisphereLight(0xf4f8ff, 0xfff2ef, 1.05));
+  const sun = new DirectionalLight(0xfffaf8, 3.28);
+  sun.position.set(-0.76, 0.46, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.5 });
   sun.shadow.normalBias = 0.0018;
-  sun.shadow.intensity = 0.55;
+  sun.shadow.intensity = 0.49;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const rim = new DirectionalLight(0xe4eeff, 2.25);
-  rim.position.set(0.96, 0.93, -0.62);
+  const rim = new DirectionalLight(0xe4eeff, 2.95);
+  rim.position.set(0.78, 0.49, -1);
   scene.add(rim);
 
   const loader = new GLTFLoader();
