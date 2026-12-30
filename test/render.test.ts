@@ -294,10 +294,11 @@ describe("figure selection and motion", () => {
             new Vector3()
               .fromBufferAttribute(lashes, center[0]!)
               .distanceTo(new Vector3().fromBufferAttribute(lashes, center.at(-1)!));
-          return { length, rest: length() };
+          return { length, rest: length(), root: center[0]! };
         });
-        for (const amount of [0.5, closed]) {
+        for (const amount of [0.5, 0.8, closed]) {
           figure.animateFace(amount, -3, 0);
+          expect(lashes.getY(rows[0]!.root)).toBeGreaterThan(lashes.getY(rows[1]!.root));
           for (const row of rows) expect(Math.abs(row.length() - row.rest)).toBeLessThan(0.0001);
         }
         scene.updateMatrixWorld(true);

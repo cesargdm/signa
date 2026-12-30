@@ -9,6 +9,7 @@ function eyelids(mesh: Mesh) {
   const female = mesh.name === "lash1" || mesh.name === "FemaleFace";
   const upper = female ? 0.30965 : 0.309;
   const tips: { i: number; y: number; z: number; dy: number; rise: number; depth: number }[] = [];
+  const lower: typeof tips = [];
   const position = mesh.geometry.getAttribute("position");
   const color = mesh.geometry.getAttribute("color");
   const crease: { i: number; r: number; g: number; b: number; light: number }[] = [];
@@ -28,9 +29,18 @@ function eyelids(mesh: Mesh) {
       const weight = 1 - MathUtils.smoothstep(Math.abs(corner), 0.4, 0.94);
       if (top) {
         const root = upper - 0.006 * corner * corner;
-        tips.push({ i, y, z, dy: (seam - root) * weight, rise: (y - root) * weight, depth: (z - cornea) * weight });
+        tips.push({
+          i,
+          y,
+          z,
+          dy: (seam - root) * weight,
+          rise: (y - root) * weight,
+          depth: (z - cornea - 0.0004) * weight,
+        });
       } else {
-        lids.push({ i, y, z, dy: 0.0013 * weight, dz: 0.0008 * weight });
+        // The lower lashes fold under the upper row as the margins meet.
+        const root = 0.3017 + 0.003 * corner * corner;
+        lower.push({ i, y, z, dy: 0.0006 * weight, rise: (y - root) * weight, depth: (z - cornea + 0.0009) * weight });
       }
       continue;
     }
@@ -52,16 +62,19 @@ function eyelids(mesh: Mesh) {
     }
     lids.push({ i, y, z, dy: (seam + overlap - rim + 0.0007 * unfold) * weight, dz: Math.max(0, cornea - z) * weight });
   }
+  function rotate(row: typeof tips, amount: number, angle: number) {
+    const sin = Math.sin(angle);
+    const cos = Math.cos(angle) - 1;
+    for (const { i, y, z, dy, rise, depth } of row) {
+      position.setY(i, y + dy * amount + rise * cos - depth * sin);
+      position.setZ(i, z + rise * sin + depth * cos);
+    }
+  }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
     if (tips.length) {
-      const angle = (amount * Math.PI) / 2;
-      const sin = Math.sin(angle);
-      const cos = Math.cos(angle) - 1;
-      for (const { i, y, z, dy, rise, depth } of tips) {
-        position.setY(i, y + dy * amount + rise * cos - depth * sin);
-        position.setZ(i, z + rise * sin + depth * cos);
-      }
+      rotate(tips, amount, (amount * Math.PI) / 2);
+      rotate(lower, amount, amount * 50 * MathUtils.DEG2RAD);
     }
     if (crease.length) {
       for (const { i, r, g, b, light } of crease) {
