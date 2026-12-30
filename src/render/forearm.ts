@@ -41,6 +41,7 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
   SHAFT_T[r] = t;
   const taper = Math.sin(Math.PI * t);
   const tendons = Math.sin(Math.PI * Math.min(1, t / 0.5)) ** 2;
+  const wrist = Math.sin(Math.PI * Math.min(1, r / 8)) ** 2;
   const elbowBlend = Math.max(0, 4 * t - 3) ** 2;
   const a = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * taper;
   const b = 0.0197 + 0.013 * t + 0.007 * bulge;
@@ -48,7 +49,9 @@ for (let r = 0; r < FOREARM_RINGS; r++) {
     const c = COS_PHI[s]!;
     const sn = SIN_PHI[s]!;
     const ridge = Math.exp(-(((c - 0.2 + 0.28 * t) / 0.21) ** 2));
+    const styloid = c > 0 ? 0.0016 * (1 - r / 8) : 0.0018 * (1 - sn);
     const relief =
+      wrist * (styloid * c ** 6 - 0.0008 * sn ** 2 + 0.0007 * ridge) +
       taper * (0.0014 * c - 0.002 * sn * c + 0.002 * (4 * c ** 3 - 3 * c)) +
       tendons * (0.0013 * ridge - 0.0006 * sn ** 2);
     SECTION_X[r * SIDES + s] = c * ((a + relief) * (1 - elbowBlend) + 0.036 * elbowBlend);
