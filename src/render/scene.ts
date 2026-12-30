@@ -74,8 +74,8 @@ export async function createSignerScene(
   sun.shadow.intensity = 0.49;
   sun.shadow.radius = 4;
   scene.add(sun);
-  const rim = new DirectionalLight(0xe4eeff, 2.95);
-  rim.position.set(0.78, 0.49, -1);
+  const rim = new DirectionalLight(0xfff4e9, 1.48);
+  rim.position.set(2.8, 2.15, -1);
   scene.add(rim);
 
   const loader = new GLTFLoader();
