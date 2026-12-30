@@ -272,15 +272,28 @@ describe("figure selection and motion", () => {
         const lashes = (scene.getObjectByName(face === "male" ? "lash0" : "lash1") as Mesh).geometry.getAttribute(
           "position",
         );
-        const tip = Array.from({ length: lashes.count }, (_, i) => i).reduce((a, b) =>
-          lashes.getZ(a) > lashes.getZ(b) ? a : b,
-        );
+        const indices = Array.from({ length: lashes.count }, (_, i) => i);
+        const tip = indices.reduce((a, b) => (lashes.getZ(a) > lashes.getZ(b) ? a : b));
         const openTip = lashes.getY(tip);
         const openDepth = lashes.getZ(tip);
         const fold = open.findIndex(
           (y, i) => Math.abs(position.getX(i) - 0.029) < 0.004 && y > 0.3095 && y < 0.3116 && position.getZ(i) > 0.086,
         );
-        figure.animateFace(closed, -3);
+        const rows = [true, false].map((upper) => {
+          const center = indices.filter(
+            (i) => Math.abs(lashes.getX(i) - 0.029) < 0.001 && lashes.getY(i) > 0.306 === upper,
+          );
+          center.sort((a, b) => lashes.getZ(a) - lashes.getZ(b));
+          const length = () =>
+            new Vector3()
+              .fromBufferAttribute(lashes, center[0]!)
+              .distanceTo(new Vector3().fromBufferAttribute(lashes, center.at(-1)!));
+          return { length, rest: length() };
+        });
+        for (const amount of [0.5, closed]) {
+          figure.animateFace(amount, -3);
+          for (const row of rows) expect(Math.abs(row.length() - row.rest)).toBeLessThan(0.0001);
+        }
         scene.updateMatrixWorld(true);
         const ray = new Raycaster(new Vector3(0.031, 0.30275, 0.15), new Vector3(0, 0, -1));
         expect(ray.intersectObjects([scene.getObjectByName(name)!, eyes], false)[0]?.object.name).toBe(name);
