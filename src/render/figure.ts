@@ -19,11 +19,14 @@ function eyelids(mesh: Mesh) {
     const weight =
       (1 - MathUtils.smoothstep(Math.abs(corner), 0.8, 1.22)) *
       (1 - MathUtils.smoothstep(Math.abs(y - 0.306), 0.0056, 0.012));
+    if (!weight) continue;
     const cornea = 0.088 - 0.01 * corner * corner;
     // At closure the projecting lash rotates 45° down around its root on the lid.
     const drop = lashes ? Math.max(0, z - cornea) * Math.SQRT1_2 : 0;
     const closedZ = lashes ? cornea + drop : Math.max(z, cornea);
-    lids.push({ i, y, z, dy: (seam - drop - y) * weight, dz: (closedZ - z) * weight });
+    // The fold above the upper rim travels with it instead of collapsing into the seam.
+    const rim = lashes ? y : Math.min(y, 0.30925);
+    lids.push({ i, y, z, dy: (seam - drop - rim) * weight, dz: (closedZ - z) * weight });
   }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
