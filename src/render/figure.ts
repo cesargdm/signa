@@ -20,9 +20,10 @@ function eyelids(mesh: Mesh) {
       (1 - MathUtils.smoothstep(Math.abs(corner), 0.8, 1.22)) *
       (1 - MathUtils.smoothstep(Math.abs(y - 0.306), 0.0056, 0.012));
     const cornea = 0.088 - 0.01 * corner * corner;
-    // Lash tips project past the lid and sweep down as it closes.
-    const drop = lashes ? Math.max(0, z - cornea) * 0.36 : 0;
-    lids.push({ i, y, z, dy: (seam - drop - y) * weight, dz: Math.max(0, cornea - z) * weight });
+    // At closure the projecting lash rotates 45° down around its root on the lid.
+    const drop = lashes ? Math.max(0, z - cornea) * Math.SQRT1_2 : 0;
+    const closedZ = lashes ? cornea + drop : Math.max(z, cornea);
+    lids.push({ i, y, z, dy: (seam - drop - y) * weight, dz: (closedZ - z) * weight });
   }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
