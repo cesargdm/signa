@@ -100,7 +100,7 @@ describe("core/contacts: fitPose and flexFingers", () => {
 });
 
 describe("figure selection and motion", () => {
-  test("hair covers the scalp and clears the shirt on both detail levels", async () => {
+  test("hair faces outward at the crown, covers the scalp and clears the shirt on both detail levels", async () => {
     for (const model of ["signer", "signer-lite"]) {
       const { scene } = await new GLTFLoader().parseAsync(
         await Bun.file("src/render/" + model + ".glb").arrayBuffer(),
@@ -108,6 +108,10 @@ describe("figure selection and motion", () => {
       );
       scene.updateMatrixWorld(true);
       const hair = scene.getObjectByName("Hair")!;
+      for (const z of [-0.015, 0.01, 0.015]) {
+        const ray = new Raycaster(new Vector3(-0.015, 0.5, z), new Vector3(0, -1, 0));
+        expect(ray.intersectObject(hair, false)[0]!.face!.normal.y).toBeGreaterThan(0);
+      }
       const face = scene.getObjectByName("Face")!;
       for (const side of [-1, 1]) {
         for (const y of [0.322, 0.333, 0.345]) {
