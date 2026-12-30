@@ -259,8 +259,11 @@ export async function createSignerScene(
       _around.makeSafe();
       camera.position.setFromSpherical(_around).add(centre);
     },
-    render({ state, torsoTurn, blink }: Pick<MotionStep, "state" | "torsoTurn"> & { blink: number }, closeUp = false) {
-      figure.animateFace(blink, torsoTurn);
+    render(
+      { state, torsoTurn, headTurn, blink }: Pick<MotionStep, "state" | "torsoTurn" | "headTurn"> & { blink: number },
+      closeUp = false,
+    ) {
+      figure.animateFace(blink, torsoTurn, headTurn);
       dominant.update(state.hand);
       other.update(state.other);
       signer.rotation.y = (state.view + torsoTurn) * MathUtils.DEG2RAD;

@@ -84,14 +84,16 @@ export function createFigure(scene: Object3D) {
   const shirt = scene.getObjectByName("Jersey");
   let lids: ReturnType<typeof eyelids>[] | undefined;
   let lastBlink = 0;
-  function animateFace(amount: number, torsoTurn: number) {
+  function animateFace(amount: number, torsoTurn: number, headTurn: number) {
+    const head = female.visible ? female : male;
+    const hair = female.visible ? longHair : shortHair;
+    head.rotation.y = hair.rotation.y = headTurn * MathUtils.DEG2RAD;
     const eyes = female.visible ? femaleEyes : maleEyes;
     // Both eyes share a mesh. Approximate the iris arc over ±3° without rotating one eye into its socket.
-    if (eyes) eyes.position.x = -0.014 * torsoTurn * MathUtils.DEG2RAD;
+    if (eyes) eyes.position.x = -0.014 * (torsoTurn + headTurn) * MathUtils.DEG2RAD;
     if (amount === lastBlink) return;
     lastBlink = amount;
     if (!lids) {
-      const head = female.visible ? female : male;
       lids = [head, ...head.children.filter((child) => child.name.startsWith("lash"))]
         .filter((part): part is Mesh => part instanceof Mesh)
         .map(eyelids);
@@ -165,7 +167,7 @@ export function createFigure(scene: Object3D) {
     },
     scene,
     setFace(face: string, language = "lsm") {
-      animateFace(0, 0);
+      animateFace(0, 0, 0);
       lids = undefined;
       asl = language === "asl";
       selectPortrait();
