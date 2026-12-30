@@ -12,6 +12,7 @@ type Env = { ASSETS: { fetch(request: Request | URL): Promise<Response> } };
 let ready: Promise<void> | undefined;
 let signs: Signs | undefined;
 
+const entryBundle = /\/_expo\/static\/js\/web\/index-[a-f0-9]{32}\.js/;
 const html = { "Content-Type": "text/html; charset=utf-8" };
 
 async function card(text: string, lang: string) {
@@ -60,6 +61,23 @@ export default {
       if (Object.hasOwn(data.signs, sign.word)) return wordPage(await app(), data, sign.word, sign.lang);
     }
     const page = await env.ASSETS.fetch(request);
+    // During a rollout, the HTML may still reference the previous entry bundle (#148).
+    if (
+      page.status === 404 &&
+      request.method === "GET" &&
+      request.headers.get("Sec-Fetch-Dest") === "script" &&
+      pathname.match(entryBundle)?.[0] === pathname
+    ) {
+      const shell = await app();
+      if (!shell.ok) return page;
+      const current = (await shell.text()).match(entryBundle)?.[0];
+      if (!current || current === pathname) return page;
+      const bundle = await env.ASSETS.fetch(new URL(current, request.url));
+      if (!bundle.ok) return page;
+      const response = new Response(bundle.body, bundle);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
     if (!page.ok) return page;
     if (text) return withCard(page, text, lang);
     return pathname === "/" ? homePage(page, "lsm") : page;

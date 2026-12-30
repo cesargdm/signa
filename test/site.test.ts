@@ -1,7 +1,35 @@
 import { expect, test } from "bun:test";
 import { canUpgrade } from "../src/render/models";
+import worker from "../worker";
 
 const html = await Bun.file("public/index.html").text();
+
+test("a stale signer page can load the current entry without caching it under the previous hash", async () => {
+  const current = "/_expo/static/js/web/index-11111111111111111111111111111111.js";
+  const stale = current.replaceAll("1", "2");
+  const assets = new Map([
+    ["/", `<script src="${current}" defer></script>`],
+    [current, "signer()"],
+  ]);
+  const env = {
+    ASSETS: {
+      async fetch(request: Request | URL) {
+        const body = assets.get(new URL(request instanceof URL ? request : request.url).pathname);
+        return new Response(body, { status: body ? 200 : 404 });
+      },
+    },
+  };
+  const load = (path: string, dest = "script") =>
+    worker.fetch(new Request("https://signa.cesargdm.com" + path, { headers: { "Sec-Fetch-Dest": dest } }), env);
+  const recovered = await load(stale);
+  expect(await recovered.text()).toBe("signer()");
+  expect(recovered.headers.get("Cache-Control")).toBe("no-store");
+  expect((await load(stale, "empty")).status).toBe(404);
+  expect((await load(stale + ".map")).status).toBe(404);
+  expect((await load(current)).headers.has("Cache-Control")).toBe(false);
+  assets.delete(current);
+  expect((await load(stale)).status).toBe(404);
+});
 
 test("every file the page and manifest point to on our domain exists", async () => {
   const manifest = await Bun.file("public/site.webmanifest").json();
