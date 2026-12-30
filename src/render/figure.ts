@@ -5,7 +5,9 @@ import { FEMALE_ARM_SCALE } from "./forearm";
 export const SLEEVE_REST = { x: 0.568, y: -0.823 };
 
 function eyelids(mesh: Mesh) {
-  const lashes = mesh.name.startsWith("lash");
+  const lashUV = mesh.name.startsWith("lash") && mesh.geometry.getAttribute("uv");
+  const upper = mesh.name === "lash1" ? 0.30965 : 0.309;
+  const tips: { i: number; y: number; z: number; dy: number; rise: number; depth: number }[] = [];
   const position = mesh.geometry.getAttribute("position");
   const lids: { i: number; y: number; z: number; dy: number; dz: number }[] = [];
   for (let i = 0; i < position.count; i++) {
@@ -16,22 +18,40 @@ function eyelids(mesh: Mesh) {
     const corner = (x - 0.029) / 0.016;
     // Both rigs share eye centers at ±29 mm. The upper lid travels farther over the cornea.
     const seam = 0.3026 + 0.0026 * corner * corner;
+    const cornea = 0.088 - 0.01 * corner * corner;
+    if (lashUV) {
+      // The two eyes occupy staggered rows in the lash atlas. Their corners overlap in Y.
+      const top = lashUV.getY(i) < (position.getX(i) < 0 ? 0.4 : 0.65);
+      const weight = 1 - MathUtils.smoothstep(Math.abs(corner), 0.4, 0.94);
+      if (top) {
+        const root = upper - 0.006 * corner * corner;
+        tips.push({ i, y, z, dy: (seam - root) * weight, rise: (y - root) * weight, depth: (z - cornea) * weight });
+      } else {
+        lids.push({ i, y, z, dy: 0.0013 * weight, dz: 0.0008 * weight });
+      }
+      continue;
+    }
     const weight =
       (1 - MathUtils.smoothstep(Math.abs(corner), 0.8, 1.22)) *
       (1 - MathUtils.smoothstep(Math.abs(y - 0.306), 0.0056, 0.012));
     if (!weight) continue;
-    const cornea = 0.088 - 0.01 * corner * corner;
-    // At closure the projecting lash rotates 45° down around its root on the lid.
-    const drop = lashes ? Math.max(0, z - cornea) * Math.SQRT1_2 : 0;
-    const closedZ = lashes ? cornea + drop : Math.max(z, cornea);
     // The fold above the upper rim travels with it instead of collapsing into the seam.
-    const rim = lashes ? y : Math.min(y, 0.30925);
+    const rim = Math.min(y, 0.30925);
     // Cover submillimeter gaps between the differently tessellated lid margins.
-    const overlap = y < seam && !lashes ? 0.00015 : 0;
-    lids.push({ i, y, z, dy: (seam + overlap - drop - rim) * weight, dz: (closedZ - z) * weight });
+    const overlap = y < seam ? 0.00015 : 0;
+    lids.push({ i, y, z, dy: (seam + overlap - rim) * weight, dz: Math.max(0, cornea - z) * weight });
   }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
+    if (tips.length) {
+      const angle = amount * 68 * MathUtils.DEG2RAD;
+      const sin = Math.sin(angle);
+      const cos = Math.cos(angle) - 1;
+      for (const { i, y, z, dy, rise, depth } of tips) {
+        position.setY(i, y + dy * amount + rise * cos - depth * sin);
+        position.setZ(i, z + rise * sin + depth * cos);
+      }
+    }
     position.needsUpdate = true;
   };
 }
