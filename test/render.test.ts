@@ -272,7 +272,11 @@ describe("figure selection and motion", () => {
         );
         const openTip = lashes.getY(tip);
         const openDepth = lashes.getZ(tip);
+        const fold = open.findIndex(
+          (y, i) => Math.abs(position.getX(i) - 0.029) < 0.004 && y > 0.3095 && y < 0.3116 && position.getZ(i) > 0.086,
+        );
         figure.animateFace(closed, -3);
+        expect(position.getY(fold)).toBeGreaterThan(0.3028);
         expect(lashes.getY(tip)).toBeLessThan(0.302);
         expect(lashes.getZ(tip)).toBeLessThan(openDepth - 0.001);
         expect(eyes.position.x).toBeGreaterThan(0);
