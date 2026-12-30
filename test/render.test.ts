@@ -267,12 +267,15 @@ describe("figure selection and motion", () => {
           lashes.getZ(a) > lashes.getZ(b) ? a : b,
         );
         const openTip = lashes.getY(tip);
+        const openDepth = lashes.getZ(tip);
         figure.animateFace(closed, -3);
         expect(lashes.getY(tip)).toBeLessThan(0.302);
+        expect(lashes.getZ(tip)).toBeLessThan(openDepth - 0.001);
         expect(eyes.position.x).toBeGreaterThan(0);
         expect(open.some((y, i) => y - position.getY(i) > 0.005)).toBe(true);
         figure.setFace(face === "male" ? "female" : "male");
         expect(lashes.getY(tip)).toBe(openTip);
+        expect(lashes.getZ(tip)).toBe(openDepth);
         expect(eyes.position.x).toBeCloseTo(0, 7);
         expect(open.every((y, i) => y === position.getY(i))).toBe(true);
       }
