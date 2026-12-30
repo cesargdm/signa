@@ -6,9 +6,12 @@ export const SLEEVE_REST = { x: 0.568, y: -0.823 };
 
 function eyelids(mesh: Mesh) {
   const lashUV = mesh.name.startsWith("lash") && mesh.geometry.getAttribute("uv");
-  const upper = mesh.name === "lash1" ? 0.30965 : 0.309;
+  const female = mesh.name === "lash1" || mesh.name === "FemaleFace";
+  const upper = female ? 0.30965 : 0.309;
   const tips: { i: number; y: number; z: number; dy: number; rise: number; depth: number }[] = [];
   const position = mesh.geometry.getAttribute("position");
+  const color = mesh.geometry.getAttribute("color");
+  const crease: { i: number; r: number; g: number; b: number; light: number }[] = [];
   const lids: { i: number; y: number; z: number; dy: number; dz: number }[] = [];
   for (let i = 0; i < position.count; i++) {
     const x = Math.abs(position.getX(i));
@@ -38,8 +41,16 @@ function eyelids(mesh: Mesh) {
     // The fold above the upper rim travels with it instead of collapsing into the seam.
     const rim = Math.min(y, 0.30925);
     // Cover submillimeter gaps between the differently tessellated lid margins.
-    const overlap = y < seam ? 0.00015 : 0;
-    lids.push({ i, y, z, dy: (seam + overlap - rim) * weight, dz: Math.max(0, cornea - z) * weight });
+    const overlap = y < seam ? (female ? 0.00055 : 0.00015) : 0;
+    const fold = MathUtils.smoothstep(y + 0.004 * corner * corner, upper + 0.001, upper + 0.006);
+    // Fade the baked crease shadow as the fold opens across the closed lid.
+    const unfold = 4 * fold * (1 - fold);
+    if (color && unfold && z > 0.08) {
+      const r = color.getX(i);
+      const light = (unfold * weight * Math.max(0, 0.68 - r)) / Math.max(0.1, r);
+      if (light) crease.push({ i, r, g: color.getY(i), b: color.getZ(i), light });
+    }
+    lids.push({ i, y, z, dy: (seam + overlap - rim + 0.0007 * unfold) * weight, dz: Math.max(0, cornea - z) * weight });
   }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
@@ -51,6 +62,13 @@ function eyelids(mesh: Mesh) {
         position.setY(i, y + dy * amount + rise * cos - depth * sin);
         position.setZ(i, z + rise * sin + depth * cos);
       }
+    }
+    if (crease.length) {
+      for (const { i, r, g, b, light } of crease) {
+        const gain = 1 + amount * light;
+        color.setXYZ(i, r * gain, g * gain, b * gain);
+      }
+      color.needsUpdate = true;
     }
     position.needsUpdate = true;
   };

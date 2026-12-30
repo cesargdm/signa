@@ -264,7 +264,10 @@ describe("figure selection and motion", () => {
         ["female", "FemaleFace"],
       ] as const) {
         figure.setFace(face);
-        const position = (scene.getObjectByName(name) as Mesh).geometry.getAttribute("position");
+        const head = scene.getObjectByName(name) as Mesh;
+        const position = head.geometry.getAttribute("position");
+        const colors = head.geometry.getAttribute("color").array;
+        const restingColors = colors.slice();
         const open = Array.from({ length: position.count }, (_, i) => position.getY(i));
         const eyes = scene.getObjectByName(face === "male" ? "Eyes0" : "Eyes1")!;
         figure.animateFace(0, 3);
@@ -295,14 +298,23 @@ describe("figure selection and motion", () => {
           for (const row of rows) expect(Math.abs(row.length() - row.rest)).toBeLessThan(0.0001);
         }
         scene.updateMatrixWorld(true);
-        const ray = new Raycaster(new Vector3(0.031, 0.30275, 0.15), new Vector3(0, 0, -1));
-        expect(ray.intersectObjects([scene.getObjectByName(name)!, eyes], false)[0]?.object.name).toBe(name);
+        const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
+        for (const [x, y] of [
+          [0.031, 0.30275],
+          [0.0285, 0.303],
+          [-0.0275, 0.303],
+        ] as const) {
+          ray.ray.origin.set(x, y, 0.15);
+          expect(ray.intersectObjects([head, eyes], false)[0]?.object.name).toBe(name);
+        }
+        expect(colors).not.toEqual(restingColors);
         expect(position.getY(fold)).toBeGreaterThan(0.3028);
         expect(lashes.getY(tip)).toBeLessThan(0.302);
         expect(lashes.getZ(tip)).toBeLessThan(openDepth - 0.001);
         expect(eyes.position.x).toBeGreaterThan(0);
         expect(open.some((y, i) => y - position.getY(i) > 0.005)).toBe(true);
         figure.setFace(face === "male" ? "female" : "male");
+        expect(colors).toEqual(restingColors);
         expect(lashes.getY(tip)).toBe(openTip);
         expect(lashes.getZ(tip)).toBe(openDepth);
         expect(eyes.position.x).toBeCloseTo(0, 7);
