@@ -270,7 +270,10 @@ describe("figure selection and motion", () => {
         const restingColors = colors.slice();
         const open = Array.from({ length: position.count }, (_, i) => position.getY(i));
         const eyes = scene.getObjectByName(face === "male" ? "Eyes0" : "Eyes1")!;
-        figure.animateFace(0, 3);
+        figure.animateFace(0, 3, -1);
+        const hair = scene.getObjectByName(face === "male" ? "Hair" : "LongHair")!;
+        expect(head.rotation.y).toBeLessThan(0);
+        expect(hair.rotation.y).toBe(head.rotation.y);
         expect(eyes.position.x).toBeLessThan(0);
         const lashes = (scene.getObjectByName(face === "male" ? "lash0" : "lash1") as Mesh).geometry.getAttribute(
           "position",
@@ -294,7 +297,7 @@ describe("figure selection and motion", () => {
           return { length, rest: length() };
         });
         for (const amount of [0.5, closed]) {
-          figure.animateFace(amount, -3);
+          figure.animateFace(amount, -3, 0);
           for (const row of rows) expect(Math.abs(row.length() - row.rest)).toBeLessThan(0.0001);
         }
         scene.updateMatrixWorld(true);
@@ -504,6 +507,10 @@ test("the shoulders turn between signs without rocking on repeated strokes", () 
   expect(between).toBeGreaterThan(0);
   expect(between).toBeLessThan(reach.torsoTurn);
   for (const step of steps.slice(next)) expect(step.torsoTurn).toBe(reach.torsoTurn);
+  expect(reach.headTurn).toBe(0);
+  const pointing = figureTimeline(bind, translate("yo", languages.lsm))[0]!;
+  expect(pointing.headTurn).toBeLessThan(0);
+  expect(pointing.torsoTurn + pointing.headTurn).toBeGreaterThan(0);
   const spelling = figureTimeline(bind, translate("xyz", languages.lsm));
   expect(new Set(spelling.map((step) => step.torsoTurn)).size).toBe(1);
 });

@@ -92,6 +92,7 @@ test("PAPÁ to CAMA clears the face without shifting the contact poses", async (
     ...step,
     state: clearBody(step.state),
     torsoTurn: 0,
+    headTurn: 0,
     startsSign: i === 0 || step.label !== authored[i - 1]!.label,
   }));
   const last = steps.at(-1)!;
