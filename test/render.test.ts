@@ -508,6 +508,7 @@ test("the shoulders turn between signs without rocking on repeated strokes", () 
   expect(between).toBeLessThan(reach.torsoTurn);
   for (const step of steps.slice(next)) expect(step.torsoTurn).toBe(reach.torsoTurn);
   expect(reach.headTurn).toBe(0);
+  expect(figureTimeline(bind, translate("cuello", languages.lsm))[0]!.headTurn).toBe(0);
   const pointing = figureTimeline(bind, translate("yo", languages.lsm))[0]!;
   expect(pointing.headTurn).toBeLessThan(0);
   expect(pointing.torsoTurn + pointing.headTurn).toBeGreaterThan(0);

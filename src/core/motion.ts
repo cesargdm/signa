@@ -33,6 +33,8 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
       const pose = clearBody(fitted);
       // Reserve the head radius plus finger reach for either hand throughout the word.
       nearFace ||=
+        frame.at?.place === "neck" ||
+        frame.other?.at?.place === "neck" ||
         pose.hand.position.distanceToSquared(headCenter) < 0.35 ** 2 ||
         pose.other.position.distanceToSquared(headCenter) < 0.35 ** 2;
       reach += pose.hand.elbow.z - pose.other.elbow.z;
