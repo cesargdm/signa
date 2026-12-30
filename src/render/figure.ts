@@ -26,7 +26,9 @@ function eyelids(mesh: Mesh) {
     const closedZ = lashes ? cornea + drop : Math.max(z, cornea);
     // The fold above the upper rim travels with it instead of collapsing into the seam.
     const rim = lashes ? y : Math.min(y, 0.30925);
-    lids.push({ i, y, z, dy: (seam - drop - rim) * weight, dz: (closedZ - z) * weight });
+    // Cover submillimeter gaps between the differently tessellated lid margins.
+    const overlap = y < seam && !lashes ? 0.00015 : 0;
+    lids.push({ i, y, z, dy: (seam + overlap - drop - rim) * weight, dz: (closedZ - z) * weight });
   }
   return (amount: number) => {
     for (const { i, y, z, dy, dz } of lids) position.setY(i, y + dy * amount).setZ(i, z + dz * amount);
@@ -43,13 +45,13 @@ export function createFigure(scene: Object3D) {
   const femaleEyes = scene.getObjectByName("Eyes1");
   const shirt = scene.getObjectByName("Jersey");
   let lids: ReturnType<typeof eyelids>[] | undefined;
-  let blinking = false;
+  let lastBlink = 0;
   function animateFace(amount: number, torsoTurn: number) {
     const eyes = female.visible ? femaleEyes : maleEyes;
     // Both eyes share a mesh. Approximate the iris arc over ±3° without rotating one eye into its socket.
     if (eyes) eyes.position.x = -0.014 * torsoTurn * MathUtils.DEG2RAD;
-    if (!amount && !blinking) return;
-    blinking = amount > 0;
+    if (amount === lastBlink) return;
+    lastBlink = amount;
     if (!lids) {
       const head = female.visible ? female : male;
       lids = [head, ...head.children.filter((child) => child.name.startsWith("lash"))]
@@ -117,7 +119,7 @@ export function createFigure(scene: Object3D) {
     animateFace,
     retireShirt(retired: Set<BufferGeometry>) {
       lids = undefined;
-      blinking = false;
+      lastBlink = 0;
       if (original) retired.add(original);
       if (fitted) retired.add(fitted);
       selectPortrait();

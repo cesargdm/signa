@@ -60,7 +60,8 @@ export function sampleFigure(steps: MotionStep[], time: number) {
     const next = steps[index]!;
     if (sinceBlink >= 3500 && next.startsSign && next.word !== (step.wordEnd ?? step.word)) {
       sinceBlink = 0;
-      if (next.travel >= 240 && time < 240) blink = ease(time < 90 ? time / 90 : (240 - time) / 150);
+      // Keep the lids closed for 50 ms so even 30 fps at 1.5× samples the closure.
+      if (next.travel >= 240 && time < 240) blink = ease(Math.min(1, time / 75, (240 - time) / 115));
     }
   }
   const step = steps[index]!;

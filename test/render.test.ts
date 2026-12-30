@@ -248,6 +248,11 @@ describe("figure selection and motion", () => {
     expect(sampleFigure(steps, start)!.blink).toBe(0);
     const closed = sampleFigure(steps, start + 90)!.blink;
     expect(closed).toBe(1);
+    // At 30 fps and 1.5× speed a frame spans 50 ms of the signing timeline.
+    for (const offset of [0, 20, 35]) {
+      const samples = [0, 50, 100, 150, 200].map((t) => sampleFigure(steps, start + offset + t)!.blink);
+      expect(Math.max(...samples)).toBe(1);
+    }
     expect(sampleFigure(steps, start + steps[index]!.travel)!.blink).toBe(0);
     for (const model of ["signer", "signer-lite"]) {
       const scene = (
@@ -276,6 +281,9 @@ describe("figure selection and motion", () => {
           (y, i) => Math.abs(position.getX(i) - 0.029) < 0.004 && y > 0.3095 && y < 0.3116 && position.getZ(i) > 0.086,
         );
         figure.animateFace(closed, -3);
+        scene.updateMatrixWorld(true);
+        const ray = new Raycaster(new Vector3(0.031, 0.30275, 0.15), new Vector3(0, 0, -1));
+        expect(ray.intersectObjects([scene.getObjectByName(name)!, eyes], false)[0]?.object.name).toBe(name);
         expect(position.getY(fold)).toBeGreaterThan(0.3028);
         expect(lashes.getY(tip)).toBeLessThan(0.302);
         expect(lashes.getZ(tip)).toBeLessThan(openDepth - 0.001);
