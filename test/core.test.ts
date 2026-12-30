@@ -119,6 +119,16 @@ describe("rig: aim, orient, poseHand, thumbTarget", () => {
     expect(forced["index-finger-tip"].position.distanceTo(limit["index-finger-tip"].position)).toBeLessThan(1e-6);
   });
 
+  test("flat fingers stay ordered within one fingertip width of each other", () => {
+    const pose = poseHand(bind, shapes.flat);
+    const tips = (["index", "middle", "ring", "pinky"] as const).map((name) => pose[`${name}-finger-tip`].position.z);
+    for (let i = 1; i < tips.length; i++) {
+      const spacing = tips[i]! - tips[i - 1]!;
+      expect(spacing).toBeGreaterThan(0.012);
+      expect(spacing).toBeLessThan(0.017);
+    }
+  });
+
   test("positive spread leans a finger toward the thumb side (-z in bind coords)", () => {
     const neutral = poseHand(bind, { ...shapes.flat, index: straight(0) });
     const spreadOut = poseHand(bind, { ...shapes.flat, index: straight(15) });

@@ -40,6 +40,8 @@ export const JOINT_NAMES: readonly JointName[] = [
 ];
 
 const FINGERS: readonly FingerName[] = ["index", "middle", "ring", "pinky"];
+// Both meshes taper from knuckle to tip, so parallel fingers leave visible gaps.
+const FLAT_SPREAD: Record<FingerName, number> = { index: -5, middle: 0, ring: 4, pinky: 6.5 };
 const FINGER_CHAINS: Record<FingerName, readonly JointName[]> = {
   index: [
     "index-finger-metacarpal",
@@ -106,6 +108,10 @@ export function poseHand(bind: Skeleton, shape: HandShape): Skeleton {
     pose[name] = { position: j.position.clone(), quaternion: j.quaternion.clone() };
   }
 
+  const flat = FINGERS.every((name) => {
+    const { mcp, pip, dip, spread } = shape[name];
+    return !mcp && !pip && !dip && !spread;
+  });
   for (let f = 0; f < FINGERS.length; f++) {
     const name = FINGERS[f]!;
     const finger = shape[name];
@@ -114,11 +120,10 @@ export function poseHand(bind: Skeleton, shape: HandShape): Skeleton {
     const dip = MathUtils.clamp(finger.dip, -10, 80);
     // The collateral ligaments tighten as the knuckle closes.
     const abduction = 25 - 20 * MathUtils.smoothstep(mcp, 20, 90);
-    const spread = MathUtils.clamp(finger.spread ?? 0, -abduction, abduction);
+    const spread = flat ? FLAT_SPREAD[name] : MathUtils.clamp(finger.spread ?? 0, -abduction, abduction);
     const chain = FINGER_CHAINS[name];
     _dir.subVectors(bind[chain[4]!].position, bind[chain[1]!].position).normalize();
     _flexAxis.crossVectors(_dir, P).normalize();
-    // The bind pose is slightly splayed; remove that so spread 0 means fingers together.
     const splay = Math.atan2(_dir.dot(T), _dir.dot(F));
     _totalQ.identity();
 
