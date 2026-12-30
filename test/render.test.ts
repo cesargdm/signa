@@ -331,21 +331,31 @@ describe("render/forearm: createForearm mesh generation", () => {
     const elbow = SHOULDER.clone().add(new Vector3(0, -UPPER_ARM, 0));
     const positions = arm.mesh.geometry.getAttribute("position");
     const point = (i: number) => new Vector3().fromBufferAttribute(positions, i);
-    for (const degrees of [90, 120, 135, 150, 159]) {
-      const angle = (degrees * Math.PI) / 180;
-      const along = new Vector3(0, Math.cos(angle), -Math.sin(angle));
-      const wrist = elbow.clone().addScaledVector(along, -FOREARM_LENGTH);
-      arm.update(wrist, along, elbow, new Quaternion().setFromUnitVectors(FOREARM, along), true);
-      let longest = 0;
-      for (let i = 32 * 32; i < 40 * 32; i++) {
-        longest = Math.max(longest, point(i).distanceTo(point(i + 32)));
+    const normals = arm.mesh.geometry.getAttribute("normal");
+    const indices = arm.mesh.geometry.getIndex()!;
+    for (const female of [false, true]) {
+      for (const degrees of [0, 45, 90, 120, 135, 150, 159]) {
+        const angle = (degrees * Math.PI) / 180;
+        const along = new Vector3(0, Math.cos(angle), -Math.sin(angle));
+        const wrist = elbow.clone().addScaledVector(along, -FOREARM_LENGTH);
+        arm.update(wrist, along, elbow, new Quaternion().setFromUnitVectors(FOREARM, along), true, female);
+        let longest = 0;
+        for (let i = 30 * 32 * 6; i < 40 * 32 * 6; i += 3) {
+          const a = indices.getX(i);
+          const ab = point(indices.getX(i + 1)).sub(point(a));
+          const ac = point(indices.getX(i + 2)).sub(point(a));
+          expect(ab.cross(ac).dot(new Vector3().fromBufferAttribute(normals, a))).toBeGreaterThan(0);
+        }
+        for (let i = 30 * 32; i < 40 * 32; i++) {
+          longest = Math.max(longest, point(i).distanceTo(point(i + 32)));
+        }
+        expect(longest).toBeLessThan(0.022);
+        const middle = point(44 * 32).lerp(point(44 * 32 + 16), 0.5);
+        if (degrees) expect(middle.z).toBeGreaterThan(elbow.z);
+        expect(middle.x).toBeCloseTo(elbow.x, 5);
+        const cuff = point(47 * 32).lerp(point(47 * 32 + 16), 0.5);
+        expect(cuff.z).toBeCloseTo(elbow.z, 5);
       }
-      expect(longest).toBeLessThan(0.022);
-      const middle = point(44 * 32).lerp(point(44 * 32 + 16), 0.5);
-      expect(middle.z).toBeGreaterThan(elbow.z);
-      expect(middle.x).toBeCloseTo(elbow.x, 5);
-      const cuff = point(47 * 32).lerp(point(47 * 32 + 16), 0.5);
-      expect(cuff.z).toBeCloseTo(elbow.z, 5);
     }
   });
 
