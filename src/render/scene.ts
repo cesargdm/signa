@@ -521,6 +521,7 @@ export async function createSignerScene(
         },
       closeUp = false,
       liveSeconds = 0,
+      recordTrail = true,
     ) {
       // Subtle living breathing, idle micro-sway, and natural periodic blink (disabled when liveSeconds === 0, e.g. ?sheet).
       const alive = liveSeconds > 0 && !closeUp;
@@ -598,8 +599,10 @@ export async function createSignerScene(
         camera.setViewOffset(w, h, 0, (h * (covered.bottom - covered.top)) / 2, w, h);
       }
       if (state.trail) {
-        dominant.hand.updateWorldMatrix(true, false);
-        trail.add(_trailPoint.copy(state.hand.joints[state.trail].position).applyMatrix4(dominant.hand.matrixWorld));
+        if (recordTrail) {
+          dominant.hand.updateWorldMatrix(true, false);
+          trail.add(_trailPoint.copy(state.hand.joints[state.trail].position).applyMatrix4(dominant.hand.matrixWorld));
+        }
       } else trail.clear();
       renderer.render(scene, camera);
       context?.present?.();

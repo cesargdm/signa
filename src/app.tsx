@@ -421,7 +421,7 @@ export function App() {
         lastIdleRender = at;
         const current = sampleFigure(playing.steps, playing.time);
         if (current) {
-          scene.render(current, live.current.closeUp, idleClock);
+          scene.render(current, live.current.closeUp, idleClock, active);
           if (stateChanged) {
             setNow(current.label);
             setWord(current.word);

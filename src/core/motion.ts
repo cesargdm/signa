@@ -73,14 +73,14 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
   let lateralBias = 0;
   let nearFace = false;
   let wordTokens = 0;
-  let singleWordText = "";
+  let singleWordText: string | undefined;
   const hasQuestion = tokens.some((tok) => tok.kind === "sign" && WH_QUESTION.has(tok.text.toLowerCase()));
   for (const token of tokens) {
     if (token.kind !== "sign") continue;
     const frames = token.sign.frames;
     const profile = signBodyProfile(bind, token.sign);
     wordTokens += 1;
-    singleWordText = wordTokens === 1 ? token.text.toLowerCase() : "";
+    singleWordText = wordTokens === 1 ? token.text.toLowerCase() : undefined;
     for (let i = 0; i < frames.length; i++) {
       const frame = frames[i]!;
       const step = steps[motion.length]!;
@@ -123,9 +123,9 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
     const torsoPitch = MathUtils.clamp((avgDepth - 0.18) * 15 - Math.max(0, avgHeight - 0.18) * 12, -3.2, 4.2);
     // Counterbalance lateral arm weight gently across the ribcage.
     const torsoRoll = MathUtils.clamp(avgLateral * 9.0, -3.0, 3.0);
-    const isWh = WH_QUESTION.has(singleWordText);
-    const isAffirm = AFFIRMATIVE.has(singleWordText);
-    const isNeg = NEGATIVE.has(singleWordText);
+    const isWh = Boolean(singleWordText && WH_QUESTION.has(singleWordText));
+    const isAffirm = Boolean(singleWordText && AFFIRMATIVE.has(singleWordText));
+    const isNeg = Boolean(singleWordText && NEGATIVE.has(singleWordText));
     const baseHeadPitch = nearFace ? 0 : MathUtils.clamp((0.14 - avgHeight) * 14, -3.5, 3.2);
     const baseHeadRoll = nearFace ? 0 : MathUtils.clamp(-torsoRoll * 0.85 + (isWh ? 3.2 : 0), -4.2, 4.2);
     const baseBrow = isWh ? -0.55 : isAffirm || hasQuestion ? 0.72 : avgHeight > 0.24 ? 0.35 : 0.1;
