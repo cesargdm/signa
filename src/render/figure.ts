@@ -13,6 +13,7 @@ import {
 import { SHOULDER } from "../core/body";
 import { createShirtCloth, type ClothInput } from "./cloth";
 import { FEMALE_ARM_SCALE } from "./forearm";
+import { enhanceHairMesh } from "./hair";
 
 export const SLEEVE_REST = { x: 0.568, y: -0.823 };
 
@@ -150,19 +151,8 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
         mat.clearcoatRoughness = 0.05;
       }
     }
-    for (const hair of [shortHair, longHair]) {
-      if (!(hair instanceof Mesh)) continue;
-      const mat = hair.material;
-      if (mat instanceof MeshStandardMaterial) {
-        mat.roughness = 0.45;
-        mat.envMapIntensity = 0.62;
-      }
-      if (mat instanceof MeshPhysicalMaterial) {
-        mat.sheen = 0.14;
-        mat.sheenRoughness = 0.62;
-        mat.sheenColor = new Color(0x6e5e52);
-      }
-    }
+    if (shortHair instanceof Mesh) enhanceHairMesh(shortHair, false, asl);
+    if (longHair instanceof Mesh) enhanceHairMesh(longHair, true, asl);
     for (const skinMesh of [male, female, maleNeck, femaleNeck]) {
       if (!(skinMesh instanceof Mesh)) continue;
       const mat = skinMesh.material;
@@ -248,8 +238,6 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
   }
 
   function selectPortrait() {
-    if (shortHair instanceof Mesh) shortHair.material.color.setHex(asl ? 0xffdfc4 : 0xc5bdb9);
-    if (longHair instanceof Mesh) longHair.material.color.setHex(asl ? 0xf9c59a : 0xafa9a7);
     if (femaleEyes instanceof Mesh) femaleEyes.material.color.setHex(asl ? 0xf0faff : 0xfff6eb);
     const maleSkin = portraitSkin("male", asl ? "asl" : "lsm");
     const femaleSkin = portraitSkin("female", asl ? "asl" : "lsm");

@@ -162,8 +162,8 @@ function createStudioEnvironment(renderer: WebGPURenderer) {
   panel(4.2, 3.2, 0xf2f0ee, 1.35, [4.2, 0.8, 2.6]);
   // Soft overhead daylight strip
   panel(3.8, 1.6, 0xf7f9ff, 1.35, [0, 3.8, 0.4]);
-  // Subtle rear-right hair/shoulder rim strip
-  panel(2.2, 3.8, 0xdce7ff, 1.85, [3.0, 1.8, -4.0]);
+  // Soft neutral-daylight rear-right hair/shoulder rim strip (avoids cool blue tint on dark hair)
+  panel(2.2, 3.8, 0xf2f4fa, 1.75, [3.0, 1.8, -4.0]);
   // Warm skin bounce floor
   panel(4.5, 3.5, 0xffeae0, 0.95, [0, -3.4, 1.6]);
 
@@ -222,7 +222,7 @@ export async function createSignerScene(
   sun.shadow.radius = 4.2;
   scene.add(sun);
 
-  const rim = new DirectionalLight(0xe4eeff, 0.52);
+  const rim = new DirectionalLight(0xf6f7fc, 0.52);
   rim.position.set(0.95, 0.65, -1.0);
   scene.add(rim);
 
