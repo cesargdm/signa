@@ -146,14 +146,68 @@ export function clearBody(state: SignerState): SolvedPose {
   return { ...state, hand: solveArm(state.hand, state.other), other: solveArm(state.other, state.hand) };
 }
 
-export function moveBetween(from: SolvedPose, to: SolvedPose, frac: number, betweenSigns: boolean): SolvedPose {
-  const t = ease(frac);
+export type SideCurve = {
+  prev?: Vector3;
+  next?: Vector3;
+};
+
+export type CurveContext = {
+  hand?: SideCurve;
+  other?: SideCurve;
+  enterSmooth?: boolean;
+  exitSmooth?: boolean;
+};
+
+const _m0 = new Vector3();
+const _m1 = new Vector3();
+
+function easeCurve(frac: number, enterSmooth: boolean, exitSmooth: boolean) {
+  if (enterSmooth && exitSmooth) return frac;
+  if (enterSmooth) return frac * (1 + frac - frac * frac);
+  if (exitSmooth) return frac * frac * (2 - frac);
+  return ease(frac);
+}
+
+// Evaluate cubic Hermite with Catmull-Rom tangents when passing smoothly through interior waypoints.
+function catmullRom(out: Vector3, p1: Vector3, p2: Vector3, t: number, p0?: Vector3, p3?: Vector3) {
+  if (!p0 && !p3) return out.lerpVectors(p1, p2, t);
+  if (p0) _m0.subVectors(p2, p0).multiplyScalar(0.5);
+  else _m0.subVectors(p2, p1);
+  if (p3) _m1.subVectors(p3, p1).multiplyScalar(0.5);
+  else _m1.subVectors(p2, p1);
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1;
+  const h10 = t3 - 2 * t2 + t;
+  const h01 = -2 * t3 + 3 * t2;
+  const h11 = t3 - t2;
+  return out.set(
+    h00 * p1.x + h10 * _m0.x + h01 * p2.x + h11 * _m1.x,
+    h00 * p1.y + h10 * _m0.y + h01 * p2.y + h11 * _m1.y,
+    h00 * p1.z + h10 * _m0.z + h01 * p2.z + h11 * _m1.z,
+  );
+}
+
+export function moveBetween(
+  from: SolvedPose,
+  to: SolvedPose,
+  frac: number,
+  betweenSigns: boolean,
+  curve?: CurveContext,
+): SolvedPose {
+  const enterSmooth = Boolean(!betweenSigns && curve?.enterSmooth);
+  const exitSmooth = Boolean(!betweenSigns && curve?.exitSmooth);
+  const t = easeCurve(frac, enterSmooth, exitSmooth);
   const blended = blend(from, to, t);
   const lift = Math.sin(Math.PI * t);
   const highFocus = Math.max(from.focus.y, to.focus.y) > 0.19;
   for (const side of ["hand", "other"] as const) {
     const prevSide = from[side];
     const nextSide = to[side];
+    const sideCurve = !betweenSigns ? curve?.[side] : undefined;
+    if (sideCurve?.prev || sideCurve?.next) {
+      catmullRom(blended[side].position, prevSide.position, nextSide.position, t, sideCurve.prev, sideCurve.next);
+    }
     if (prevSide.joints !== nextSide.joints) {
       flexFingers(blended[side].joints, prevSide.joints, nextSide.joints, frac);
     }

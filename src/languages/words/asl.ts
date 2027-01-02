@@ -1,5 +1,6 @@
 import type { HandPose, Sign } from "../../core/types";
 import { both, moving, on, word } from "../build";
+import { handshapes } from "../handshapes";
 import { bend, shape, shapes, straight, thumb } from "../shapes";
 import { lift, move, twice } from "./motion";
 
@@ -80,7 +81,7 @@ export const aslWords: Record<string, Sign> = {
   ),
   want: both(
     moving(word("WANT", { shape: shapes.spread, palm: "up", fingers: "front", offset: [6, -5, 3] }), {
-      shape: shapes.claw,
+      shape: handshapes.claw5,
       offset: [6, -5, -10],
       ms: 360,
     }),
@@ -285,7 +286,34 @@ export const aslWords: Record<string, Sign> = {
   }),
   goodbye: twice("GOODBYE", { shape: open, palm: "front", fingers: "up", offset: [0, 7, 0] }, { shape: bent }),
   please: circle("PLEASE", on("chest", "middle-finger-phalanx-proximal", open, "self", "in", [0, 4, 5])),
-  water: twice("WATER", on("chin", "index-finger-tip", shapes.w, "self", "up", [0, 0, 7]), { offset: [0, 0, 3.5] }),
+  water: twice("WATER", on("chin", "index-finger-tip", shapes.w, "in", "up", [-1, 0, 5]), { offset: [-1, 0, 1.5] }),
+  mother: twice("MOTHER", on("chin", "thumb-tip", shapes.spread, "in", "up", [-1, 0, 2]), { offset: [-1, 0, 6] }),
+  father: twice("FATHER", on("forehead", "thumb-tip", shapes.spread, "in", "up", [-1, 0, 2]), { offset: [-1, 0, 6] }),
+  house: both(
+    moving(
+      word("HOUSE", on("chest", "middle-finger-tip", shapes.flat, ["in", "down"], ["up", "in"], [-0.5, 9, 14])),
+      {
+        offset: [-9, 3, 14],
+        palm: "in",
+        fingers: "front",
+        ms: 240,
+      },
+      {
+        offset: [-9, -6, 14],
+        palm: "in",
+        fingers: "front",
+        ms: 240,
+      },
+    ),
+  ),
+  book: both(
+    moving(
+      word("BOOK", on("chest", "pinky-finger-phalanx-proximal", shapes.flat, "in", ["front", "up"], [-0.8, 0, 15])),
+      { palm: ["up", "self"], ms: 340 },
+      { palm: "in", ms: 260 },
+      { palm: ["up", "self"], ms: 340 },
+    ),
+  ),
   what: both(
     twice("WHAT", { shape: shapes.spread, palm: "up", fingers: "front", offset: [1, 0, 0] }, { offset: [7, 0, 0] }),
   ),

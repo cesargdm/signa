@@ -19,6 +19,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { duration } from "./core/timeline";
+import { normalize } from "./core/translate";
 import { DictionaryModal } from "./dictionary";
 import { translator } from "./i18n";
 import { Icon, type IconName } from "./icon";
@@ -29,6 +30,13 @@ import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
+import {
+  INACCURACY_REASONS,
+  isInternallyFlagged,
+  listInternalFlags,
+  submitInaccuracyReport,
+  type InaccuracyReason,
+} from "./reports";
 import { SignReaderView } from "./reader/view";
 import { renderProfile } from "./render/models";
 import { createSignerScene, VIEWS, type Surface, type View as Angle } from "./render/scene";
@@ -158,6 +166,10 @@ export function App() {
   const [heights, setHeights] = useState({ stage: 0, top: 0, bottom: 0 });
   const [scene, setScene] = useState<Scene>();
   const [failed, setFailed] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<InaccuracyReason>("wrong-sign");
+  const [reportNote, setReportNote] = useState("");
+  const [reporting, setReporting] = useState(false);
 
   // The frame loop and the speech callbacks outlive renders, so they read the latest values here.
   const player = useRef({ steps: [] as MotionStep[], time: 0, total: 0, dirty: true });
@@ -219,6 +231,32 @@ export function App() {
 
   // The word being signed, or the last one signed.
   const sharing = words.slice(Math.max(0, word), wordEnd + 1).join(" ") || text;
+  const reportTarget = now || sharing.trim();
+
+  const sendReport = async () => {
+    if (!reportTarget || reporting) return;
+    setReporting(true);
+    try {
+      await submitInaccuracyReport(
+        {
+          lang,
+          gloss: now || reportTarget,
+          word: sharing.trim() || reportTarget,
+          text: text.trim() || reportTarget,
+          reason: reportReason,
+          note: reportNote,
+          angle,
+          platform: Platform.OS,
+        },
+        web ? "/api/report" : `${SITE}/api/report`,
+      );
+      setReportOpen(false);
+      setReportNote("");
+      setCaption(t("Reporte enviado"));
+    } finally {
+      setReporting(false);
+    }
+  };
 
   const share = async () => {
     const { title, query } = shared(sharing, lang);
@@ -659,6 +697,19 @@ export function App() {
           {!status && sharing.trim()
             ? chip(t("Pronunciar"), false, () => speak(sharing, true), "speaker", "speaker")
             : null}
+          {!status && reportTarget
+            ? chip(
+                t("Reportar"),
+                false,
+                () => {
+                  setReportReason("wrong-sign");
+                  setReportNote("");
+                  setReportOpen(true);
+                },
+                "report",
+                "flag",
+              )
+            : null}
         </View>
         {status && (
           <Text
@@ -896,7 +947,93 @@ export function App() {
                   false,
                   () => void share().finally(() => setSettings(false)),
                 )}
+                {reportTarget
+                  ? chip(
+                      t("Reportar error"),
+                      false,
+                      () => {
+                        setSettings(false);
+                        setReportReason("wrong-sign");
+                        setReportNote("");
+                        setReportOpen(true);
+                      },
+                      "settings-report",
+                      "flag",
+                    )
+                  : null}
               </View>
+            </View>
+          </View>
+        </Modal>
+        <Modal visible={reportOpen} transparent animationType="fade" onRequestClose={() => setReportOpen(false)}>
+          <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
+            <Pressable
+              accessibilityLabel={t("Cerrar")}
+              onPress={() => setReportOpen(false)}
+              style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)" }}
+            />
+            <View
+              style={{
+                width: "100%",
+                maxWidth: 380,
+                alignSelf: "center",
+                gap: 12,
+                padding: 16,
+                borderRadius: 18,
+                backgroundColor: c.surface,
+              }}
+            >
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text accessibilityRole="header" style={[label, { fontSize: 16 }]}>
+                  {t("Reportar error")}
+                </Text>
+                {chip(t("Cerrar"), false, () => setReportOpen(false), "close-report", "close")}
+              </View>
+              <Text style={[label, { fontSize: 15 }]}>
+                «{reportTarget}» · {lang.toUpperCase()}
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {INACCURACY_REASONS.map((item) =>
+                  chip(t(item.label), reportReason === item.id, () => setReportReason(item.id), `reason-${item.id}`),
+                )}
+              </View>
+              <TextInput
+                accessibilityLabel={t("Nota (opcional)")}
+                placeholder={t("Nota (opcional)")}
+                placeholderTextColor={c.muted}
+                value={reportNote}
+                onChangeText={setReportNote}
+                maxLength={500}
+                multiline
+                style={[
+                  flat,
+                  {
+                    minHeight: 72,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    fontSize: 14,
+                    color: c.ink,
+                    textAlignVertical: "top",
+                  },
+                ]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("Enviar")}
+                disabled={reporting}
+                onPress={() => void sendReport()}
+                style={{
+                  minHeight: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 12,
+                  backgroundColor: c.accent,
+                  opacity: reporting ? 0.6 : 1,
+                }}
+              >
+                <Text style={[label, { color: c.onAccent }]}>{t("Enviar")}</Text>
+              </Pressable>
             </View>
           </View>
         </Modal>
@@ -920,23 +1057,122 @@ export function App() {
 /** ?sheet renders every sign's first frame side by side, for review. It takes over the page. */
 async function renderSheet(scene: Scene, lang: LanguageId) {
   const { letters, words } = languages[lang];
-  // ?sheet&only=food reviews one group of words.
-  const only = groups[params.get("only") as keyof typeof groups];
-  const signs = new Set(only ?? [...Object.values(letters), ...Object.values(words)]);
+  // ?sheet&only=food|letters|numbers reviews one group; ?sheet&words=hola,gracias filters specific signs.
+  const onlyKey = params.get("only");
+  const pickedWords = params
+    .get("words")
+    ?.split(",")
+    .map((w) => normalize(w.trim()))
+    .filter(Boolean);
+  const picked = pickedWords?.length
+    ? pickedWords.map((w) => words[w] ?? letters[w]).filter((s): s is Sign => Boolean(s))
+    : onlyKey === "flagged"
+      ? listInternalFlags(lang)
+          .map((f) => words[f.key] ?? letters[f.key])
+          .filter((s): s is Sign => Boolean(s))
+      : onlyKey === "letters"
+        ? Object.values(letters)
+        : onlyKey === "numbers"
+          ? [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "15",
+              "16",
+              "17",
+              "18",
+              "19",
+              "20",
+              "30",
+              "40",
+              "50",
+              "60",
+              "70",
+              "80",
+              "90",
+              "100",
+              "200",
+              "300",
+              "400",
+              "500",
+              "600",
+              "700",
+              "800",
+              "900",
+              "1000",
+            ]
+              .map((k) => words[k])
+              .filter((s): s is Sign => Boolean(s))
+          : groups[onlyKey as keyof typeof groups];
+  const signs = new Set(picked ?? [...Object.values(letters), ...Object.values(words)]);
+  const stripRaw = params.get("strip");
+  const stripCount = stripRaw ? Math.max(2, Math.min(8, Number(stripRaw) || 4)) : 0;
+  const view = params.get("view") as Angle | null;
   const canvas = document.querySelector("canvas")!;
   scene.setFace(params.get("face") === "female" ? "female" : "male", lang);
+  if (view && view in VIEWS) scene.look(view);
   const sheet = document.createElement("div");
-  sheet.style.cssText =
-    "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
+  sheet.style.cssText = stripCount
+    ? "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:flex;flex-direction:column;gap:8px;padding:8px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)"
+    : "font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:4px;color-scheme:light dark;background:light-dark(#fff,#0b0f17);color:light-dark(#0f172a,#f1f5f9)";
   for (const sign of signs) {
     const steps = figureTimeline(scene.bind, [{ kind: "sign", sign, text: sign.gloss }]);
+    const closeUp = /^(.|\d+)$/u.test(sign.gloss) && !params.has("body");
+    const flagged = isInternallyFlagged(lang, sign.gloss);
+    const makeBadge = () => {
+      if (!flagged) return null;
+      const badge = document.createElement("span");
+      badge.style.cssText =
+        "display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#dc2626;color:#fff;font-size:0.65rem;vertical-align:middle";
+      badge.textContent = `FLAGGED${flagged.count > 1 ? ` ×${flagged.count}` : ""}`;
+      return badge;
+    };
+    if (stripCount) {
+      const row = document.createElement("section");
+      row.style.cssText = `display:grid;grid-template-columns:120px repeat(${stripCount},1fr);gap:4px;align-items:center`;
+      const label = document.createElement("div");
+      label.style.cssText = "font-weight:700;font-size:0.95rem;padding:4px;word-break:break-word";
+      label.textContent = `${sign.gloss} (${steps.length}f)`;
+      const badge = makeBadge();
+      if (badge) label.append(badge);
+      row.append(label);
+      const total = duration(steps);
+      const startMs = steps[0]!.travel;
+      const endMs = Math.max(startMs, total - steps.at(-1)!.hold);
+      const span = endMs - startMs;
+      const count = steps.length > 1 ? stripCount : 1;
+      for (let i = 0; i < count; i++) {
+        const at = count === 1 ? startMs : startMs + (span * i) / (count - 1);
+        await new Promise(requestAnimationFrame);
+        scene.render(sampleFigure(steps, at)!, closeUp);
+        const figure = document.createElement("figure");
+        figure.style.cssText = "margin:0;position:relative";
+        figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss} #${i + 1}"><figcaption style="position:absolute;top:2px;left:6px;font-weight:600;font-size:0.75rem;opacity:0.8">${Math.round(at - startMs)}ms</figcaption>`;
+        row.append(figure);
+      }
+      sheet.append(row);
+      continue;
+    }
     // The renderer poses skinned meshes once per frame.
     await new Promise(requestAnimationFrame);
     // Letters and numbers are about the handshape; words are about where the hands go.
-    scene.render(sampleFigure(steps, 0)!, /^(.|\d+)$/u.test(sign.gloss));
+    scene.render(sampleFigure(steps, 0)!, closeUp);
     const figure = document.createElement("figure");
     figure.style.cssText = "margin:0;position:relative";
     figure.innerHTML = `<img style="display:block;width:100%" src="${canvas.toDataURL()}" alt="${sign.gloss}"><figcaption style="position:absolute;top:4px;left:8px;font-weight:700;font-size:1.25rem">${sign.gloss}${steps.length > 1 ? " ↝" : ""}</figcaption>`;
+    const badge = makeBadge();
+    if (badge) figure.querySelector("figcaption")?.append(badge);
     sheet.append(figure);
   }
   document.head.querySelector("#expo-reset")?.remove();

@@ -3,13 +3,14 @@ import { Matrix4, SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FOREARM_LENGTH, PLACES, REST, SHOULDER, solveElbow, UPPER_ARM } from "../src/core/body";
 import { aim, FOREARM, orient, poseHand, thumbTarget, type Skeleton } from "../src/core/rig";
+import { figureTimeline, sampleFigure } from "../src/core/motion";
 import { duration, sample, signStates, timeline } from "../src/core/timeline";
 import { normalize, translate } from "../src/core/translate";
 import type { Direction, FingerName, JointName } from "../src/core/types";
 import { languages } from "../src/languages";
 import { both, drawn, moving, on, still, trace, word } from "../src/languages/build";
 import { handshapes, type ShapeId } from "../src/languages/handshapes";
-import { decodeSign, type LocId, type MovId, type SymId } from "../src/languages/phonology";
+import { decodeSign, unpackSpecs, type LocId, type MovId, type SymId } from "../src/languages/phonology";
 import { bend, shapes, straight, thumb } from "../src/languages/shapes";
 
 async function loadBind(): Promise<Skeleton> {
@@ -358,6 +359,22 @@ describe("build & phonology helpers", () => {
     });
     expect(compound.frames.length).toBeGreaterThanOrEqual(4);
     expect(compound.frames.at(-1)!.other).toBeDefined();
+
+    // Packed base hand syntax os@op@of preserves non-dominant palm & finger orientation.
+    const [unpacked] = unpackSpecs("BASE_TEST|p.1|m|palm|down|in|base|still||||||b@in@up");
+    expect(unpacked!.os).toBe("b");
+    expect(unpacked!.op).toBe("in");
+    expect(unpacked!.of).toBe("up");
+    const decodedBase = decodeSign(unpacked!);
+    expect(decodedBase.frames[0].other?.palm).toBe("in");
+    expect(decodedBase.frames[0].other?.fingers).toBe("up");
+
+    // Multi-waypoint curves (e.g. LUNES circle) follow a smooth Catmull-Rom arc outside the straight chord.
+    const lunes = figureTimeline(bind, [{ kind: "sign", text: "lunes", sign: languages.lsm.words.lunes! }]);
+    const chordMid = lunes[1]!.state.hand.position.clone().lerp(lunes[2]!.state.hand.position, 0.5);
+    const tMid = lunes[0]!.travel + lunes[0]!.hold + lunes[1]!.travel + lunes[2]!.travel * 0.5;
+    const curveMid = sampleFigure(lunes, tMid)!.state.hand.position;
+    expect(curveMid.distanceTo(chordMid)).toBeGreaterThan(0.005);
   });
 
   const allMovs: MovId[] = [

@@ -98,6 +98,23 @@ describe("vocabulary metadata, citations and coverage", () => {
     });
   });
 
+  test("LSM teens (11-19) and hundreds (100-900) resolve to distinct animations", () => {
+    const fingerprint = (k: string) =>
+      JSON.stringify(
+        languages.lsm.words[k]!.frames.map(({ shape, palm, fingers, offset, at }) => ({
+          shape,
+          palm,
+          fingers,
+          offset,
+          at,
+        })),
+      );
+    const teens = ["11", "12", "13", "14", "15", "16", "17", "18", "19"].map(fingerprint);
+    expect(new Set(teens).size).toBe(9);
+    const hundreds = ["100", "200", "300", "400", "500", "600", "700", "800", "900"].map(fingerprint);
+    expect(new Set(hundreds).size).toBe(9);
+  });
+
   test("all original LSM words remain registered without regression", () => {
     const core = [
       "mama",
@@ -156,13 +173,11 @@ describe("per-sign biomechanical, geometry and translation invariants", () => {
         }
 
         // Finite coordinates, unit quaternions, arm reach, and valid 2-bone elbow IK
-        // Pre-existing school.ts month() produces opposite palm ["in", "out"] on febrero/junio (tracked in #20).
-        const knownDegenerateOrientation = langId === "lsm" && (key === "febrero" || key === "junio");
         for (const h of [state.hand, state.other]) {
           expect(Number.isFinite(h.position.x) && Number.isFinite(h.position.y) && Number.isFinite(h.position.z)).toBe(
             true,
           );
-          if (!knownDegenerateOrientation) expect(h.rotation.length()).toBeCloseTo(1, 4);
+          expect(h.rotation.length()).toBeCloseTo(1, 4);
           const reach = h.position.distanceTo(SHOULDER);
           expect(reach).toBeGreaterThanOrEqual(0.09);
           expect(reach).toBeLessThanOrEqual(UPPER_ARM + FOREARM_LENGTH);

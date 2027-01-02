@@ -15,6 +15,18 @@ export type MotionStep = Omit<Step, "state"> & {
 };
 
 const headCenter = new Vector3(0, 0.3, 0);
+const _vIn = new Vector3();
+const _vOut = new Vector3();
+
+function continuesSmoothly(a: MotionStep, b: MotionStep, c: MotionStep, side: "hand" | "other" = "hand"): boolean {
+  if (b.startsSign || c.startsSign || b.hold > 0) return false;
+  _vIn.subVectors(b.state[side].position, a.state[side].position);
+  _vOut.subVectors(c.state[side].position, b.state[side].position);
+  const lenIn = _vIn.length();
+  const lenOut = _vOut.length();
+  if (lenIn < 0.005 || lenOut < 0.005) return false;
+  return _vIn.dot(_vOut) / (lenIn * lenOut) > -0.25;
+}
 
 export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
   const steps = timeline(bind, tokens);
@@ -86,7 +98,44 @@ export function sampleFigure(steps: MotionStep[], time: number) {
   let { torsoTurn, headTurn } = step;
   if (previous && time < step.travel) {
     const t = time / step.travel;
-    state = time <= 0 ? previous.state : moveBetween(previous.state, state, t, step.startsSign);
+    if (time <= 0) {
+      state = previous.state;
+    } else {
+      const prev2 = index >= 2 ? steps[index - 2] : undefined;
+      const next = steps[index + 1];
+      const handEnter = Boolean(prev2 && continuesSmoothly(prev2, previous, step, "hand"));
+      const handExit = Boolean(next && continuesSmoothly(previous, step, next, "hand"));
+      const otherEnter = Boolean(prev2 && continuesSmoothly(prev2, previous, step, "other"));
+      const otherExit = Boolean(next && continuesSmoothly(previous, step, next, "other"));
+      const enterSmooth = handEnter || otherEnter;
+      const exitSmooth = handExit || otherExit;
+      state = moveBetween(
+        previous.state,
+        state,
+        t,
+        step.startsSign,
+        enterSmooth || exitSmooth
+          ? {
+              hand:
+                handEnter || handExit
+                  ? {
+                      prev: handEnter ? prev2?.state.hand.position : undefined,
+                      next: handExit ? next?.state.hand.position : undefined,
+                    }
+                  : undefined,
+              other:
+                otherEnter || otherExit
+                  ? {
+                      prev: otherEnter ? prev2?.state.other.position : undefined,
+                      next: otherExit ? next?.state.other.position : undefined,
+                    }
+                  : undefined,
+              enterSmooth,
+              exitSmooth,
+            }
+          : undefined,
+      );
+    }
     const progress = ease(t);
     torsoTurn = previous.torsoTurn + (torsoTurn - previous.torsoTurn) * progress;
     headTurn = previous.headTurn + (headTurn - previous.headTurn) * progress;

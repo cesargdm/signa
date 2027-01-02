@@ -59,7 +59,11 @@ export const phrases: Sign[] = [
   moving(word("PASADO", time), { offset: [-13, 9, -4] }, { offset: [-14, 8, -11] }),
   moving(word("FUTURO", time), { offset: [-9, 4, 9] }, { offset: [-9, 2, 16] }),
   moving(
-    word("NO", { shape: shape(thumb.out, { index: straight(), middle: straight() }), palm: "down", fingers: "front" }),
+    word("NO", {
+      shape: shape(thumb.out, { index: straight(), middle: straight() }),
+      palm: ["front", "down"],
+      fingers: "in",
+    }),
     { shape: close },
   ),
   moving(word("PLURAL", { shape: bud, palm: "front", fingers: "up" }), { shape: shapes.spread, offset: [0, -10, 0] }),

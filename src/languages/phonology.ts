@@ -138,18 +138,18 @@ const ANCHORS: Record<LocId, Anchor> = {
   hips: { place: "chest", touch: MID, offset: [-11, -17, 6] },
   bodyAway: { place: "chest", touch: MID, offset: [-6, 0, 15] },
   upperArm: { place: "chest", touch: MTIP, offset: [11, 2, 9] },
-  forearm: { place: "chest", touch: MTIP, offset: [3, -2, 16] },
-  wrist: { place: "chest", touch: TIP, offset: [2, -2, 17] },
+  forearm: { place: "chest", touch: MTIP, offset: [3, -1, 16] },
+  wrist: { place: "chest", touch: TIP, offset: [1, -1, 16] },
   elbow: { place: "chest", touch: MTIP, offset: [5, -5, 11] },
   palm: { place: "chest", touch: MTIP, offset: [0, 0, 17] },
-  palmBack: { place: "chest", touch: MTIP, offset: [0, 1.5, 17] },
+  palmBack: { place: "chest", touch: MTIP, offset: [0, 1.5, 16] },
   fingerTip: { place: "chest", touch: TIP, offset: [0, 2, 18] },
   fingerRadial: { place: "chest", touch: TIP, offset: [0, 1, 17] },
   fingerUlnar: { place: "chest", touch: "pinky-finger-phalanx-proximal", offset: [0, 1, 17] },
   fingerBack: { place: "chest", touch: TIP, offset: [0, 1.5, 17] },
   fingerFront: { place: "chest", touch: TIP, offset: [0, 0, 19] },
   handAway: { place: "chest", touch: MID, offset: [-4, 4, 17] },
-  inFist: { place: "chest", touch: TIP, offset: [0, 1, 17] },
+  inFist: { place: "chest", touch: TIP, offset: [0, 1.5, 17] },
 };
 
 const HAND_BASE_LOCS = new Set<LocId>([
@@ -184,7 +184,7 @@ function basePose(spec: MorphemeSpec): HandPose {
   const [ax, ay, az] = anchor.offset;
   const offset: Cm =
     spec.y === "contact" && !anchor.place
-      ? [11, ay, az]
+      ? [15, ay, az]
       : spec.y === "sym" && !anchor.place
         ? [5, ay, az]
         : [ax, ay, az];
@@ -242,8 +242,14 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
         case "still":
           if (endShape || spec.ep || spec.ef) return [withEnd({ ms: 340 })];
           return [];
-        case "tap":
-          return repeatPair({ offset: shift(home, [0, 2, 4]), ms: 160 }, withEnd({ offset: home, ms: 160 }), 2);
+        case "tap": {
+          const lift: Cm = HAND_BASE_LOCS.has(spec.l)
+            ? [0, 4, 1]
+            : spec.l === "ear" || spec.l === "temple" || spec.l === "cheek"
+              ? [-3, 1, 2.5]
+              : [0, 1.5, 4];
+          return repeatPair({ offset: shift(home, lift), ms: 160 }, withEnd({ offset: home, ms: 160 }), 2);
+        }
         case "down":
           return spec.r
             ? repeatPair(withEnd({ offset: shift(home, [0, -7, 0]), ms: 200 }), { offset: home, ms: 200 }, 2)
@@ -376,6 +382,9 @@ function buildMorpheme(gloss: string, spec: MorphemeSpec): Sign {
             : [{ shape: closed, ms: 320 }];
         }
         case "wiggle": {
+          if (!endShape && (spec.s === "5" || spec.s === "open_b" || spec.s === "4" || spec.s === "b")) {
+            return repeatPair({ shape: handshapes.wiggle_odd, ms: 120 }, { shape: handshapes.wiggle_even, ms: 120 }, 2);
+          }
           const altShape = endShape ?? handshapes.curved_5;
           return repeatPair({ shape: altShape, ms: 140 }, { shape: start.shape, ms: 140 }, 2);
         }
@@ -481,6 +490,17 @@ const fastNorm = (text: string) => (ASCII_UPPER.test(text) ? text.toLowerCase() 
 
 const unpackAim = (s: string): Aim => (s.includes("+") ? (s.split("+") as Direction[]) : (s as Direction));
 
+const unpackBase = (raw: string, spec: MorphemeSpec) => {
+  if (!raw.includes("@")) {
+    spec.os = raw as ShapeId;
+    return;
+  }
+  const [os, op, of] = raw.split("@");
+  if (os) spec.os = os as ShapeId;
+  if (op) spec.op = unpackAim(op);
+  if (of) spec.of = unpackAim(of);
+};
+
 /** Unpacks a newline-delimited pipe-separated SignSpec table into SignSpec objects. */
 export function unpackSpecs(table: string): SignSpec[] {
   if (!table) return [];
@@ -503,7 +523,7 @@ export function unpackSpecs(table: string): SignSpec[] {
     if (p[10]) spec.el = p[10] as LocId;
     if (p[11]) spec.ep = unpackAim(p[11]);
     if (p[12]) spec.ef = unpackAim(p[12]);
-    if (p[13]) spec.os = p[13] as ShapeId;
+    if (p[13]) unpackBase(p[13], spec);
     if (p[14]) {
       const m2: MorphemeSpec = {
         s: p[14] as ShapeId,
@@ -516,7 +536,7 @@ export function unpackSpecs(table: string): SignSpec[] {
       if (p[20] === "1") m2.r = true;
       if (p[21]) m2.es = p[21] as ShapeId;
       if (p[22]) m2.el = p[22] as LocId;
-      if (p[23]) m2.os = p[23] as ShapeId;
+      if (p[23]) unpackBase(p[23], m2);
       spec.m2 = m2;
     }
     out[i] = spec;

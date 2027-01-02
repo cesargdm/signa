@@ -1,0 +1,245 @@
+import { normalize } from "./core/translate";
+import type { LanguageId } from "./languages";
+import { FLAGGED_SIGNS, type InaccuracyReason } from "./languages/flagged";
+
+export type { InaccuracyReason } from "./languages/flagged";
+
+export const INACCURACY_REASONS: readonly { id: InaccuracyReason; label: string }[] = [
+  { id: "wrong-sign", label: "Seña incorrecta" },
+  { id: "handshape", label: "Forma de mano" },
+  { id: "movement", label: "Movimiento" },
+  { id: "location", label: "Ubicación" },
+  { id: "other", label: "Otro" },
+];
+
+const VALID_REASONS = new Set<string>(INACCURACY_REASONS.map((r) => r.id));
+
+export type ReportInput = {
+  lang: LanguageId;
+  gloss: string;
+  word?: string;
+  text?: string;
+  reason: InaccuracyReason;
+  note?: string;
+  angle?: string;
+  platform?: string;
+};
+
+export type InaccuracyReport = {
+  id: string;
+  lang: LanguageId;
+  key: string;
+  gloss: string;
+  word: string;
+  text: string;
+  reason: InaccuracyReason;
+  note: string;
+  angle: string;
+  platform: string;
+  createdAt: string;
+  synced: boolean;
+};
+
+export type InternalFlag = {
+  lang: LanguageId;
+  key: string;
+  gloss: string;
+  reason: InaccuracyReason;
+  note: string;
+  count: number;
+  lastReportedAt?: string;
+  source: "static" | "reported" | "both";
+};
+
+const STORAGE_KEY = "ensenas-reports";
+const MAX_LOCAL_REPORTS = 200;
+
+let memoryReports: InaccuracyReport[] | undefined;
+
+const clean = (value: unknown, max: number) =>
+  typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max) : "";
+
+export function parseReportPayload(raw: unknown):
+  | {
+      ok: true;
+      data: {
+        lang: LanguageId;
+        key: string;
+        gloss: string;
+        word: string;
+        text: string;
+        reason: InaccuracyReason;
+        note: string;
+        angle: string;
+        platform: string;
+      };
+    }
+  | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid JSON body" };
+  const body = raw as Record<string, unknown>;
+  const lang = body.lang;
+  if (lang !== "lsm" && lang !== "asl") return { ok: false, error: "Invalid language" };
+  const reason = body.reason;
+  if (typeof reason !== "string" || !VALID_REASONS.has(reason)) return { ok: false, error: "Invalid reason" };
+  const gloss = clean(body.gloss, 80);
+  const word = clean(body.word, 80);
+  const text = clean(body.text, 300);
+  const key = normalize(word || gloss || text);
+  if (!key) return { ok: false, error: "Missing sign identifier" };
+  return {
+    ok: true,
+    data: {
+      lang,
+      key,
+      gloss: gloss || word.toUpperCase() || key.toUpperCase(),
+      word: word || key,
+      text: text || word || gloss,
+      reason: reason as InaccuracyReason,
+      note: clean(body.note, 500),
+      angle: clean(body.angle, 24),
+      platform: clean(body.platform, 24),
+    },
+  };
+}
+
+function readStorage(): InaccuracyReport[] {
+  if (memoryReports) return memoryReports;
+  try {
+    if (typeof localStorage !== "undefined") {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      if (Array.isArray(parsed)) {
+        memoryReports = parsed;
+        return memoryReports;
+      }
+    }
+  } catch {
+    // Ignore storage read errors in restricted webviews.
+  }
+  memoryReports = [];
+  return memoryReports;
+}
+
+function writeStorage(reports: InaccuracyReport[]) {
+  memoryReports = reports.slice(-MAX_LOCAL_REPORTS);
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryReports));
+    }
+  } catch {
+    // Ignore quota/storage errors; memory store still preserves the internal flag for this session.
+  }
+}
+
+export function clearLocalReports() {
+  memoryReports = [];
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage removal errors in restricted webviews.
+  }
+}
+
+export function getLocalReports(): readonly InaccuracyReport[] {
+  return readStorage();
+}
+
+export function recordLocalReport(input: ReportInput): InaccuracyReport {
+  const parsed = parseReportPayload(input);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const report: InaccuracyReport = {
+    id,
+    ...parsed.data,
+    createdAt: new Date().toISOString(),
+    synced: false,
+  };
+  writeStorage([...readStorage(), report]);
+  return report;
+}
+
+export async function submitInaccuracyReport(
+  input: ReportInput,
+  endpoint = "/api/report",
+  fetcher: typeof fetch = fetch,
+): Promise<InaccuracyReport> {
+  const report = recordLocalReport(input);
+  try {
+    const res = await fetcher(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lang: report.lang,
+        gloss: report.gloss,
+        word: report.word,
+        text: report.text,
+        reason: report.reason,
+        note: report.note,
+        angle: report.angle,
+        platform: report.platform,
+      }),
+    });
+    if (res.ok) {
+      report.synced = true;
+      writeStorage(readStorage().map((item) => (item.id === report.id ? { ...item, synced: true } : item)));
+    }
+  } catch {
+    // Offline or network failure: the sign remains flagged locally.
+  }
+  return report;
+}
+
+export function listInternalFlags(lang?: LanguageId): InternalFlag[] {
+  const map = new Map<string, InternalFlag>();
+  const langs: LanguageId[] = lang ? [lang] : ["lsm", "asl"];
+
+  for (const l of langs) {
+    for (const [key, entry] of Object.entries(FLAGGED_SIGNS[l])) {
+      const k = normalize(key);
+      map.set(`${l}:${k}`, {
+        lang: l,
+        key: k,
+        gloss: k.toUpperCase(),
+        reason: entry.reason,
+        note: entry.note,
+        count: 1,
+        source: "static",
+      });
+    }
+  }
+
+  for (const r of readStorage()) {
+    if (lang && r.lang !== lang) continue;
+    const id = `${r.lang}:${r.key}`;
+    const existing = map.get(id);
+    if (existing) {
+      map.set(id, {
+        ...existing,
+        gloss: r.gloss || existing.gloss,
+        reason: r.reason,
+        note: r.note || existing.note,
+        count: existing.count + 1,
+        lastReportedAt: r.createdAt,
+        source: existing.source === "static" ? "both" : existing.source,
+      });
+    } else {
+      map.set(id, {
+        lang: r.lang,
+        key: r.key,
+        gloss: r.gloss,
+        reason: r.reason,
+        note: r.note,
+        count: 1,
+        lastReportedAt: r.createdAt,
+        source: "reported",
+      });
+    }
+  }
+
+  return [...map.values()];
+}
+
+export function isInternallyFlagged(lang: LanguageId, keyOrGloss: string): InternalFlag | undefined {
+  const k = normalize(keyOrGloss);
+  if (!k) return undefined;
+  return listInternalFlags(lang).find((f) => f.key === k || normalize(f.gloss) === k);
+}

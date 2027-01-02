@@ -1,19 +1,104 @@
 import { initResvg, Resvg } from "@cf-wasm/resvg/others";
 // @ts-expect-error wrangler turns .ttf imports into bytes (see wrangler.jsonc).
 import inter from "./Inter-Black.ttf";
+import { parseReportPayload } from "../src/reports";
 import { shared, wordPath } from "../src/share";
 import { cardSvg } from "./card";
 import { homePage, withCard, wordPage } from "./meta";
 import { indexPage, type Signs } from "./pages";
 import { sitemap } from "./sitemap";
 
-type Env = { ASSETS: { fetch(request: Request | URL): Promise<Response> } };
+type KVStore = {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+  list(options?: { prefix?: string }): Promise<{ keys: { name: string }[] }>;
+};
+
+type Env = {
+  ASSETS: { fetch(request: Request | URL): Promise<Response> };
+  REPORTS?: KVStore;
+  REPORT_TOKEN?: string;
+};
 
 let ready: Promise<void> | undefined;
 let signs: Signs | undefined;
 
 const entryBundle = /\/_expo\/static\/js\/web\/index-[a-f0-9]{32}\.js/;
 const html = { "Content-Type": "text/html; charset=utf-8" };
+const jsonHeaders = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+};
+
+async function handleReport(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  if (Number(request.headers.get("content-length") ?? 0) > 4096) {
+    return new Response(JSON.stringify({ ok: false, error: "Payload too large" }), {
+      status: 413,
+      headers: jsonHeaders,
+    });
+  }
+  const rawText = await request.text();
+  if (rawText.length > 4096) {
+    return new Response(JSON.stringify({ ok: false, error: "Payload too large" }), {
+      status: 413,
+      headers: jsonHeaders,
+    });
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(rawText);
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: "Malformed JSON" }), { status: 400, headers: jsonHeaders });
+  }
+  const parsed = parseReportPayload(body);
+  if (!parsed.ok) {
+    return new Response(JSON.stringify({ ok: false, error: parsed.error }), { status: 400, headers: jsonHeaders });
+  }
+  const createdAt = new Date().toISOString();
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const record = { id, ...parsed.data, createdAt };
+  // Structured log captured by Workers observability even when KV is not bound.
+  console.warn(JSON.stringify({ event: "sign_inaccuracy_report", ...record }));
+
+  if (env.REPORTS) {
+    const flagKey = `flag:${record.lang}:${record.key}`;
+    const existingRaw = await env.REPORTS.get(flagKey);
+    const existing = existingRaw
+      ? (JSON.parse(existingRaw) as { count?: number; reasons?: Record<string, number> })
+      : {};
+    const reasons = { ...(existing.reasons ?? {}), [record.reason]: (existing.reasons?.[record.reason] ?? 0) + 1 };
+    const summary = {
+      lang: record.lang,
+      key: record.key,
+      gloss: record.gloss,
+      count: (existing.count ?? 0) + 1,
+      reasons,
+      lastReason: record.reason,
+      lastNote: record.note || undefined,
+      lastReportedAt: createdAt,
+    };
+    await Promise.all([
+      env.REPORTS.put(`report:${createdAt}:${id}`, JSON.stringify(record)),
+      env.REPORTS.put(flagKey, JSON.stringify(summary)),
+    ]);
+  }
+  return new Response(JSON.stringify({ ok: true, id, flagged: true }), { status: 202, headers: jsonHeaders });
+}
+
+async function handleListReports(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  if (!env.REPORT_TOKEN) return new Response(null, { status: 404 });
+  if (request.headers.get("Authorization") !== `Bearer ${env.REPORT_TOKEN}`) {
+    return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
+  }
+  if (!env.REPORTS) return new Response(JSON.stringify({ flags: [] }), { status: 200, headers: jsonHeaders });
+  const listed = await env.REPORTS.list({ prefix: "flag:" });
+  const values = await Promise.all(listed.keys.map((k) => env.REPORTS!.get(k.name)));
+  const flags = values.filter((v): v is string => Boolean(v)).map((v) => JSON.parse(v));
+  return new Response(JSON.stringify({ flags }), { status: 200, headers: jsonHeaders });
+}
 
 async function card(text: string, lang: string) {
   // Loaded on the first card, so opening the page never pays for the renderer.
@@ -42,6 +127,8 @@ export default {
     const { pathname, searchParams } = new URL(request.url);
     const text = searchParams.get("text") ?? "";
     const lang = searchParams.get("lang") ?? "lsm";
+    if (pathname === "/api/report") return handleReport(request, env);
+    if (pathname === "/api/reports") return handleListReports(request, env);
     if (pathname === "/card.png") {
       return shared(text, lang).word ? card(text, lang) : Response.redirect(new URL("/og.png", request.url).href, 302);
     }

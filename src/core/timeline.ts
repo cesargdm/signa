@@ -118,7 +118,7 @@ export function timeline(bind: Skeleton, tokens: Token[]): Step[] {
       steps.push({
         state,
         travel: i === 0 ? 320 : (frame.ms ?? 220),
-        hold: i === states.length - 1 ? 550 : i === 0 ? 200 : 0,
+        hold: frame.hold ?? (i === states.length - 1 ? 550 : i === 0 ? 200 : 0),
         label: token.sign.gloss,
         word: stepWord,
         wordEnd: stepWordEnd,
