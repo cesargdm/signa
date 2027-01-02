@@ -244,7 +244,13 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
     env,
   );
   expect(aslOnly.status).toBe(200);
-  expect(await aslOnly.json()).toEqual({ flags: [], reports: [], cursor: null, listComplete: true });
+  expect(await aslOnly.json()).toEqual({
+    flags: [],
+    flagsPartial: false,
+    reports: [],
+    cursor: null,
+    listComplete: true,
+  });
 });
 
 test("worker hardens report listing pagination, constant-time auth, payload byte caps, and per-IP rate limiting", async () => {
@@ -329,7 +335,7 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
   expect(clamped.status).toBe(200);
   expect(listCalls.at(-1)?.limit).toBe(50);
 
-  // Paginates raw reports, while flags stay complete on every page
+  // Paginates KV keys with limit & cursor, exposes raw reports for cross-page aggregation, and omits static flags after page 1
   const page1Res = await worker.fetch(
     new Request("https://signa.cesargdm.com/api/reports?lang=asl&limit=2", {
       headers: { Authorization: "Bearer secret-internal-token" },
@@ -338,15 +344,16 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
   );
   expect(page1Res.status).toBe(200);
   const page1 = (await page1Res.json()) as {
-    flags: { key: string; count: number }[];
+    flags: { key: string }[];
     reports: StoredReportRecord[];
     cursor: string | null;
     listComplete: boolean;
   };
-  expect(page1.flags.map((f) => f.key)).toEqual(["sign1", "sign2", "sign3"]);
+  expect(page1.flags.map((f) => f.key)).toEqual(["sign1", "sign2"]);
   expect(page1.reports.map((r) => r.key)).toEqual(["sign1", "sign2"]);
   expect(page1.listComplete).toBe(false);
   expect(page1.cursor).toBe("2");
+  expect((page1 as { flagsPartial?: boolean }).flagsPartial).toBe(true);
 
   const page2Res = await worker.fetch(
     new Request(`https://signa.cesargdm.com/api/reports?lang=asl&limit=2&cursor=${page1.cursor}`, {
@@ -356,17 +363,17 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
   );
   expect(page2Res.status).toBe(200);
   const page2 = (await page2Res.json()) as {
-    flags: { key: string; count: number }[];
+    flags: { key: string }[];
     reports: StoredReportRecord[];
     cursor: string | null;
     listComplete: boolean;
   };
-  expect(page2.flags.map((f) => f.key)).toEqual(["sign1", "sign2", "sign3"]);
+  expect(page2.flags.map((f) => f.key)).toEqual(["sign3"]);
   expect(page2.reports.map((r) => r.key)).toEqual(["sign3"]);
   expect(page2.listComplete).toBe(true);
   expect(page2.cursor).toBeNull();
 
-  // Split reports for the same sign still produce complete flag counts on the first page
+  // Subsequent LSM pages do not re-include static FLAGGED_SIGNS, and raw reports aggregate cleanly across pages
   store.set(
     "report:lsm:mexico:2027-01-01T00:00:00.000Z:id1",
     JSON.stringify({
@@ -394,14 +401,12 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
     env,
   );
   const lsmPage1 = (await lsmPage1Res.json()) as {
-    flags: { key: string; count: number; source: string }[];
+    flags: { key: string; source: string }[];
     reports: StoredReportRecord[];
     cursor: string | null;
     listComplete: boolean;
   };
-  expect(lsmPage1.flags.find((f) => f.key === "mexico")).toMatchObject({ count: 2, source: "reported" });
   expect(lsmPage1.flags.some((f) => f.source === "static")).toBe(true);
-  expect(lsmPage1.reports).toHaveLength(1);
   expect(lsmPage1.cursor).not.toBeNull();
   const lsmPage2Res = await worker.fetch(
     new Request(`https://signa.cesargdm.com/api/reports?lang=lsm&limit=1&cursor=${lsmPage1.cursor}`, {
@@ -410,45 +415,14 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
     env,
   );
   const lsmPage2 = (await lsmPage2Res.json()) as {
-    flags: { key: string; count: number; source: string }[];
+    flags: { key: string; source: string }[];
     reports: StoredReportRecord[];
     cursor: string | null;
     listComplete: boolean;
   };
-  expect(lsmPage2.flags.find((f) => f.key === "mexico")).toMatchObject({ count: 2, source: "reported" });
-  expect(lsmPage2.flags.some((f) => f.source === "static")).toBe(true);
+  expect(lsmPage2.flags.some((f) => f.source === "static")).toBe(false);
   const combined = aggregateReportSummaries([...lsmPage1.reports, ...lsmPage2.reports], "lsm");
   expect(combined.find((f) => f.key === "mexico")?.count).toBe(2);
-
-  // Default listing still returns complete flags when more than the default page size exists
-  for (let i = 1; i <= 26; i++) {
-    store.set(
-      `report:asl:bulk${String(i).padStart(2, "0")}:2027-01-01T00:00:00.000Z:bulk${i}`,
-      JSON.stringify({
-        lang: "asl",
-        key: `bulk${String(i).padStart(2, "0")}`,
-        gloss: `BULK${i}`,
-        reason: "other",
-        createdAt: "2027-01-01T00:00:00.000Z",
-      }),
-    );
-  }
-  const defaultListed = await worker.fetch(
-    new Request("https://signa.cesargdm.com/api/reports?lang=asl", {
-      headers: { Authorization: "Bearer secret-internal-token" },
-    }),
-    env,
-  );
-  const defaultPage = (await defaultListed.json()) as {
-    flags: { key: string }[];
-    reports: StoredReportRecord[];
-    cursor: string | null;
-    listComplete: boolean;
-  };
-  expect(defaultPage.flags).toHaveLength(29);
-  expect(defaultPage.reports).toHaveLength(25);
-  expect(defaultPage.listComplete).toBe(false);
-  expect(defaultPage.cursor).not.toBeNull();
 
   // Rejects oversized streaming payload without Content-Length and multi-byte UTF-8 payloads > 4096 bytes
   const beforeSize = store.size;

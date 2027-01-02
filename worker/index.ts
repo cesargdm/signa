@@ -209,37 +209,6 @@ async function handleReport(request: Request, env: Env): Promise<Response> {
   return new Response(JSON.stringify({ ok: true, id, flagged: true }), { status: 202, headers: jsonHeaders });
 }
 
-function parseStoredReport(raw: string | null): StoredReportRecord | undefined {
-  if (!raw) return undefined;
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredReportRecord> | null;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      (parsed.lang === "lsm" || parsed.lang === "asl") &&
-      typeof parsed.key === "string" &&
-      typeof parsed.reason === "string" &&
-      typeof parsed.createdAt === "string"
-    ) {
-      return parsed as StoredReportRecord;
-    }
-  } catch {
-    // Ignore malformed KV entries rather than failing the whole listing.
-  }
-  return undefined;
-}
-
-async function listAllReportKeys(store: KVStore, prefix: string): Promise<string[]> {
-  const keys: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await store.list({ prefix, cursor });
-    for (const key of page.keys) keys.push(key.name);
-    cursor = page.list_complete === false ? page.cursor : undefined;
-  } while (cursor);
-  return keys;
-}
-
 async function handleListReports(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
   if (!env.REPORT_TOKEN) return new Response(null, { status: 404 });
@@ -275,38 +244,43 @@ async function handleListReports(request: Request, env: Env): Promise<Response> 
   }
   const cursorParam = searchParams.get("cursor") || undefined;
   const lang = langParam ?? undefined;
-  const prefix = lang ? `report:${lang}:` : "report:";
   const records: StoredReportRecord[] = [];
-  const pageRecords: StoredReportRecord[] = [];
   let listComplete = true;
   let nextCursor: string | null = null;
   if (env.REPORTS) {
-    // Flags stay complete across the full key set; only the raw reports payload is paginated.
-    const allKeys = await listAllReportKeys(env.REPORTS, prefix);
-    const recordsByKey = new Map<string, StoredReportRecord>();
-    const values = await Promise.all(allKeys.map((key) => env.REPORTS!.get(key)));
-    for (let i = 0; i < allKeys.length; i++) {
-      const parsed = parseStoredReport(values[i] ?? null);
-      if (!parsed) continue;
-      records.push(parsed);
-      recordsByKey.set(allKeys[i]!, parsed);
-    }
     const page = await env.REPORTS.list({
-      prefix,
+      prefix: lang ? `report:${lang}:` : "report:",
       limit,
       ...(cursorParam ? { cursor: cursorParam } : {}),
     });
     listComplete = page.list_complete !== false;
     nextCursor = listComplete ? null : (page.cursor ?? null);
-    for (const key of page.keys.slice(0, limit)) {
-      const parsed = recordsByKey.get(key.name);
-      if (parsed) pageRecords.push(parsed);
+    const keys = page.keys.slice(0, limit).map((k) => k.name);
+    const values = await Promise.all(keys.map((k) => env.REPORTS!.get(k)));
+    for (const raw of values) {
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as Partial<StoredReportRecord> | null;
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          (parsed.lang === "lsm" || parsed.lang === "asl") &&
+          typeof parsed.key === "string" &&
+          typeof parsed.reason === "string" &&
+          typeof parsed.createdAt === "string"
+        ) {
+          records.push(parsed as StoredReportRecord);
+        }
+      } catch {
+        // Ignore malformed KV entries rather than failing the whole listing.
+      }
     }
   }
   return new Response(
     JSON.stringify({
-      flags: aggregateReportSummaries(records, lang),
-      reports: pageRecords,
+      flags: aggregateReportSummaries(records, lang, !cursorParam),
+      flagsPartial: !listComplete || Boolean(cursorParam),
+      reports: records,
       cursor: nextCursor,
       listComplete,
     }),

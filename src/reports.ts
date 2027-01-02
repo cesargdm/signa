@@ -325,23 +325,29 @@ export function schedulePendingReportFlush(
   };
 }
 
-export function aggregateReportSummaries(reports: readonly StoredReportRecord[], lang?: LanguageId): ReportSummary[] {
+export function aggregateReportSummaries(
+  reports: readonly StoredReportRecord[],
+  lang?: LanguageId,
+  includeStatic = true,
+): ReportSummary[] {
   const summaries = new Map<string, ReportSummary>();
   const langs: LanguageId[] = lang ? [lang] : ["lsm", "asl"];
 
-  for (const l of langs) {
-    for (const [key, entry] of Object.entries(FLAGGED_SIGNS[l])) {
-      const k = normalize(key);
-      summaries.set(`${l}:${k}`, {
-        lang: l,
-        key: k,
-        gloss: k.toUpperCase(),
-        count: 1,
-        reasons: { [entry.reason]: 1 },
-        lastReason: entry.reason,
-        lastNote: entry.note || undefined,
-        source: "static",
-      });
+  if (includeStatic) {
+    for (const l of langs) {
+      for (const [key, entry] of Object.entries(FLAGGED_SIGNS[l])) {
+        const k = normalize(key);
+        summaries.set(`${l}:${k}`, {
+          lang: l,
+          key: k,
+          gloss: k.toUpperCase(),
+          count: 1,
+          reasons: { [entry.reason]: 1 },
+          lastReason: entry.reason,
+          lastNote: entry.note || undefined,
+          source: "static",
+        });
+      }
     }
   }
 
