@@ -398,26 +398,35 @@ export function App() {
       page && Object.hasOwn(languages[page.lang].words, page.word) ? languages[page.lang].words[page.word] : undefined;
     say(entry ?? params.get("text") ?? (lang === "asl" ? "hello" : "hola"));
     let last = performance.now();
+    let idleClock = 0;
+    let lastIdleRender = 0;
     let frame = requestAnimationFrame(function draw(at: number) {
-      // Pause 3D rendering while full-screen sign-to-text camera mode is active.
-      if (live.current.appMode === "sign-to-text") {
+      // Pause 3D rendering while full-screen sign-to-text camera mode is active or tab is hidden.
+      if (live.current.appMode === "sign-to-text" || (web && document.hidden)) {
         last = at;
         frame = requestAnimationFrame(draw);
         return;
       }
       const playing = player.current;
-      const dt = Math.max(0, at - last);
+      const dt = Math.min(100, Math.max(0, at - last));
       last = at;
+      idleClock += dt / 1000;
       const active = playing.time < playing.total;
       if (active) playing.time = Math.min(playing.total, playing.time + dt * live.current.speed);
-      if (active || playing.dirty) {
+      // Keep gentle breathing, blinks, and micro-gaze alive (~30 fps when idle) instead of freezing.
+      const idleTick = !active && !live.current.closeUp && at - lastIdleRender >= 33;
+      if (active || playing.dirty || idleTick) {
+        const stateChanged = active || playing.dirty;
         playing.dirty = false;
+        lastIdleRender = at;
         const current = sampleFigure(playing.steps, playing.time);
         if (current) {
-          scene.render(current, live.current.closeUp);
-          setNow(current.label);
-          setWord(current.word);
-          setWordEnd(current.wordEnd);
+          scene.render(current, live.current.closeUp, idleClock);
+          if (stateChanged) {
+            setNow(current.label);
+            setWord(current.word);
+            setWordEnd(current.wordEnd);
+          }
         }
       }
       frame = requestAnimationFrame(draw);

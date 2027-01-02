@@ -109,18 +109,26 @@ for (let s = 0; s < CAP_SIN.length; s++) {
 }
 
 const skinTones = new Uint8Array(RINGS * SIDES * 3);
+const armUVs = new Float32Array(RINGS * SIDES * 2);
 for (let r = 0; r < RINGS; r++) {
   const sleeve = Math.max(0, (r - RINGS + 6) / 5);
-  const elbow = Math.exp(-(((r - FOREARM_RINGS - BEND_SEGMENTS / 2) / 4) ** 2));
-  const wrist = Math.sin(Math.min(1, r / WRIST_RINGS) * Math.PI);
+  const elbow = Math.exp(-(((r - FOREARM_RINGS - BEND_SEGMENTS / 2) / 3.8) ** 2));
+  const wristBlend = Math.min(1, r / 7);
+  const forearmShade = Math.sin(Math.min(1, r / FOREARM_RINGS) * Math.PI);
   for (let s = 0; s < SIDES; s++) {
+    const uvIdx = (r * SIDES + s) * 2;
+    armUVs[uvIdx] = (s / SIDES) * 2.5;
+    armUVs[uvIdx + 1] = (r / RINGS) * 4.0;
     const i = (r * SIDES + s) * 3;
-    const grain = Math.sin(i * i) * Math.cos(17 * i);
-    const shade =
-      1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2 - Math.min(1, r / 6) * (0.045 + 0.045 * grain);
-    skinTones[i] = 255 * shade;
-    skinTones[i + 1] = 255 * shade * (1 - 0.16 * elbow);
-    skinTones[i + 2] = 255 * shade * (1 - 0.08 * elbow);
+    const c = COS_PHI[s]!;
+    const sn = SIN_PHI[s]!;
+    // Smooth anatomical shading: seamless wrist rim (1.0 at r=0), warm inner elbow crease, soft sleeve AO.
+    const medialShadow = 0.03 * forearmShade * (0.5 - 0.5 * sn);
+    const shade = 1 - 0.34 * sleeve ** 2 - 0.045 * wristBlend * (0.4 + 0.6 * c * c) - medialShadow;
+    const warmth = 1 - 0.12 * elbow;
+    skinTones[i] = Math.round(255 * Math.max(0, Math.min(1, shade)));
+    skinTones[i + 1] = Math.round(255 * Math.max(0, Math.min(1, shade * warmth)));
+    skinTones[i + 2] = Math.round(255 * Math.max(0, Math.min(1, shade * (1 - 0.06 * elbow))));
   }
 }
 
@@ -136,6 +144,7 @@ export function createForearm(material: Material) {
   const normals = new BufferAttribute(normArr, 3);
   geometry.setAttribute("position", positions);
   geometry.setAttribute("normal", normals);
+  geometry.setAttribute("uv", new BufferAttribute(armUVs, 2));
   geometry.setAttribute("color", new BufferAttribute(skinTones, 3, true));
   const index = new Uint16Array((RINGS - 1) * SIDES * 6);
   let ptr = 0;
@@ -197,6 +206,10 @@ export function createForearm(material: Material) {
     lastQy = 0,
     lastQz = 0,
     lastQw = 0;
+  const outDir = new Vector3();
+  let lastSx = SHOULDER.x,
+    lastSy = SHOULDER.y,
+    lastSz = SHOULDER.z;
   let lastUpper = false;
   let lastProfile = MALE_ARM;
 
@@ -210,6 +223,7 @@ export function createForearm(material: Material) {
       orientation: Quaternion,
       showUpperArm: boolean,
       female = false,
+      shoulder = SHOULDER,
     ) {
       const profile = female ? FEMALE_ARM : MALE_ARM;
       if (
@@ -227,6 +241,9 @@ export function createForearm(material: Material) {
         orientation.y === lastQy &&
         orientation.z === lastQz &&
         orientation.w === lastQw &&
+        shoulder.x === lastSx &&
+        shoulder.y === lastSy &&
+        shoulder.z === lastSz &&
         profile === lastProfile &&
         showUpperArm === lastUpper
       ) {
@@ -246,6 +263,9 @@ export function createForearm(material: Material) {
       lastQy = orientation.y;
       lastQz = orientation.z;
       lastQw = orientation.w;
+      lastSx = shoulder.x;
+      lastSy = shoulder.y;
+      lastSz = shoulder.z;
       lastUpper = showUpperArm;
       lastProfile = profile;
 
@@ -256,7 +276,7 @@ export function createForearm(material: Material) {
       seam.multiplyQuaternions(tilt, orientation);
       axisAtWrist.copy(along).applyQuaternion(tilt);
       flex.subVectors(axisAtWrist, shaft);
-      upper.subVectors(SHOULDER, elbow).normalize();
+      upper.subVectors(shoulder, elbow).normalize();
       v0.copy(elbow).addScaledVector(shaft, -0.04);
       v2.copy(elbow).addScaledVector(upper, 0.04);
       const alignment = Math.max(-1, Math.min(1, shaft.dot(upper)));
@@ -370,12 +390,33 @@ export function createForearm(material: Material) {
         const dx = deep.x,
           dy = deep.y,
           dz = deep.z;
+        const bendPeak =
+          curved && section >= 0 && section <= BEND_SEGMENTS
+            ? Math.sin((section / BEND_SEGMENTS) * Math.PI) ** 2 * Math.min(1, contraction * 1.6)
+            : 0;
+        if (bendPeak > 0) outDir.crossVectors(bendAxis, next).normalize();
+        const oX = outDir.x,
+          oY = outDir.y,
+          oZ = outDir.z;
         for (let s = 0; s < SIDES; s++) {
           const c = COS_PHI[s]!;
           const sn = SIN_PHI[s]!;
           const i = r * SIDES + s;
-          const x = (section < 0 ? sectionX[i]! : radius * c) - shrink * c;
-          const z = (section < 0 ? sectionZ[i]! : radius * sn) - shrink * sn;
+          let x = (section < 0 ? sectionX[i]! : radius * c) - shrink * c;
+          let z = (section < 0 ? sectionZ[i]! : radius * sn) - shrink * sn;
+          if (bendPeak > 0) {
+            // Sculpt anatomical elbow: crisp olecranon back point and tucked inner crease instead of a round hose.
+            const rx = wx * c + dx * sn;
+            const ry = wy * c + dy * sn;
+            const rz = wz * c + dz * sn;
+            const alignOut = rx * oX + ry * oY + rz * oZ;
+            const sculpt =
+              alignOut > 0
+                ? 0.0042 * scale * bendPeak * alignOut * alignOut * alignOut
+                : -0.0038 * scale * bendPeak * alignOut * alignOut;
+            x += sculpt * c;
+            z += sculpt * sn;
+          }
           const idx = base + s * 3;
           posArr[idx] = cx + wx * x + dx * z;
           posArr[idx + 1] = cy + wy * x + dy * z;
@@ -401,10 +442,11 @@ export function createForearm(material: Material) {
           normArr[idx + 2] = nz;
         }
       }
-      // The precomputed shaft normals assume a straight axis. Refit only the displaced rings.
-      if (spread) {
-        for (let section = -12; section <= BEND_SEGMENTS + 4; section++) {
-          if (section > 0 && section < BEND_SEGMENTS) continue;
+      // Refit normals across the elbow bend and any displaced rings so sculpted contours shade cleanly.
+      if (spread || curved) {
+        const startSection = spread ? -12 : -1;
+        const endSection = spread ? BEND_SEGMENTS + 4 : BEND_SEGMENTS + 1;
+        for (let section = startSection; section <= endSection; section++) {
           const base = (FOREARM_RINGS + section) * SIDES;
           for (let s = 0; s < SIDES; s++) {
             const i = base + s;

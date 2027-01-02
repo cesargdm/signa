@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from "three";
-import { bend, shape, thumb } from "../languages/shapes";
+import { bend, shape } from "../languages/shapes";
 import type { HandPose, Place } from "./types";
 
 // Metres. The signer faces +z, so their right side is -x.
@@ -16,7 +16,7 @@ export const PLACES: Record<Place, Vector3> = {
   neck: new Vector3(0, 0.168, 0.055),
   shoulder: new Vector3(-0.14, 0.135, 0.12),
   chest: new Vector3(0, 0.02, 0.13),
-  rest: new Vector3(-0.231, -0.419, 0.082),
+  rest: new Vector3(-0.222, -0.424, 0.064),
 };
 
 export const SHOULDER = new Vector3(-0.181, 0.115, -0.005);
@@ -25,7 +25,15 @@ export const UPPER_ARM = 0.29;
 export const FOREARM_LENGTH = 0.26;
 
 export const REST: HandPose = {
-  shape: shape(thumb.side, {}, bend(15, 20, 10)),
+  shape: shape(
+    { at: "index-finger-phalanx-proximal", offset: [2.2, 0.8, 1.3] },
+    {
+      index: bend(18, 26, 14),
+      middle: bend(24, 34, 18),
+      ring: bend(30, 42, 22),
+      pinky: bend(36, 48, 26),
+    },
+  ),
   palm: "in",
   fingers: ["down", "down", "front"],
   at: { place: "rest", touch: "wrist" },
@@ -51,16 +59,16 @@ export function limitReach(wrist: Vector3) {
 }
 
 function setRestingPole(wrist: Vector3, along: Vector3) {
-  // A wrist roll should not swing the elbow. For downward fingers (M, N, Ñ, Q),
-  // keep the elbow relaxed below the shoulder so the wrist folds naturally instead of lifting the arm.
+  // A wrist roll should not swing the elbow. Keep gravity pulling the elbow downward
+  // naturally so high signs (HOLA, AGUA, HELLO) avoid stiff lateral chicken-wing flare.
   const across = wrist.x > SHOULDER.x ? wrist.x - SHOULDER.x : 0;
   const lift = MathUtils.smoothstep(along.y, 0, 0.7);
   const forward = MathUtils.smoothstep(-along.z, 0, 0.7);
-  _pole.set(-0.27 + 0.18 * along.x * (1 - lift) - 0.1 * lift, -0.65 + 0.5 * lift, 0.04 + 0.12 * along.z - 0.08 * lift);
+  _pole.set(-0.23 + 0.14 * along.x * (1 - lift) - 0.05 * lift, -0.72 + 0.34 * lift, 0.07 + 0.1 * along.z - 0.04 * lift);
   _pole.lerp(FORWARD_POLE, forward);
-  _pole.x -= across * 0.75;
+  _pole.x -= across * 0.72;
   // Fold outward beside the head to leave room for the palm.
-  _pole.x -= 1.8 * (1 - MathUtils.smoothstep(wrist.distanceTo(SHOULDER), 0.11, 0.16));
+  _pole.x -= 1.65 * (1 - MathUtils.smoothstep(wrist.distanceTo(SHOULDER), 0.11, 0.16));
   _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   // When reaching across the torso, bring the elbow in front of the rib cage.
   _pole.z +=
@@ -68,6 +76,9 @@ function setRestingPole(wrist: Vector3, along: Vector3) {
     (1 - forward) *
     MathUtils.smoothstep(wrist.x, -0.015, 0.11) *
     (1 - MathUtils.smoothstep(wrist.y, 0.015, 0.1));
+  // A hanging resting arm settles smoothly beside the hip with a subtle natural bend.
+  const hanging = MathUtils.smoothstep(-wrist.y, 0.24, 0.4);
+  if (hanging > 0) _pole.x *= 1 - 0.35 * hanging;
 }
 
 /** Two-bone IK for the right arm; `along` points from the wrist away from the hand. */

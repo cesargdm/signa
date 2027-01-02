@@ -516,3 +516,38 @@ test("the shoulders turn between signs without rocking on repeated strokes", () 
   const spelling = figureTimeline(bind, translate("xyz", languages.lsm));
   expect(new Set(spelling.map((step) => step.torsoTurn)).size).toBe(1);
 });
+
+test("expressive body dynamics vary by sign posture/type, stay bounded, and lock head pitch/roll near the face", async () => {
+  const thanks = figureTimeline(bind, translate("gracias", languages.lsm));
+  const what = figureTimeline(bind, translate("qué", languages.lsm));
+  const neck = figureTimeline(bind, translate("cuello", languages.lsm));
+
+  // Affirmative chest sign lifts brows and nods; WH-question furrows brows and tilts head.
+  expect(thanks[0]!.browLift).toBeGreaterThan(0);
+  expect(Math.max(...thanks.map((s) => s.headPitch ?? 0))).toBeGreaterThan(1);
+  expect(what[0]!.browLift).toBeLessThan(0);
+  expect(Math.abs(what[0]!.headRoll ?? 0)).toBeGreaterThan(0.5);
+
+  // Near-face signs keep head pitch/roll/turn locked at 0 so hand-to-face contacts never drift.
+  for (const s of neck) {
+    expect(s.headTurn).toBe(0);
+    expect(s.headPitch).toBe(0);
+    expect(s.headRoll).toBe(0);
+  }
+
+  // Neck-pivoted head rotation keeps the cervical base fixed and resets cleanly on face switch.
+  const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+  const fig = createFigure(scene);
+  fig.setFace("male", "lsm");
+  const head = scene.getObjectByName("Face")!;
+  const brow = scene.getObjectByName("brow0")!;
+  const pivot = new Vector3(0, 0.195, -0.008);
+  fig.animateFace(0, 2, -3, 5, 4, 0.8, 0.3, 0.2);
+  scene.updateMatrixWorld(true);
+  expect(pivot.clone().applyMatrix4(head.matrixWorld).distanceTo(pivot)).toBeLessThan(1e-5);
+  expect(brow.position.y).toBeGreaterThan(0);
+  fig.setFace("female", "asl");
+  expect(head.rotation.x).toBe(0);
+  expect(head.rotation.z).toBe(0);
+  expect(brow.position.y).toBe(0);
+});

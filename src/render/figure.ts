@@ -1,8 +1,41 @@
-import { MathUtils, Mesh, type BufferGeometry, type Object3D } from "three";
+import {
+  Color,
+  Euler,
+  MathUtils,
+  Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  Vector3,
+  type BufferGeometry,
+  type Object3D,
+  type Texture,
+} from "three";
 import { SHOULDER } from "../core/body";
 import { FEMALE_ARM_SCALE } from "./forearm";
 
 export const SLEEVE_REST = { x: 0.568, y: -0.823 };
+
+export type SkinProfile = {
+  /** Linear brightness gain applied identically to forearm & hand so the wrist seam stays invisible. */
+  gain: number;
+  neckScale: [number, number, number];
+};
+
+const SKIN_PROFILES: Record<string, SkinProfile> = {
+  "male:lsm": { gain: 1.0, neckScale: [1.0, 1.0, 1.0] },
+  "female:lsm": { gain: 1.04, neckScale: [1.05, 1.04, 1.03] },
+  "male:asl": { gain: 1.025, neckScale: [1.03, 1.02, 1.01] },
+  "female:asl": { gain: 1.08, neckScale: [1.11, 1.09, 1.06] },
+};
+
+export function portraitSkin(face: string, language: string): SkinProfile {
+  return SKIN_PROFILES[`${face === "female" ? "female" : "male"}:${language === "asl" ? "asl" : "lsm"}`]!;
+}
+
+const NECK_PIVOT = new Vector3(0, 0.195, -0.008);
+const _pivotRel = new Vector3();
+const _pivotRot = new Vector3();
+const _euler = new Euler(0, 0, 0, "YXZ");
 
 function eyelids(mesh: Mesh) {
   const lashUV = mesh.name.startsWith("lash") && mesh.geometry.getAttribute("uv");
@@ -87,23 +120,121 @@ function eyelids(mesh: Mesh) {
   };
 }
 
-export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
+export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?: Texture) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
+  const maleNeck = scene.getObjectByName("Neck0");
+  const femaleNeck = scene.getObjectByName("Neck1");
   const shortHair = scene.getObjectByName("Hair")!;
   const longHair = scene.getObjectByName("LongHair")!;
   const maleEyes = scene.getObjectByName("Eyes0");
   const femaleEyes = scene.getObjectByName("Eyes1");
+  const maleBrow = scene.getObjectByName("brow0");
+  const femaleBrow = scene.getObjectByName("brow1");
   const shirt = scene.getObjectByName("Jersey");
   let lids: ReturnType<typeof eyelids>[] | undefined;
   let lastBlink = 0;
-  function animateFace(amount: number, torsoTurn: number, headTurn: number) {
+
+  function tuneMaterials() {
+    for (const eye of [maleEyes, femaleEyes]) {
+      if (!(eye instanceof Mesh)) continue;
+      const mat = eye.material;
+      if (mat instanceof MeshStandardMaterial) {
+        mat.roughness = 0.06;
+        mat.envMapIntensity = 1.5;
+      }
+      if (mat instanceof MeshPhysicalMaterial) {
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.04;
+      }
+    }
+    for (const hair of [shortHair, longHair]) {
+      if (!(hair instanceof Mesh)) continue;
+      const mat = hair.material;
+      if (mat instanceof MeshStandardMaterial) {
+        mat.roughness = 0.45;
+        mat.envMapIntensity = 0.62;
+      }
+      if (mat instanceof MeshPhysicalMaterial) {
+        mat.sheen = 0.14;
+        mat.sheenRoughness = 0.62;
+        mat.sheenColor = new Color(0x6e5e52);
+      }
+    }
+    for (const skinMesh of [male, female, maleNeck, femaleNeck]) {
+      if (!(skinMesh instanceof Mesh)) continue;
+      const mat = skinMesh.material;
+      if (mat instanceof MeshStandardMaterial) {
+        mat.roughness = 0.64;
+        mat.envMapIntensity = 0.52;
+        mat.emissive.setHex(0x160906);
+        mat.emissiveIntensity = 0.55;
+        if (skinBump && (skinMesh === male || skinMesh === female)) {
+          mat.bumpMap = skinBump;
+          mat.bumpScale = 0.0003;
+        }
+      }
+    }
+    if (shirt instanceof Mesh) {
+      const mat = shirt.material;
+      if (mat instanceof MeshStandardMaterial) {
+        mat.roughness = 0.92;
+        mat.envMapIntensity = 0.42;
+      }
+      if (mat instanceof MeshPhysicalMaterial) {
+        mat.sheen = 0.34;
+        mat.sheenRoughness = 0.85;
+        mat.sheenColor = new Color(0x526174);
+      }
+    }
+  }
+
+  function applyHeadTransform(part: Object3D, pitchRad: number, yawRad: number, rollRad: number, baseY: number) {
+    _euler.set(pitchRad, yawRad, rollRad, "YXZ");
+    part.rotation.copy(_euler);
+    if (pitchRad === 0 && rollRad === 0 && yawRad === 0) {
+      part.position.set(0, baseY, 0);
+      return;
+    }
+    // Pivot head rotation around the cervical base so nodding/tilting never swings the neck loose.
+    _pivotRel.set(NECK_PIVOT.x, NECK_PIVOT.y - baseY, NECK_PIVOT.z);
+    _pivotRot.copy(_pivotRel).applyEuler(_euler);
+    part.position.set(NECK_PIVOT.x - _pivotRot.x, NECK_PIVOT.y - _pivotRot.y, NECK_PIVOT.z - _pivotRot.z);
+  }
+
+  let asl = false;
+  function animateFace(
+    amount: number,
+    torsoTurn: number,
+    headTurn: number,
+    headPitch = 0,
+    headRoll = 0,
+    browLift = 0,
+    gazeX = 0,
+    gazeY = 0,
+  ) {
     const head = female.visible ? female : male;
     const hair = female.visible ? longHair : shortHair;
-    head.rotation.y = hair.rotation.y = headTurn * MathUtils.DEG2RAD;
+    const baseY = female.visible && asl ? 0.305 * (1 - 1.038) : 0;
+    const pitchRad = headPitch * MathUtils.DEG2RAD;
+    const yawRad = headTurn * MathUtils.DEG2RAD;
+    const rollRad = headRoll * MathUtils.DEG2RAD;
+    applyHeadTransform(head, pitchRad, yawRad, rollRad, baseY);
+    applyHeadTransform(hair, pitchRad, yawRad, rollRad, baseY);
+
+    const brow = female.visible ? femaleBrow : maleBrow;
+    if (brow) {
+      brow.position.y = browLift * 0.0026;
+      brow.rotation.x = -browLift * 0.025;
+    }
+
     const eyes = female.visible ? femaleEyes : maleEyes;
     // Both eyes share a mesh. Approximate the iris arc over ±3° without rotating one eye into its socket.
-    if (eyes) eyes.position.x = -0.014 * (torsoTurn + headTurn) * MathUtils.DEG2RAD;
+    if (eyes) {
+      const lookX = -0.014 * (torsoTurn + headTurn) * MathUtils.DEG2RAD + gazeX * 0.0012;
+      eyes.position.x = MathUtils.clamp(lookX, -0.0022, 0.0022);
+      eyes.position.y = MathUtils.clamp(gazeY * 0.001, -0.0012, 0.0012);
+    }
     if (amount === lastBlink) return;
     lastBlink = amount;
     if (!lids) {
@@ -113,15 +244,23 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
     }
     for (const apply of lids) apply(amount);
   }
-  let asl = false;
+
   function selectPortrait() {
     if (shortHair instanceof Mesh) shortHair.material.color.setHex(asl ? 0xffdfc4 : 0xc5bdb9);
     if (longHair instanceof Mesh) longHair.material.color.setHex(asl ? 0xf9c59a : 0xafa9a7);
     if (femaleEyes instanceof Mesh) femaleEyes.material.color.setHex(asl ? 0xf0faff : 0xfff6eb);
+    const maleSkin = portraitSkin("male", asl ? "asl" : "lsm");
+    const femaleSkin = portraitSkin("female", asl ? "asl" : "lsm");
+    if (maleNeck instanceof Mesh && maleNeck.material instanceof MeshStandardMaterial) {
+      maleNeck.material.color.setRGB(...maleSkin.neckScale);
+    }
+    if (femaleNeck instanceof Mesh && femaleNeck.material instanceof MeshStandardMaterial) {
+      femaleNeck.material.color.setRGB(...femaleSkin.neckScale);
+    }
     // Keep the eyes at their calibrated height and move the hair with the skull.
     for (const part of [female, longHair]) {
       part.scale.set(asl ? (part === longHair ? -0.946 : 0.946) : 1, asl ? 1.038 : 1, 1);
-      part.position.y = 0.305 * (1 - part.scale.y);
+      part.position.set(0, 0.305 * (1 - part.scale.y), 0);
     }
     for (const head of [male, female]) {
       if (!(head instanceof Mesh) || !head.material.map) continue;
@@ -130,6 +269,7 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
       head.material.map.repeat.x = 0.5;
       head.material.map.offset.x = asl ? 0.5 : 0;
     }
+    tuneMaterials();
   }
   let original: BufferGeometry | undefined;
   let fitted: BufferGeometry | undefined;
@@ -150,16 +290,26 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
         const x = vertices.getX(i);
         const y = vertices.getY(i);
         const z = vertices.getZ(i);
+        const ax = Math.abs(x);
         // Taper across the sleeve's bind axis so the cuff stays centered through elbow flexion.
-        const sleeve = (1 - FEMALE_ARM_SCALE) * MathUtils.smoothstep(Math.abs(x), 0.151, 0.226);
-        const offset = (Math.abs(x) + SHOULDER.x) * -SLEEVE_REST.y + (y - SHOULDER.y) * SLEEVE_REST.x;
-        const torso = (1 - MathUtils.smoothstep(Math.abs(x), 0.14, 0.19)) * (1 - MathUtils.smoothstep(y, 0.04, 0.125));
+        const sleeve = (1 - FEMALE_ARM_SCALE) * MathUtils.smoothstep(ax, 0.151, 0.226);
+        const offset = (ax + SHOULDER.x) * -SLEEVE_REST.y + (y - SHOULDER.y) * SLEEVE_REST.x;
+        const torso = (1 - MathUtils.smoothstep(ax, 0.14, 0.19)) * (1 - MathUtils.smoothstep(y, 0.04, 0.125));
         const waist = Math.exp(-(((y + 0.15) / 0.13) ** 2));
-        const chest = Math.exp(-(((y + 0.012) / 0.078) ** 2 + ((Math.abs(x) - 0.073) / 0.081) ** 2));
+        const chest = Math.exp(-(((y + 0.012) / 0.078) ** 2 + ((ax - 0.073) / 0.081) ** 2));
+        // Narrow boxy male shoulders smoothly across a wide falloff to keep low-poly normals crease-free.
+        const shoulderBand =
+          MathUtils.smoothstep(ax, 0.06, 0.175) *
+          (1 - MathUtils.smoothstep(ax, 0.195, 0.27)) *
+          MathUtils.smoothstep(y, -0.02, 0.12);
+        const trapDrop =
+          MathUtils.smoothstep(ax, 0.06, 0.18) *
+          (1 - MathUtils.smoothstep(ax, 0.2, 0.28)) *
+          MathUtils.smoothstep(y, 0.06, 0.16);
         vertices.setXYZ(
           i,
-          x * (1 - torso * waist * 0.12) + Math.sign(x) * SLEEVE_REST.y * offset * sleeve,
-          y - SLEEVE_REST.x * offset * sleeve,
+          x * (1 - torso * waist * 0.12 - shoulderBand * 0.042) + Math.sign(x) * SLEEVE_REST.y * offset * sleeve,
+          y - SLEEVE_REST.x * offset * sleeve - trapDrop * 0.0028,
           z - (z - SHOULDER.z) * sleeve + torso * (0.016 * chest * MathUtils.smoothstep(z, 0, 0.07) - z * waist * 0.09),
         );
       }
@@ -169,6 +319,7 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
     }
     shirt.geometry = fitted;
   }
+  tuneMaterials();
   return {
     animateFace,
     retireShirt(retired: Set<BufferGeometry>) {
@@ -181,7 +332,7 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1) {
     },
     scene,
     setFace(face: string, language = "lsm") {
-      animateFace(0, 0, 0);
+      animateFace(0, 0, 0, 0, 0, 0, 0, 0);
       lids = undefined;
       asl = language === "asl";
       selectPortrait();
