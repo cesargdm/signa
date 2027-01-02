@@ -19,32 +19,6 @@ function hash2(x: number, y: number, period: number) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
-/** Seamless jersey cotton knit roughness map (composes cleanly with Jersey's baked normalMap in WebGPU). */
-export function createCottonRoughnessTexture() {
-  const size = 128;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      // Fine vertical jersey knit wales + subtle horizontal course interlock + micro slub.
-      const wale = Math.sin((x / size) * Math.PI * 2 * 36);
-      const course = Math.sin((y / size) * Math.PI * 2 * 28 + (x & 1) * 0.9);
-      const slub = (hash2(x >> 2, y >> 1, size >> 2) - 0.5) * 0.35;
-      const grain = (hash2(x, y, size) - 0.5) * 0.25;
-      // High roughness range (218..252 -> ~0.85..0.99) for authentic matte cotton knit micro-variation.
-      const r = MathUtils.clamp(Math.round(236 + wale * 9 + course * 6 + (slub + grain) * 16), 214, 255);
-      const idx = (y * size + x) * 4;
-      data[idx] = data[idx + 1] = data[idx + 2] = r;
-      data[idx + 3] = 255;
-    }
-  }
-  const tex = new DataTexture(data, size, size, RGBAFormat);
-  tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.repeat.set(16, 16);
-  tex.minFilter = tex.magFilter = LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /** Seamless 45-degree diagonal denim twill bump texture for full-body jeans. */
 export function createDenimBumpTexture() {
   const size = 128;

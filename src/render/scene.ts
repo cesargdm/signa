@@ -12,14 +12,13 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   NeutralToneMapping,
-  Object3D,
   PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
-  RepeatWrapping,
   RGBAFormat,
   Scene,
+  SkinnedMesh,
   Spherical,
   SRGBColorSpace,
   Texture,
@@ -35,9 +34,10 @@ import type { MotionStep } from "../core/motion";
 import type { JointName } from "../core/types";
 import type { renderProfile } from "./models";
 import { phraseAspect } from "./framing";
-import { createCottonRoughnessTexture, createDenimBumpTexture } from "./cloth";
+import { createDenimBumpTexture } from "./cloth";
+import { asMaterial, createOccluders, createSkin, createSkinVariation, type Shaded, type SkinOptions } from "./shading";
 import { createFigure, portraitSkin, SLEEVE_REST } from "./figure";
-import { createForearm } from "./forearm";
+import { createForearm, easeWristWeights } from "./forearm";
 import { createTrail } from "./trail";
 
 const STANDING = new Vector3(0, -0.45, 0);
@@ -58,61 +58,6 @@ export type View = keyof typeof VIEWS;
 
 /** A canvas to draw on. Native canvases come with their context and must be presented. */
 export type Surface = { canvas: any; context?: any; pixelRatio: number };
-
-/** Deterministic 2D hash for seamless procedural skin pore/grain textures. */
-function hash2(x: number, y: number, period: number) {
-  const xi = ((x % period) + period) % period;
-  const yi = ((y % period) + period) % period;
-  let n = (xi * 374761393 + yi * 668265263) ^ 0x5bf03635;
-  n = Math.imul(n ^ (n >>> 13), 1274126177);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-}
-
-function createSkinTextures() {
-  const size = 128;
-  const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      // Silky, ultra-subtle organic skin grain matching hand_skin.webp (never noisy sandpaper).
-      const med =
-        (hash2(x >> 1, y >> 1, size >> 1) +
-          hash2((x + 1) >> 1, y >> 1, size >> 1) +
-          hash2(x >> 1, (y + 1) >> 1, size >> 1) +
-          hash2((x + 1) >> 1, (y + 1) >> 1, size >> 1)) *
-        0.25;
-      const coarse =
-        (hash2(x >> 3, y >> 3, size >> 3) +
-          hash2((x + 4) >> 3, y >> 3, size >> 3) +
-          hash2(x >> 3, (y + 4) >> 3, size >> 3) +
-          hash2((x + 4) >> 3, (y + 4) >> 3, size >> 3)) *
-        0.25;
-      const soft = (coarse - 0.5) * 0.022 + (med - 0.5) * 0.014;
-      const idx = (y * size + x) * 4;
-      const base = 254;
-      albedo[idx] = MathUtils.clamp(Math.round(base * (1 + soft)), 244, 255);
-      albedo[idx + 1] = MathUtils.clamp(Math.round(base * (1 + soft * 0.9)), 243, 255);
-      albedo[idx + 2] = MathUtils.clamp(Math.round(base * (1 + soft * 0.85)), 242, 255);
-      albedo[idx + 3] = 255;
-
-      const h = MathUtils.clamp(Math.round(128 + (med - 0.5) * 26 + (coarse - 0.5) * 18), 0, 255);
-      bump[idx] = bump[idx + 1] = bump[idx + 2] = h;
-      bump[idx + 3] = 255;
-    }
-  }
-  const map = new DataTexture(albedo, size, size, RGBAFormat);
-  map.colorSpace = SRGBColorSpace;
-  map.wrapS = map.wrapT = RepeatWrapping;
-  map.minFilter = map.magFilter = LinearFilter;
-  map.needsUpdate = true;
-
-  const bumpMap = new DataTexture(bump, size, size, RGBAFormat);
-  bumpMap.wrapS = bumpMap.wrapT = RepeatWrapping;
-  bumpMap.minFilter = bumpMap.magFilter = LinearFilter;
-  bumpMap.needsUpdate = true;
-
-  return { map, bumpMap };
-}
 
 /** Grounded radial contact shadow for full-body standing mode. */
 function createContactShadow() {
@@ -143,12 +88,9 @@ function createContactShadow() {
   return mesh;
 }
 
-/** Procedural warm-neutral studio cyclorama for natural skin wrap, eye catchlights, and soft hair sheen. */
+/** A portrait studio for reflections and soft ambient light: bright above, dim below, one large key softbox. */
 function createStudioEnvironment(renderer: WebGPURenderer) {
   const envScene = new Scene();
-  const room = new Mesh(new BoxGeometry(10, 8, 10), new MeshBasicMaterial({ color: 0x7a7f8a, side: BackSide }));
-  envScene.add(room);
-
   const panel = (w: number, h: number, color: number, intensity: number, pos: [number, number, number]) => {
     const c = new Color(color).multiplyScalar(intensity);
     const mesh = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: c }));
@@ -156,20 +98,23 @@ function createStudioEnvironment(renderer: WebGPURenderer) {
     mesh.lookAt(0, 0, 0);
     envScene.add(mesh);
   };
-  // Soft warm key softbox (upper-front-left -> natural corneal catchlight)
-  panel(3.2, 2.4, 0xfff7f0, 2.4, [-3.4, 2.2, 3.8]);
-  // Broad warm-neutral fill card on the right
-  panel(4.2, 3.2, 0xf2f0ee, 1.35, [4.2, 0.8, 2.6]);
-  // Soft overhead daylight strip
-  panel(3.8, 1.6, 0xf7f9ff, 1.35, [0, 3.8, 0.4]);
-  // Soft neutral-daylight rear-right hair/shoulder rim strip (avoids cool blue tint on dark hair)
-  panel(2.2, 3.8, 0xf2f4fa, 1.75, [3.0, 1.8, -4.0]);
-  // Warm skin bounce floor
-  panel(4.5, 3.5, 0xffeae0, 0.95, [0, -3.4, 1.6]);
+  envScene.add(new Mesh(new BoxGeometry(12, 10, 12), new MeshBasicMaterial({ color: 0x55575c, side: BackSide })));
+  panel(11, 11, 0xb4b8c0, 1, [0, 4.9, 0]);
+  panel(11, 11, 0x4a403a, 1, [0, -4.9, 0]);
+  panel(11, 8, 0x8c8c8e, 1, [0, 0, 5.9]);
+  panel(3, 3.6, 0xfff6ee, 6, [-3.6, 2.4, 3.6]);
+  panel(4, 4, 0xf0f2f6, 1.6, [4.6, 0.8, 2.4]);
+  panel(1.2, 4, 0xf4f6ff, 3, [3.6, 1.6, -3.6]);
 
   const pmrem = new PMREMGenerator(renderer);
-  const target = pmrem.fromScene(envScene, 0.04);
+  const target = pmrem.fromScene(envScene, 0.03);
   pmrem.dispose();
+  envScene.traverse((node) => {
+    if (node instanceof Mesh) {
+      node.geometry.dispose();
+      node.material.dispose();
+    }
+  });
   return target.texture;
 }
 
@@ -211,24 +156,26 @@ export async function createSignerScene(
   const centre = BODY.clone();
   camera.lookAt(centre);
 
-  scene.add(new HemisphereLight(0xf5f8ff, 0xfff0e8, 1.35));
-  const sun = new DirectionalLight(0xfff9f4, 2.18);
-  sun.position.set(-0.84, 0.52, 1.05);
+  scene.environmentIntensity = 0.9;
+  scene.add(new HemisphereLight(0xf2f5ff, 0xa08c80, 0.95));
+  const sun = new DirectionalLight(0xfff7f0, 2.3);
+  sun.position.set(-0.84, 0.62, 1.05);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.8 });
-  sun.shadow.normalBias = 0.0017;
-  sun.shadow.intensity = 0.48;
-  sun.shadow.radius = 4.2;
+  sun.shadow.normalBias = 0.0025;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.intensity = 0.65;
+  sun.shadow.radius = 5;
   scene.add(sun);
 
-  const rim = new DirectionalLight(0xf6f7fc, 0.52);
+  const rim = new DirectionalLight(0xf4f6ff, 0.9);
   rim.position.set(0.95, 0.65, -1.0);
   scene.add(rim);
 
-  const bounce = new DirectionalLight(0xffebe0, 0.26);
-  bounce.position.set(0.5, -0.4, 0.8);
-  scene.add(bounce);
+  const fill = new DirectionalLight(0xf0f3ff, 0.6);
+  fill.position.set(1, 0.1, 0.8);
+  scene.add(fill);
 
   const loader = new GLTFLoader();
   // React Native can't build a Blob from bytes, so GLTFLoader can't read the embedded images there.
@@ -245,21 +192,16 @@ export async function createSignerScene(
     });
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
-  const skinTex = createSkinTextures();
-  const cottonRoughness = createCottonRoughnessTexture();
+  const variation = createSkinVariation();
   const denimBump = createDenimBumpTexture();
-  const figure = createFigure(body.scene, profile.lite ? 1 : 2, cottonRoughness);
-  const skinBase = new Color(0xb98166);
+  const occluders = createOccluders();
+  const figure = createFigure(body.scene, profile.lite ? 1 : 4, occluders);
+  const skinBase = new Color(0.4885, 0.2268, 0.1342);
   const handBase = new Color(0.84, 0.91, 1.0);
-  const skin = new MeshStandardMaterial({
-    color: skinBase.clone(),
-    emissive: 0x25120d,
-    roughness: 0.65,
-    envMapIntensity: 0.28,
-    map: skinTex.map,
-    bumpMap: skinTex.bumpMap,
-    bumpScale: 0.00018,
-    vertexColors: true,
+  const limb: SkinOptions = { scatter: [0.42, 0.2, 0.13], roughness: 0.5, saturation: 0.86 };
+  const skin = createSkin(new MeshStandardMaterial({ color: skinBase, vertexColors: true }), {
+    ...limb,
+    detail: { map: variation, scale: 0.45, strength: 0.22 },
   });
 
   const bind = {} as Skeleton;
@@ -283,25 +225,23 @@ export async function createSignerScene(
   scene.add(signer, trail.line);
 
   const spine = body.scene.getObjectByName("Spine");
-  const handMaterials = new Set<MeshStandardMaterial>();
-  function tuneHandMaterials(root: Object3D) {
-    root.traverse((node) => {
-      if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) {
-        node.material.roughness = 0.65;
-        node.material.envMapIntensity = 0.28;
-        handMaterials.add(node.material);
-      }
-    });
+  const handMaterials = new Set<Shaded>();
+  function tuneHand(node: Mesh) {
+    if (node instanceof SkinnedMesh) easeWristWeights(node);
+    if (!(node.material instanceof MeshStandardMaterial)) return;
+    const shaded = createSkin(node.material, { ...limb, detail: { map: variation, scale: 1.5, strength: 0.12 } });
+    node.material = asMaterial(shaded);
+    handMaterials.add(shaded);
   }
 
   // Both arms are built as right arms; mirroring the group makes the left one.
   function createArm(mirrored: boolean) {
     const mesh = clone(gltf.scene);
-    tuneHandMaterials(mesh);
+    mesh.traverse((node) => node instanceof Mesh && tuneHand(node));
     const hand = new Group();
     hand.add(mesh);
     const wrist = mesh.getObjectByName("wrist")!;
-    const forearm = createForearm(skin);
+    const forearm = createForearm(asMaterial(skin));
     const sleeve = body.scene.getObjectByName(mirrored ? "LeftSleeve" : "RightSleeve")!;
     const sleeveBind = sleeve.position.clone();
     const rest = new Vector3(mirrored ? SLEEVE_REST.x : -SLEEVE_REST.x, SLEEVE_REST.y, 0).normalize();
@@ -322,6 +262,11 @@ export async function createSignerScene(
 
     return {
       hand,
+      side,
+      armPos,
+      armElbow,
+      liveShoulder,
+      palm: mesh.getObjectByName("middle-finger-phalanx-proximal")!,
       update(state: MotionStep["state"]["hand"], breathLift: number, counterDrop = 0, dt = 0, breathFloat = 0) {
         for (let i = 0; i < bones.length; i++) {
           const [name, bone] = bones[i]!;
@@ -388,6 +333,10 @@ export async function createSignerScene(
   let lastW = 0;
   let lastH = 0;
   let layoutDirty = true;
+  const _from = new Vector3();
+  const _elbow = new Vector3();
+  const _wrist = new Vector3();
+  const _palm = new Vector3();
   const _target = new Vector3();
   const _offset = new Vector3();
   const _trailPoint = new Vector3();
@@ -476,11 +425,7 @@ export async function createSignerScene(
           node.geometry = replacement.geometry;
           materials.add(node.material);
           node.material = replacement.material;
-          if (a.scene.getObjectByName(node.name) && node.material instanceof MeshStandardMaterial) {
-            node.material.roughness = 0.65;
-            node.material.envMapIntensity = 0.28;
-            handMaterials.add(node.material);
-          }
+          if (a.scene.getObjectByName(node.name)) tuneHand(node);
         }
       });
       figure.retireShirt(retired);
@@ -511,6 +456,7 @@ export async function createSignerScene(
       body.scene.visible = !own;
       sun.position.z = own ? -1.15 : 1.15;
       rim.position.z = own ? 1.05 : -1.05;
+      fill.position.z = own ? -0.8 : 0.8;
       const length = camera.position.distanceTo(centre);
       camera.position
         .set(...VIEWS[view])
@@ -615,6 +561,20 @@ export async function createSignerScene(
         smoothTorsoRoll * MathUtils.DEG2RAD,
         "YXZ",
       );
+
+      upperBody.updateWorldMatrix(true, false);
+      for (let i = 0; i < 2; i++) {
+        const arm = i ? other : dominant;
+        const weight = body.scene.visible ? 0.55 : 0;
+        arm.side.updateMatrixWorld();
+        _from.copy(arm.liveShoulder).applyMatrix4(arm.side.matrixWorld);
+        _elbow.copy(arm.armElbow).applyMatrix4(arm.side.matrixWorld);
+        _wrist.copy(arm.armPos).applyMatrix4(arm.side.matrixWorld);
+        arm.palm.getWorldPosition(_palm);
+        occluders.set(i * 3, _from.lerp(_elbow, 0.45), _elbow, 0.045, weight);
+        occluders.set(i * 3 + 1, _elbow, _wrist, 0.036, weight);
+        occluders.set(i * 3 + 2, _wrist, _palm.lerp(_wrist, -0.5), 0.035, weight);
+      }
 
       if (legs) {
         legs.visible = !closeUp && body.scene.visible;

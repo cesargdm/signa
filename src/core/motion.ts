@@ -1,9 +1,9 @@
 import { MathUtils, Vector3 } from "three";
-import { clearBody, moveBetween, type SolvedPose } from "./biomechanics";
+import { clearSign, moveBetween, transitionTime, type SolvedPose } from "./biomechanics";
 import { fitPose } from "./contacts";
 import { signBodyProfile, type BodyCue } from "./cues";
 import type { Skeleton } from "./rig";
-import { ease, timeline, type Step } from "./timeline";
+import { ease, signStates, timeline, type Step } from "./timeline";
 import type { Token } from "./translate";
 
 export type MotionStep = Omit<Step, "state"> & {
@@ -81,11 +81,17 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
     const profile = signBodyProfile(bind, token.sign);
     wordTokens += 1;
     singleWordText = wordTokens === 1 ? token.text.toLowerCase() : undefined;
+    const authored = signStates(bind, token.sign);
+    const own = steps.slice(motion.length, motion.length + frames.length);
+    const poses = clearSign(
+      own[0]!.state === authored[0] ? authored : undefined,
+      own.map((step, i) => fitPose(step.state, frames[i]!.at?.touch, frames[i]!.other?.at?.touch)),
+      frames.map((frame) => [frame.at?.touch, frame.other?.at?.touch]),
+    );
     for (let i = 0; i < frames.length; i++) {
       const frame = frames[i]!;
       const step = steps[motion.length]!;
-      const fitted = fitPose(step.state, frame.at?.touch, frame.other?.at?.touch);
-      const pose = clearBody(fitted);
+      const pose = poses[i]!;
       // Reserve the head radius plus finger reach for either hand throughout the word.
       nearFace ||=
         frame.at?.place === "neck" ||
@@ -96,8 +102,10 @@ export function figureTimeline(bind: Skeleton, tokens: Token[]): MotionStep[] {
       handHeight += Math.max(pose.hand.position.y, pose.other.position.y);
       handDepth += Math.max(pose.hand.position.z, pose.other.position.z);
       lateralBias += pose.hand.position.x + pose.other.position.x;
+      const before = motion.at(-1);
       motion.push({
         ...step,
+        travel: i === 0 && before ? transitionTime(before.state, pose) : step.travel,
         state: pose,
         torsoTurn: 0,
         torsoPitch: 0,
@@ -187,6 +195,8 @@ export function sampleFigure(steps: MotionStep[], time: number) {
   let browLift = step.browLift ?? 0;
   let gazeX = step.gazeX ?? 0;
   let gazeY = step.gazeY ?? 0;
+  // The heavier trunk keeps settling after the hand has arrived.
+  const settle = step.startsSign ? step.travel + Math.min(step.hold, 220) : step.travel;
   if (previous && time < step.travel) {
     const t = time / step.travel;
     if (time <= 0) {
@@ -227,23 +237,24 @@ export function sampleFigure(steps: MotionStep[], time: number) {
           : undefined,
       );
     }
-    const progress = ease(t);
-    torsoTurn = previous.torsoTurn + (torsoTurn - previous.torsoTurn) * progress;
-    const prevTorsoPitch = previous.torsoPitch ?? 0;
-    const prevTorsoRoll = previous.torsoRoll ?? 0;
-    const prevHeadPitch = previous.headPitch ?? 0;
-    const prevHeadRoll = previous.headRoll ?? 0;
-    const prevBrowLift = previous.browLift ?? 0;
-    const prevGazeX = previous.gazeX ?? 0;
-    const prevGazeY = previous.gazeY ?? 0;
-    torsoPitch = prevTorsoPitch + (torsoPitch - prevTorsoPitch) * progress;
-    torsoRoll = prevTorsoRoll + (torsoRoll - prevTorsoRoll) * progress;
-    headTurn = previous.headTurn + (headTurn - previous.headTurn) * progress;
-    headPitch = prevHeadPitch + (headPitch - prevHeadPitch) * progress;
-    headRoll = prevHeadRoll + (headRoll - prevHeadRoll) * progress;
-    browLift = prevBrowLift + (browLift - prevBrowLift) * progress;
-    gazeX = prevGazeX + (gazeX - prevGazeX) * progress;
-    gazeY = prevGazeY + (gazeY - prevGazeY) * progress;
+  }
+  if (previous && time < settle) {
+    const progress = ease(Math.max(0, time) / settle);
+    // Eyes and brows lead the head.
+    const glance = ease(Math.min(1, Math.max(0, time) / (step.travel * 0.6)));
+    // A head that must be still for a contact near the face gets there with the hand.
+    const still = !headTurn && !headPitch && !headRoll;
+    const nod = still ? ease(Math.min(1, Math.max(0, time) / step.travel)) : progress;
+    const mix = (from: number | undefined, to: number, k = progress) => (from ?? 0) + (to - (from ?? 0)) * k;
+    torsoTurn = mix(previous.torsoTurn, torsoTurn);
+    torsoPitch = mix(previous.torsoPitch, torsoPitch);
+    torsoRoll = mix(previous.torsoRoll, torsoRoll);
+    headTurn = mix(previous.headTurn, headTurn, nod);
+    headPitch = mix(previous.headPitch, headPitch, nod);
+    headRoll = mix(previous.headRoll, headRoll, nod);
+    browLift = mix(previous.browLift, browLift, glance);
+    gazeX = mix(previous.gazeX, gazeX, glance);
+    gazeY = mix(previous.gazeY, gazeY, glance);
   }
   return {
     state,

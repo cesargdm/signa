@@ -31,6 +31,7 @@ import { planPhrase } from "./core/phrase";
 import { languages, type LanguageId } from "./languages";
 import { groups } from "./languages/words";
 import { loadModels } from "./models";
+import { transitionTime } from "./core/biomechanics";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import {
   INACCURACY_REASONS,
@@ -227,6 +228,8 @@ export function App() {
     const next = figureTimeline(scene.bind, plan.tokens);
     if (!next.length) return;
     const playing = player.current;
+    const last = playing.steps.at(-1);
+    if (last) next[0]!.travel = transitionTime(last.state, next[0]!.state);
     if (playing.time >= playing.total) {
       playing.steps = playing.steps.slice(-1).map((step) => ({ ...step, word: -1, wordEnd: -1 }));
       playing.total = duration(playing.steps);

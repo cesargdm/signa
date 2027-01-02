@@ -46,7 +46,7 @@ const MIN_REACH = Math.sqrt(
 const MAX_REACH = UPPER_ARM + FOREARM_LENGTH - 1e-4;
 const ARM_DIFF = UPPER_ARM ** 2 - FOREARM_LENGTH ** 2;
 const UPPER_ARM_SQ = UPPER_ARM ** 2;
-const FORWARD_POLE = new Vector3(-0.26, -0.3, 0);
+const FORWARD_POLE = new Vector3(-0.2, -0.4, 0);
 const _reach = new Vector3();
 const _pole = new Vector3();
 
@@ -59,16 +59,17 @@ export function limitReach(wrist: Vector3) {
 }
 
 function setRestingPole(wrist: Vector3, along: Vector3) {
-  // A wrist roll should not swing the elbow. Keep gravity pulling the elbow downward
-  // naturally so high signs (HOLA, AGUA, HELLO) avoid stiff lateral chicken-wing flare.
+  // A wrist roll should not swing the elbow. Gravity hangs the elbow below and slightly outside the shoulder.
   const across = wrist.x > SHOULDER.x ? wrist.x - SHOULDER.x : 0;
   const lift = MathUtils.smoothstep(along.y, 0, 0.7);
   const forward = MathUtils.smoothstep(-along.z, 0, 0.7);
-  _pole.set(-0.23 + 0.14 * along.x * (1 - lift) - 0.05 * lift, -0.72 + 0.34 * lift, 0.07 + 0.1 * along.z - 0.04 * lift);
+  _pole.set(-0.16 + 0.1 * along.x * (1 - lift) - 0.05 * lift, -0.75 + 0.34 * lift, 0.06 + 0.08 * along.z - 0.04 * lift);
   _pole.lerp(FORWARD_POLE, forward);
-  _pole.x -= across * 0.72;
-  // Fold outward beside the head to leave room for the palm.
-  _pole.x -= 1.65 * (1 - MathUtils.smoothstep(wrist.distanceTo(SHOULDER), 0.11, 0.16));
+  _pole.x -= across * 0.45;
+  // With the wrist beside the shoulder the elbow settles forward and down.
+  const folded = 1 - MathUtils.smoothstep(wrist.distanceTo(SHOULDER), 0.12, 0.2);
+  _pole.x -= 0.25 * folded;
+  _pole.z += 0.5 * folded;
   _pole.z += 0.16 * MathUtils.smoothstep(wrist.x, -0.14, 0.03) * (1 - MathUtils.smoothstep(wrist.z, 0.13, 0.2));
   // When reaching across the torso, bring the elbow in front of the rib cage.
   _pole.z +=

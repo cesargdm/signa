@@ -2,18 +2,28 @@ import {
   Color,
   Euler,
   MathUtils,
+  Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Vector3,
   type BufferGeometry,
   type Object3D,
-  type Texture,
 } from "three";
 import { SHOULDER } from "../core/body";
 import { createShirtCloth, type ClothInput } from "./cloth";
 import { FEMALE_ARM_SCALE } from "./forearm";
 import { enhanceHairMesh } from "./hair";
+import { prepareNeck } from "./neck";
+import {
+  type Anchor,
+  asMaterial,
+  createAnchor,
+  createClothMaterial,
+  createSkin,
+  type Occluders,
+  type SkinOptions,
+} from "./shading";
 
 export const SLEEVE_REST = { x: 0.568, y: -0.823 };
 
@@ -38,6 +48,7 @@ const NECK_PIVOT = new Vector3(0, 0.195, -0.008);
 const _pivotRel = new Vector3();
 const _pivotRot = new Vector3();
 const _euler = new Euler(0, 0, 0, "YXZ");
+const _rest = new Matrix4();
 
 function eyelids(mesh: Mesh) {
   const lashUV = mesh.name.startsWith("lash") && mesh.geometry.getAttribute("uv");
@@ -122,7 +133,7 @@ function eyelids(mesh: Mesh) {
   };
 }
 
-export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoughness?: Texture) {
+export function createFigure(scene: Object3D, portraitAnisotropy = 1, occluders?: Occluders) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
   const maleNeck = scene.getObjectByName("Neck0");
@@ -135,6 +146,8 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
   const femaleBrow = scene.getObjectByName("brow1");
   const shirt = scene.getObjectByName("Jersey");
   const shirtCloth = createShirtCloth();
+  const neckAnchor: Anchor = createAnchor();
+  const hairAnchor: Anchor = createAnchor();
   let lids: ReturnType<typeof eyelids>[] | undefined;
   let lastBlink = 0;
 
@@ -142,42 +155,37 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
     for (const eye of [maleEyes, femaleEyes]) {
       if (!(eye instanceof Mesh)) continue;
       const mat = eye.material;
-      if (mat instanceof MeshStandardMaterial) {
-        mat.roughness = 0.08;
-        mat.envMapIntensity = 1.15;
-      }
+      if (mat instanceof MeshStandardMaterial) mat.roughness = 0.12;
       if (mat instanceof MeshPhysicalMaterial) {
+        mat.specularIntensity = 0.6;
         mat.clearcoat = 1.0;
-        mat.clearcoatRoughness = 0.05;
+        mat.clearcoatRoughness = 0.04;
       }
     }
-    if (shortHair instanceof Mesh) enhanceHairMesh(shortHair, male instanceof Mesh ? male : undefined, false, asl);
-    if (longHair instanceof Mesh) enhanceHairMesh(longHair, female instanceof Mesh ? female : undefined, true, asl);
-    for (const skinMesh of [male, female, maleNeck, femaleNeck]) {
-      if (!(skinMesh instanceof Mesh)) continue;
-      const mat = skinMesh.material;
-      if (mat instanceof MeshStandardMaterial) {
-        // Preserve photographic skin textures without noisy synthetic bump or artificial dark emissive shifts.
-        mat.roughness = 0.67;
-        mat.envMapIntensity = 0.28;
-        mat.emissive.setHex(0x000000);
-        mat.emissiveIntensity = 0;
+    if (shortHair instanceof Mesh) enhanceHairMesh(shortHair, false, asl);
+    if (longHair instanceof Mesh) enhanceHairMesh(longHair, true, asl, hairAnchor);
+    // The portraits already carry photographed shading, so they take softer light than the limbs.
+    const face: SkinOptions = {
+      scatter: [0.35, 0.2, 0.15],
+      roughness: 0.55,
+      saturation: 0.92,
+      shade: 0.65,
+      shadeFrom: [0.2, 0.27],
+      occluders,
+    };
+    for (const part of [male, female]) {
+      if (part instanceof Mesh && part.material instanceof MeshStandardMaterial) {
+        part.material = asMaterial(createSkin(part.material, face));
       }
     }
-    if (shirt instanceof Mesh) {
-      const mat = shirt.material;
-      if (mat instanceof MeshStandardMaterial) {
-        mat.roughness = 0.96;
-        mat.envMapIntensity = 0.36;
-        if (cottonRoughness) {
-          mat.roughnessMap = cottonRoughness;
-        }
+    for (const part of [maleNeck, femaleNeck]) {
+      if (part instanceof Mesh && part.material instanceof MeshStandardMaterial) {
+        part.geometry = prepareNeck(part.geometry);
+        part.material = asMaterial(createSkin(part.material, { ...face, position: neckAnchor.hold(0.165, 0.215) }));
       }
-      if (mat instanceof MeshPhysicalMaterial) {
-        mat.sheen = 0.38;
-        mat.sheenRoughness = 0.88;
-        mat.sheenColor = new Color(0x556478);
-      }
+    }
+    if (shirt instanceof Mesh && shirt.material instanceof MeshStandardMaterial && occluders) {
+      shirt.material = asMaterial(createClothMaterial(shirt.material, occluders, new Color(0x3a4250)));
     }
   }
 
@@ -192,6 +200,12 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
     _pivotRel.set(NECK_PIVOT.x, NECK_PIVOT.y - baseY, NECK_PIVOT.z);
     _pivotRot.copy(_pivotRel).applyEuler(_euler);
     part.position.set(NECK_PIVOT.x - _pivotRot.x, NECK_PIVOT.y - _pivotRot.y, NECK_PIVOT.z - _pivotRot.z);
+  }
+
+  function anchorTo(part: Object3D, baseY: number, anchor: Anchor) {
+    part.updateMatrix();
+    _rest.makeScale(part.scale.x, part.scale.y, part.scale.z).setPosition(0, baseY, 0);
+    anchor.inverse.copy(part.matrix).invert().multiply(_rest);
   }
 
   let asl = false;
@@ -213,11 +227,13 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
     const rollRad = headRoll * MathUtils.DEG2RAD;
     applyHeadTransform(head, pitchRad, yawRad, rollRad, baseY);
     applyHeadTransform(hair, pitchRad, yawRad, rollRad, baseY);
+    anchorTo(head, baseY, neckAnchor);
+    anchorTo(hair, baseY, hairAnchor);
 
     const brow = female.visible ? femaleBrow : maleBrow;
     if (brow) {
-      brow.position.y = browLift * 0.0026;
-      brow.rotation.x = -browLift * 0.025;
+      // Slide along the slope of the forehead so the brows stay on the skin.
+      brow.position.set(0, browLift * 0.0022, -browLift * 0.0004);
     }
 
     const eyes = female.visible ? femaleEyes : maleEyes;
@@ -241,12 +257,8 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
     if (femaleEyes instanceof Mesh) femaleEyes.material.color.setHex(asl ? 0xf0faff : 0xfff6eb);
     const maleSkin = portraitSkin("male", asl ? "asl" : "lsm");
     const femaleSkin = portraitSkin("female", asl ? "asl" : "lsm");
-    if (maleNeck instanceof Mesh && maleNeck.material instanceof MeshStandardMaterial) {
-      maleNeck.material.color.setRGB(...maleSkin.neckScale);
-    }
-    if (femaleNeck instanceof Mesh && femaleNeck.material instanceof MeshStandardMaterial) {
-      femaleNeck.material.color.setRGB(...femaleSkin.neckScale);
-    }
+    if (maleNeck instanceof Mesh) maleNeck.material.color?.setRGB(...maleSkin.neckScale);
+    if (femaleNeck instanceof Mesh) femaleNeck.material.color?.setRGB(...femaleSkin.neckScale);
     // Keep the eyes at their calibrated height and move the hair with the skull.
     for (const part of [female, longHair]) {
       part.scale.set(asl ? (part === longHair ? -0.946 : 0.946) : 1, asl ? 1.038 : 1, 1);
