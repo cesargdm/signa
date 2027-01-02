@@ -11,6 +11,7 @@ import {
   type Texture,
 } from "three";
 import { SHOULDER } from "../core/body";
+import { createShirtCloth, type ClothInput } from "./cloth";
 import { FEMALE_ARM_SCALE } from "./forearm";
 
 export const SLEEVE_REST = { x: 0.568, y: -0.823 };
@@ -120,7 +121,7 @@ function eyelids(mesh: Mesh) {
   };
 }
 
-export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?: Texture) {
+export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?: Texture, cottonRoughness?: Texture) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
   const maleNeck = scene.getObjectByName("Neck0");
@@ -132,6 +133,7 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?:
   const maleBrow = scene.getObjectByName("brow0");
   const femaleBrow = scene.getObjectByName("brow1");
   const shirt = scene.getObjectByName("Jersey");
+  const shirtCloth = createShirtCloth();
   let lids: ReturnType<typeof eyelids>[] | undefined;
   let lastBlink = 0;
 
@@ -178,13 +180,16 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?:
     if (shirt instanceof Mesh) {
       const mat = shirt.material;
       if (mat instanceof MeshStandardMaterial) {
-        mat.roughness = 0.92;
-        mat.envMapIntensity = 0.42;
+        mat.roughness = 0.96;
+        mat.envMapIntensity = 0.36;
+        if (cottonRoughness) {
+          mat.roughnessMap = cottonRoughness;
+        }
       }
       if (mat instanceof MeshPhysicalMaterial) {
-        mat.sheen = 0.34;
-        mat.sheenRoughness = 0.85;
-        mat.sheenColor = new Color(0x526174);
+        mat.sheen = 0.38;
+        mat.sheenRoughness = 0.88;
+        mat.sheenColor = new Color(0x556478);
       }
     }
   }
@@ -275,10 +280,8 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?:
   let fitted: BufferGeometry | undefined;
   function fitShirt() {
     if (!(shirt instanceof Mesh)) return;
-    if (shirt.geometry !== original && shirt.geometry !== fitted) {
-      original = shirt.geometry;
-      fitted = undefined;
-    }
+    if (!original) original = shirt.geometry;
+    shirtCloth.reset();
     if (!female.visible) {
       shirt.geometry = original;
       return;
@@ -317,16 +320,22 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?:
       fitted.deleteAttribute("normal");
       fitted.computeVertexNormals();
     }
-    shirt.geometry = fitted;
+    if (fitted) shirt.geometry = fitted;
   }
   tuneMaterials();
   return {
     animateFace,
+    updateCloth(input: ClothInput) {
+      if (shirt instanceof Mesh) shirtCloth.update(shirt, input);
+    },
     retireShirt(retired: Set<BufferGeometry>) {
       lids = undefined;
       lastBlink = 0;
+      shirtCloth.reset();
       if (original) retired.add(original);
       if (fitted) retired.add(fitted);
+      original = undefined;
+      fitted = undefined;
       selectPortrait();
       fitShirt();
     },

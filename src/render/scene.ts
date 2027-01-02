@@ -35,6 +35,7 @@ import type { MotionStep } from "../core/motion";
 import type { JointName } from "../core/types";
 import type { renderProfile } from "./models";
 import { phraseAspect } from "./framing";
+import { createCottonRoughnessTexture, createDenimBumpTexture } from "./cloth";
 import { createFigure, portraitSkin, SLEEVE_REST } from "./figure";
 import { createForearm } from "./forearm";
 import { createTrail } from "./trail";
@@ -248,7 +249,9 @@ export async function createSignerScene(
   }
   const [gltf, body] = await Promise.all([loader.parseAsync(models.hand, ""), loader.parseAsync(models.figure, "")]);
   const skinTex = createSkinTextures();
-  const figure = createFigure(body.scene, profile.lite ? 1 : 2, skinTex.bumpMap);
+  const cottonRoughness = createCottonRoughnessTexture();
+  const denimBump = createDenimBumpTexture();
+  const figure = createFigure(body.scene, profile.lite ? 1 : 2, skinTex.bumpMap, cottonRoughness);
   const skinBase = new Color(0xb98166);
   const handBase = new Color(0.84, 0.91, 1.0);
   const skin = new MeshStandardMaterial({
@@ -337,9 +340,9 @@ export async function createSignerScene(
           MathUtils.smoothstep(state.position.y, SHOULDER.y + 0.06, SHOULDER.y + 0.28) * 0.35;
         const protract =
           MathUtils.smoothstep(elbow.z, 0.02, 0.18) * 0.6 + MathUtils.smoothstep(state.position.x, -0.08, 0.08) * 0.4;
-        const liftY = raise * 0.017 + breathLift - counterDrop * (1 - raise);
-        const shrugX = raise * 0.005;
-        const pushZ = protract * 0.013;
+        const liftY = raise * 0.014 + breathLift - counterDrop * (1 - raise);
+        const shrugX = raise * 0.004;
+        const pushZ = protract * 0.011;
 
         liveShoulder.set(SHOULDER.x + shrugX, SHOULDER.y + liftY, SHOULDER.z + pushZ);
         sleeve.position.set(sleeveBind.x + (mirrored ? -shrugX : shrugX), sleeveBind.y + liftY, sleeveBind.z + pushZ);
@@ -354,15 +357,16 @@ export async function createSignerScene(
           liveShoulder,
         );
         wrist.quaternion.premultiply(tilt);
-        // Keep the cuff aligned with the upper arm except when the armpit would collapse.
+        // Keep the cuff aligned with the upper arm while dampening extreme upward tilt so the shoulder cap stays smooth.
         sleeveDir.subVectors(elbow, liveShoulder).normalize();
         if (sleeveDir.x > -0.22) {
           sleeveDir.x = -0.22 + (sleeveDir.x + 0.22) * 0.5;
           sleeveDir.normalize();
         }
         if (mirrored) sleeveDir.x *= -1;
+        sleeveDir.lerp(rest, 0.14 * raise).normalize();
         sleeve.quaternion.setFromUnitVectors(rest, sleeveDir);
-        return raise;
+        return { raise, protract };
       },
     };
   }
@@ -405,6 +409,8 @@ export async function createSignerScene(
     shadowDisc.position.y = female ? -1.224 : -1.34;
   }
 
+  let lastLiveSeconds = 0;
+
   return {
     bind,
     setFace(face: string, language = "lsm") {
@@ -421,8 +427,10 @@ export async function createSignerScene(
           legs = legScene;
           legs.traverse((node) => {
             if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) {
-              node.material.roughness = 0.88;
-              node.material.envMapIntensity = 0.4;
+              node.material.roughness = 0.9;
+              node.material.envMapIntensity = 0.36;
+              node.material.bumpMap = denimBump;
+              node.material.bumpScale = 0.0012;
               node.castShadow = node.receiveShadow = true;
             }
           });
@@ -548,15 +556,31 @@ export async function createSignerScene(
         gazeX + microGazeX,
         gazeY + microGazeY,
       );
+      const dt = liveSeconds > 0 && lastLiveSeconds > 0 ? Math.max(0, liveSeconds - lastLiveSeconds) : 0;
+      lastLiveSeconds = liveSeconds;
+
       const breathLift = breath * 0.0028;
-      const domRaise = dominant.update(state.hand, breathLift, 0);
-      other.update(state.other, breathLift, domRaise * 0.004);
+      const dom = dominant.update(state.hand, breathLift, 0);
+      const oth = other.update(state.other, breathLift, dom.raise * 0.004);
+      const effTorsoPitch = torsoPitch + (alive ? (breath - 0.5) * 0.35 : 0);
+      const effTorsoRoll = torsoRoll + swayRoll;
+      figure.updateCloth({
+        raiseR: dom.raise,
+        raiseL: oth.raise,
+        protractR: dom.protract,
+        protractL: oth.protract,
+        torsoTurn: totalTorsoTurn,
+        torsoPitch: effTorsoPitch,
+        torsoRoll: effTorsoRoll,
+        breath,
+        dt,
+      });
 
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
       upperPivot.rotation.set(
-        (torsoPitch + (alive ? (breath - 0.5) * 0.35 : 0)) * MathUtils.DEG2RAD,
+        effTorsoPitch * MathUtils.DEG2RAD,
         totalTorsoTurn * MathUtils.DEG2RAD,
-        (torsoRoll + swayRoll) * MathUtils.DEG2RAD,
+        effTorsoRoll * MathUtils.DEG2RAD,
         "YXZ",
       );
 

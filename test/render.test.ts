@@ -22,6 +22,7 @@ import { shapes } from "../src/languages/shapes";
 import { fitPose, flexFingers } from "../src/core/contacts";
 import { clearBody, moveBetween } from "../src/core/biomechanics";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
+import { createShirtCloth } from "../src/render/cloth";
 import { phraseAspect } from "../src/render/framing";
 import { createFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
@@ -550,4 +551,40 @@ test("expressive body dynamics vary by sign posture/type, stay bounded, and lock
   expect(head.rotation.x).toBe(0);
   expect(head.rotation.z).toBe(0);
   expect(brow.position.y).toBe(0);
+});
+
+test("shirt cloth solver lifts hem on arm raise, welds seam normals, and keeps upper back clear for hair", async () => {
+  const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+  const shirt = scene.getObjectByName("Jersey") as Mesh;
+  const cloth = createShirtCloth();
+  const restPos = shirt.geometry.getAttribute("position");
+  const rightHemIdx = Array.from({ length: restPos.count }, (_, i) => i).find(
+    (i) => restPos.getX(i) < -0.1 && restPos.getY(i) < -0.3 && restPos.getZ(i) > 0,
+  )!;
+  const upperBackIdx = Array.from({ length: restPos.count }, (_, i) => i).find(
+    (i) => Math.abs(restPos.getX(i)) < 0.05 && restPos.getY(i) > 0.06 && restPos.getZ(i) < -0.09,
+  )!;
+  const restHemY = restPos.getY(rightHemIdx);
+  const restBackZ = restPos.getZ(upperBackIdx);
+
+  cloth.update(shirt, {
+    raiseR: 1,
+    raiseL: 0,
+    protractR: 0.6,
+    protractL: 0,
+    torsoTurn: 3,
+    torsoPitch: 2,
+    torsoRoll: -2,
+    breath: 0.8,
+    dt: 0,
+  });
+
+  const pos = shirt.geometry.getAttribute("position");
+  const norm = shirt.geometry.getAttribute("normal");
+  expect(pos.getY(rightHemIdx)).toBeGreaterThan(restHemY + 0.005);
+  expect(pos.getZ(upperBackIdx)).toBeCloseTo(restBackZ, 5);
+  for (let i = 0; i < norm.count; i += 19) {
+    const len = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+    expect(len).toBeCloseTo(1, 3);
+  }
 });
