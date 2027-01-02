@@ -74,6 +74,10 @@ export type ReportSummary = {
 
 const STORAGE_KEY = "ensenas-reports";
 const MAX_LOCAL_REPORTS = 200;
+const REPORT_TIMEOUT_MS = 10_000;
+const MAX_REPORTS_PER_FLUSH = 10;
+const FLUSH_BATCH_DELAY_MS = 35_000;
+const MAX_RETRY_AFTER_MS = 120_000;
 
 let memoryReports: InaccuracyReport[] | undefined;
 
@@ -182,17 +186,36 @@ export async function submitInaccuracyReport(
   input: ReportInput,
   endpoint = "/api/report",
   fetcher: typeof fetch = fetch,
+  timeoutMs = REPORT_TIMEOUT_MS,
 ): Promise<InaccuracyReport> {
   const report = recordLocalReport(input);
-  const ok = await postReport(report, endpoint, fetcher);
-  if (ok) {
+  const result = await postReport(report, endpoint, fetcher, timeoutMs);
+  if (result.ok) {
     report.synced = true;
     writeStorage(readStorage().map((item) => (item.id === report.id ? { ...item, synced: true } : item)));
   }
   return report;
 }
 
-async function postReport(report: InaccuracyReport, endpoint: string, fetcher: typeof fetch): Promise<boolean> {
+type PostReportResult = { ok: boolean; rateLimited?: boolean; retryAfterMs?: number };
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header.trim());
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(Math.ceil(seconds * 1000), MAX_RETRY_AFTER_MS);
+  }
+  return undefined;
+}
+
+async function postReport(
+  report: InaccuracyReport,
+  endpoint: string,
+  fetcher: typeof fetch,
+  timeoutMs = REPORT_TIMEOUT_MS,
+): Promise<PostReportResult> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
   try {
     const res = await fetcher(endpoint, {
       method: "POST",
@@ -207,43 +230,124 @@ async function postReport(report: InaccuracyReport, endpoint: string, fetcher: t
         angle: report.angle,
         platform: report.platform,
       }),
+      ...(controller ? { signal: controller.signal } : {}),
     });
-    return res.ok;
+    if (res.status === 429) {
+      return { ok: false, rateLimited: true, retryAfterMs: parseRetryAfterMs(res.headers.get("Retry-After")) };
+    }
+    return { ok: res.ok };
   } catch {
-    return false;
+    return { ok: false };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-export async function flushPendingReports(endpoint = "/api/report", fetcher: typeof fetch = fetch): Promise<number> {
-  const pending = readStorage().filter((r) => !r.synced);
-  if (!pending.length) return 0;
+export function hasPendingReports(): boolean {
+  return readStorage().some((r) => !r.synced);
+}
+
+type FlushBatchResult = { synced: number; remaining: boolean; rateLimited: boolean; retryAfterMs?: number };
+
+async function flushPendingBatch(
+  endpoint: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<FlushBatchResult> {
+  const allPending = readStorage().filter((r) => !r.synced);
+  const batch = allPending.slice(0, MAX_REPORTS_PER_FLUSH);
+  if (!batch.length) return { synced: 0, remaining: false, rateLimited: false };
   const syncedIds = new Set<string>();
-  for (const report of pending) {
-    if (await postReport(report, endpoint, fetcher)) syncedIds.add(report.id);
+  let rateLimited = false;
+  let retryAfterMs: number | undefined;
+  for (const report of batch) {
+    const result = await postReport(report, endpoint, fetcher, timeoutMs);
+    if (result.ok) {
+      syncedIds.add(report.id);
+    } else if (result.rateLimited) {
+      rateLimited = true;
+      retryAfterMs = result.retryAfterMs;
+      break;
+    }
   }
   if (syncedIds.size) {
     writeStorage(readStorage().map((item) => (syncedIds.has(item.id) ? { ...item, synced: true } : item)));
   }
-  return syncedIds.size;
+  return {
+    synced: syncedIds.size,
+    remaining: hasPendingReports(),
+    rateLimited,
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+  };
 }
 
-export function aggregateReportSummaries(reports: readonly StoredReportRecord[], lang?: LanguageId): ReportSummary[] {
+export async function flushPendingReports(
+  endpoint = "/api/report",
+  fetcher: typeof fetch = fetch,
+  timeoutMs = REPORT_TIMEOUT_MS,
+): Promise<number> {
+  const result = await flushPendingBatch(endpoint, fetcher, timeoutMs);
+  return result.synced;
+}
+
+export function schedulePendingReportFlush(
+  endpoint = "/api/report",
+  options?: { fetcher?: typeof fetch; timeoutMs?: number; batchDelayMs?: number },
+): () => void {
+  const fetcher = options?.fetcher ?? fetch;
+  const timeoutMs = options?.timeoutMs ?? REPORT_TIMEOUT_MS;
+  const batchDelayMs = options?.batchDelayMs ?? FLUSH_BATCH_DELAY_MS;
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const run = async () => {
+    if (cancelled) return;
+    const result = await flushPendingBatch(endpoint, fetcher, timeoutMs);
+    if (cancelled || !result.remaining) return;
+    if (result.rateLimited) {
+      const delay = Math.max(batchDelayMs, result.retryAfterMs ?? batchDelayMs);
+      timer = setTimeout(() => {
+        void run();
+      }, delay);
+      return;
+    }
+    if (result.synced > 0) {
+      timer = setTimeout(() => {
+        void run();
+      }, batchDelayMs);
+    }
+  };
+
+  void run();
+  return () => {
+    cancelled = true;
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}
+
+export function aggregateReportSummaries(
+  reports: readonly StoredReportRecord[],
+  lang?: LanguageId,
+  includeStatic = true,
+): ReportSummary[] {
   const summaries = new Map<string, ReportSummary>();
   const langs: LanguageId[] = lang ? [lang] : ["lsm", "asl"];
 
-  for (const l of langs) {
-    for (const [key, entry] of Object.entries(FLAGGED_SIGNS[l])) {
-      const k = normalize(key);
-      summaries.set(`${l}:${k}`, {
-        lang: l,
-        key: k,
-        gloss: k.toUpperCase(),
-        count: 1,
-        reasons: { [entry.reason]: 1 },
-        lastReason: entry.reason,
-        lastNote: entry.note || undefined,
-        source: "static",
-      });
+  if (includeStatic) {
+    for (const l of langs) {
+      for (const [key, entry] of Object.entries(FLAGGED_SIGNS[l])) {
+        const k = normalize(key);
+        summaries.set(`${l}:${k}`, {
+          lang: l,
+          key: k,
+          gloss: k.toUpperCase(),
+          count: 1,
+          reasons: { [entry.reason]: 1 },
+          lastReason: entry.reason,
+          lastNote: entry.note || undefined,
+          source: "static",
+        });
+      }
     }
   }
 

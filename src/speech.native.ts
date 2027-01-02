@@ -79,8 +79,8 @@ export function listen(
   ];
 
   void (async () => {
-    const { granted } = await Speech.requestPermissionsAsync();
-    if (!granted) failed = "not-allowed";
+    const { granted, canAskAgain } = await Speech.requestPermissionsAsync();
+    if (!granted) failed = canAskAgain ? "not-allowed" : "not-allowed-permanent";
     else local = await onDevice(lang, on.log);
     if (wanted && !failed) start();
     else finish();

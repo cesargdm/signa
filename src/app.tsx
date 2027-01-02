@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   PanResponder,
   Platform,
@@ -31,10 +33,10 @@ import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import {
-  flushPendingReports,
   INACCURACY_REASONS,
   isInternallyFlagged,
   listInternalFlags,
+  schedulePendingReportFlush,
   submitInaccuracyReport,
   type InaccuracyReason,
 } from "./reports";
@@ -115,6 +117,7 @@ const STATUS: Record<Status, string> = {
 const PROBLEMS: Record<string, string> = {
   tap: "Toca el micrófono otra vez para activar el dictado.",
   "not-allowed": "Permite el micrófono para hablar.",
+  "not-allowed-permanent": "Permite el micrófono en los ajustes del dispositivo para hablar.",
   network: web
     ? "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari."
     : "No se pudo dictar. Revisa tu conexión.",
@@ -160,6 +163,7 @@ export function App() {
   const [wordEnd, setWordEnd] = useState(-1);
   const [status, setStatus] = useState<Status>();
   const [caption, setCaption] = useState("");
+  const [micSettingsPrompt, setMicSettingsPrompt] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [dictionary, setDictionary] = useState(false);
   const [menu, setMenu] = useState<Menu>();
@@ -193,6 +197,11 @@ export function App() {
     speakOwned("app", phrase, { language: live.current.lang === "asl" ? "en-US" : "es-MX" }, true);
   };
 
+  const showCaption = (next: string, offerMicSettings = false) => {
+    setCaption(next);
+    setMicSettingsPrompt(offerMicSettings);
+  };
+
   const show = (next: string[]) => {
     count.current = next.length;
     setWords(next);
@@ -206,7 +215,7 @@ export function App() {
     player.current = { steps, time: 0, total: duration(steps), dirty: true };
     setWord(-1);
     setWordEnd(-1);
-    setCaption("");
+    showCaption("");
     show(plan.words);
     speak(typeof phrase === "string" ? phrase : phrase.gloss);
   };
@@ -254,9 +263,7 @@ export function App() {
     setReportNote("");
   };
 
-  useEffect(() => {
-    void flushPendingReports(reportEndpoint);
-  }, [reportEndpoint]);
+  useEffect(() => schedulePendingReportFlush(reportEndpoint), [reportEndpoint]);
 
   const sendReport = async () => {
     if (!reportSnapshot || reporting) return;
@@ -273,7 +280,7 @@ export function App() {
       );
       setReportSnapshot(undefined);
       setReportNote("");
-      setCaption(t(saved.synced ? "Reporte enviado" : "Guardado localmente"));
+      showCaption(t(saved.synced ? "Reporte enviado" : "Guardado localmente"));
     } finally {
       setReporting(false);
     }
@@ -288,20 +295,24 @@ export function App() {
       // Closing the share sheet is not a failure.
       if (!web || (error as Error).name === "AbortError") return;
       await navigator.clipboard?.writeText(url).then(
-        () => setCaption(translator(live.current.lang)("Enlace copiado")),
-        () => setCaption(url),
+        () => showCaption(translator(live.current.lang)("Enlace copiado")),
+        () => showCaption(url),
       );
     }
+  };
+
+  const openDeviceSettings = () => {
+    void Linking.openSettings().catch(() => {});
   };
 
   const dictate = () => {
     if (stop.current) return stop.current();
     stopAllVoice();
-    setCaption("");
+    showCaption("");
     setStatus("connecting");
     const end = listen(live.current.lang === "asl" ? "en-US" : "es-MX", {
       heard(phrase, final, previous) {
-        setCaption(phrase);
+        showCaption(phrase);
         if (final) queue(phrase, previous);
       },
       status: setStatus,
@@ -312,7 +323,18 @@ export function App() {
         if (stop.current !== end) return;
         stop.current = undefined;
         setStatus(undefined);
-        if (error) setCaption(translator(live.current.lang)(PROBLEMS[error] ?? "No se pudo usar el micrófono."));
+        if (error) {
+          const translate = translator(live.current.lang);
+          const message = translate(PROBLEMS[error] ?? "No se pudo usar el micrófono.");
+          const needsSettings = !web && (error === "not-allowed" || error === "not-allowed-permanent");
+          showCaption(message, needsSettings);
+          if (!web && error === "not-allowed-permanent") {
+            Alert.alert(translate("Permiso de micrófono"), message, [
+              { text: translate("Cancelar"), style: "cancel" },
+              { text: translate("Abrir ajustes"), onPress: openDeviceSettings },
+            ]);
+          }
+        }
       },
     });
     stop.current = end;
@@ -777,9 +799,37 @@ export function App() {
         </ScrollView>
       ) : null}
       {caption ? (
-        <Text accessibilityLiveRegion="polite" style={[backdrop, { color: c.ink, fontSize: 17 }]}>
-          {caption}
-        </Text>
+        <View
+          style={[
+            backdrop,
+            {
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            },
+          ]}
+        >
+          <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 17, flexShrink: 1 }}>
+            {caption}
+          </Text>
+          {micSettingsPrompt ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("Abrir ajustes")}
+              onPress={openDeviceSettings}
+              style={{
+                minHeight: 36,
+                justifyContent: "center",
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                backgroundColor: c.accent,
+              }}
+            >
+              <Text style={[label, { color: c.onAccent }]}>{t("Abrir ajustes")}</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
       {log.length ? (
         <Text selectable style={[small, backdrop]}>

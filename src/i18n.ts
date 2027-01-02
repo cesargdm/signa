@@ -16,6 +16,11 @@ export const ENGLISH: Record<string, string> = {
   "Descargando el dictado…": "Downloading dictation…",
   "Toca el micrófono otra vez para activar el dictado.": "Tap the microphone again to start dictation.",
   "Permite el micrófono para hablar.": "Allow the microphone to speak.",
+  "Permite el micrófono en los ajustes del dispositivo para hablar.":
+    "Allow microphone access in device settings to speak.",
+  "Permiso de micrófono": "Microphone permission",
+  "Abrir ajustes": "Open settings",
+  Cancelar: "Cancel",
   "No se pudo dictar. Revisa tu conexión o prueba en Chrome o Safari.":
     "Dictation failed. Check your connection or try Chrome or Safari.",
   "No se pudo dictar. Revisa tu conexión.": "Dictation failed. Check your connection.",
