@@ -22,6 +22,7 @@ import { shapes } from "../src/languages/shapes";
 import { fitPose, flexFingers } from "../src/core/contacts";
 import { clearBody, moveBetween } from "../src/core/biomechanics";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
+import { createShirtCloth } from "../src/render/cloth";
 import { phraseAspect } from "../src/render/framing";
 import { createFigure } from "../src/render/figure";
 import { createForearm } from "../src/render/forearm";
@@ -515,4 +516,110 @@ test("the shoulders turn between signs without rocking on repeated strokes", () 
   expect(pointing.torsoTurn + pointing.headTurn).toBeGreaterThan(0);
   const spelling = figureTimeline(bind, translate("xyz", languages.lsm));
   expect(new Set(spelling.map((step) => step.torsoTurn)).size).toBe(1);
+});
+
+test("expressive body dynamics vary by sign posture/type, stay bounded, and lock head pitch/roll near the face", async () => {
+  const thanks = figureTimeline(bind, translate("gracias", languages.lsm));
+  const what = figureTimeline(bind, translate("qué", languages.lsm));
+  const neck = figureTimeline(bind, translate("cuello", languages.lsm));
+
+  // Affirmative chest sign lifts brows and nods; WH-question furrows brows and tilts head.
+  expect(thanks[0]!.browLift).toBeGreaterThan(0);
+  expect(Math.max(...thanks.map((s) => s.headPitch ?? 0))).toBeGreaterThan(1);
+  expect(what[0]!.browLift).toBeLessThan(0);
+  expect(Math.abs(what[0]!.headRoll ?? 0)).toBeGreaterThan(0.5);
+
+  // Near-face signs keep head pitch/roll/turn locked at 0 so hand-to-face contacts never drift.
+  for (const s of neck) {
+    expect(s.headTurn).toBe(0);
+    expect(s.headPitch).toBe(0);
+    expect(s.headRoll).toBe(0);
+  }
+
+  // Neck-pivoted head rotation keeps the cervical base fixed and resets cleanly on face switch.
+  const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+  const fig = createFigure(scene);
+  fig.setFace("male", "lsm");
+  const head = scene.getObjectByName("Face")!;
+  const brow = scene.getObjectByName("brow0")!;
+  const pivot = new Vector3(0, 0.195, -0.008);
+  fig.animateFace(0, 2, -3, 5, 4, 0.8, 0.3, 0.2);
+  scene.updateMatrixWorld(true);
+  expect(pivot.clone().applyMatrix4(head.matrixWorld).distanceTo(pivot)).toBeLessThan(1e-5);
+  expect(brow.position.y).toBeGreaterThan(0);
+  fig.setFace("female", "asl");
+  expect(head.rotation.x).toBe(0);
+  expect(head.rotation.z).toBe(0);
+  expect(brow.position.y).toBe(0);
+});
+
+test("shirt cloth solver lifts hem on arm raise, welds seam normals, and keeps upper back clear for hair", async () => {
+  const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+  const shirt = scene.getObjectByName("Jersey") as Mesh;
+  const cloth = createShirtCloth();
+  const restPos = shirt.geometry.getAttribute("position");
+  const rightHemIdx = Array.from({ length: restPos.count }, (_, i) => i).find(
+    (i) => restPos.getX(i) < -0.1 && restPos.getY(i) < -0.3 && restPos.getZ(i) > 0,
+  )!;
+  const upperBackIdx = Array.from({ length: restPos.count }, (_, i) => i).find(
+    (i) => Math.abs(restPos.getX(i)) < 0.05 && restPos.getY(i) > 0.06 && restPos.getZ(i) < -0.09,
+  )!;
+  const restHemY = restPos.getY(rightHemIdx);
+  const restBackZ = restPos.getZ(upperBackIdx);
+
+  cloth.update(shirt, {
+    raiseR: 1,
+    raiseL: 0,
+    protractR: 0.6,
+    protractL: 0,
+    torsoTurn: 3,
+    torsoPitch: 2,
+    torsoRoll: -2,
+    breath: 0.8,
+    dt: 0,
+  });
+
+  const pos = shirt.geometry.getAttribute("position");
+  const norm = shirt.geometry.getAttribute("normal");
+  expect(pos.getY(rightHemIdx)).toBeGreaterThan(restHemY + 0.005);
+  expect(pos.getZ(upperBackIdx)).toBeCloseTo(restBackZ, 5);
+  for (let i = 0; i < norm.count; i += 19) {
+    const len = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+    expect(len).toBeCloseTo(1, 3);
+  }
+});
+
+test("hair enhancement builds unit flow tangents, two-pass sorting, and portrait uniform switching without leaks", async () => {
+  const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+  const fig = createFigure(scene);
+  for (const name of ["Hair", "LongHair"]) {
+    const mesh = scene.getObjectByName(name) as Mesh;
+    const tan = mesh.geometry.getAttribute("hairTangent");
+    expect(tan).toBeDefined();
+    expect(tan.count).toBe(mesh.geometry.getAttribute("position").count);
+    for (let i = 0; i < tan.count; i += 23) {
+      expect(Math.hypot(tan.getX(i), tan.getY(i), tan.getZ(i))).toBeCloseTo(1, 4);
+    }
+    expect(mesh.castShadow).toBe(true);
+    const coreMat = mesh.material as { transparent: boolean; alphaTest: number; userData: Record<string, unknown> };
+    expect(coreMat.userData.hairNodeMat).toBe(true);
+    expect(coreMat.transparent).toBe(false);
+    expect(coreMat.alphaTest).toBeGreaterThan(0.5);
+    const fringe = mesh.children.find((c): c is Mesh => c instanceof Mesh && c.userData.hairRole === "capFringe");
+    expect(fringe).toBeDefined();
+    expect(fringe!.castShadow).toBe(false);
+    expect((fringe!.material as { transparent: boolean }).transparent).toBe(true);
+  }
+  const hair = scene.getObjectByName("LongHair") as Mesh;
+  const matBefore = hair.material;
+  if (Array.isArray(matBefore)) throw new Error("unexpected material array");
+  const lsmHex = (
+    matBefore.userData.hairUniforms as { baseColor: { value: { getHex(): number } } }
+  ).baseColor.value.getHex();
+  fig.setFace("female", "asl");
+  expect(hair.material).toBe(matBefore);
+  const aslHex = (
+    matBefore.userData.hairUniforms as { baseColor: { value: { getHex(): number } } }
+  ).baseColor.value.getHex();
+  expect(aslHex).not.toBe(lsmHex);
 });

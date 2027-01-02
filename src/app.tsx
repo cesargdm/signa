@@ -398,26 +398,35 @@ export function App() {
       page && Object.hasOwn(languages[page.lang].words, page.word) ? languages[page.lang].words[page.word] : undefined;
     say(entry ?? params.get("text") ?? (lang === "asl" ? "hello" : "hola"));
     let last = performance.now();
+    let idleClock = 0;
+    let lastIdleRender = 0;
     let frame = requestAnimationFrame(function draw(at: number) {
-      // Pause 3D rendering while full-screen sign-to-text camera mode is active.
-      if (live.current.appMode === "sign-to-text") {
+      // Pause 3D rendering while full-screen sign-to-text camera mode is active or tab is hidden.
+      if (live.current.appMode === "sign-to-text" || (web && document.hidden)) {
         last = at;
         frame = requestAnimationFrame(draw);
         return;
       }
       const playing = player.current;
-      const dt = Math.max(0, at - last);
+      const dt = Math.min(100, Math.max(0, at - last));
       last = at;
+      idleClock += dt / 1000;
       const active = playing.time < playing.total;
       if (active) playing.time = Math.min(playing.total, playing.time + dt * live.current.speed);
-      if (active || playing.dirty) {
+      // Keep gentle breathing, blinks, and micro-gaze alive (~30 fps when idle) instead of freezing.
+      const idleTick = !active && !live.current.closeUp && at - lastIdleRender >= 33;
+      if (active || playing.dirty || idleTick) {
+        const stateChanged = active || playing.dirty;
         playing.dirty = false;
+        lastIdleRender = at;
         const current = sampleFigure(playing.steps, playing.time);
         if (current) {
-          scene.render(current, live.current.closeUp);
-          setNow(current.label);
-          setWord(current.word);
-          setWordEnd(current.wordEnd);
+          scene.render(current, live.current.closeUp, idleClock, active);
+          if (stateChanged) {
+            setNow(current.label);
+            setWord(current.word);
+            setWordEnd(current.wordEnd);
+          }
         }
       }
       frame = requestAnimationFrame(draw);
@@ -737,34 +746,36 @@ export function App() {
           </Text>
         )}
       </View>
-      <ScrollView
-        ref={strip}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0, minHeight: 28 }}
-        contentContainerStyle={{ gap: 6 }}
-      >
-        {words.map((w, i) => {
-          const on = i >= word && i <= wordEnd;
-          return (
-            <Text
-              key={`${i} ${w}`}
-              onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 6,
-                overflow: "hidden",
-                fontWeight: "600",
-                backgroundColor: on ? c.accent : c.bg,
-                color: on ? c.onAccent : c.muted,
-              }}
-            >
-              {w}
-            </Text>
-          );
-        })}
-      </ScrollView>
+      {words.length > 1 ? (
+        <ScrollView
+          ref={strip}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, minHeight: 28 }}
+          contentContainerStyle={{ gap: 6 }}
+        >
+          {words.map((w, i) => {
+            const on = i >= word && i <= wordEnd;
+            return (
+              <Text
+                key={`${i} ${w}`}
+                onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  overflow: "hidden",
+                  fontWeight: "600",
+                  backgroundColor: on ? c.accent : c.bg,
+                  color: on ? c.onAccent : c.muted,
+                }}
+              >
+                {w}
+              </Text>
+            );
+          })}
+        </ScrollView>
+      ) : null}
       {caption ? (
         <Text accessibilityLiveRegion="polite" style={[backdrop, { color: c.ink, fontSize: 17 }]}>
           {caption}

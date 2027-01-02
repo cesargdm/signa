@@ -1,8 +1,8 @@
 import { MathUtils, Quaternion, Vector3 } from "three";
-import { limitReach, solveElbow, UPPER_ARM } from "./body";
+import { limitReach, SHOULDER, solveElbow, UPPER_ARM } from "./body";
 import { flexFingers } from "./contacts";
 import { FOREARM, JOINT_NAMES } from "./rig";
-import { blend, ease, type HandState, type SignerState } from "./timeline";
+import { blend, type HandState, type SignerState } from "./timeline";
 
 type ArmPose = HandState & { elbow: Vector3 };
 export type SolvedPose = SignerState & { hand: ArmPose; other: ArmPose };
@@ -160,12 +160,30 @@ export type CurveContext = {
 
 const _m0 = new Vector3();
 const _m1 = new Vector3();
+const _fromSh = new Vector3();
+const _toSh = new Vector3();
+const _arcPos = new Vector3();
 
-function easeCurve(frac: number, enterSmooth: boolean, exitSmooth: boolean) {
+// Asymmetric biological minimum-jerk easing: brisk launch (~0.42 peak velocity) and soft deceleration into target.
+function quinticEase(t: number) {
+  return t * t * t * (10 + t * (-15 + 6 * t));
+}
+
+function naturalEase(t: number) {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return quinticEase(Math.pow(t, 0.88));
+}
+
+function easeCurve(frac: number, enterSmooth: boolean, exitSmooth: boolean, betweenSigns: boolean, spatial = 0) {
   if (enterSmooth && exitSmooth) return frac;
   if (enterSmooth) return frac * (1 + frac - frac * frac);
   if (exitSmooth) return frac * frac * (2 - frac);
-  return ease(frac);
+  if (betweenSigns) return naturalEase(frac);
+  // Keep rapid in-place wrist flicks crisp; soften larger arm reaches toward minimum-jerk quintic easing.
+  const cubic = frac * frac * (3 - 2 * frac);
+  const w = MathUtils.smoothstep(spatial, 0.05, 0.18);
+  return w > 0 ? cubic + (quinticEase(frac) - cubic) * w : cubic;
 }
 
 // Evaluate cubic Hermite with Catmull-Rom tangents when passing smoothly through interior waypoints.
@@ -197,7 +215,11 @@ export function moveBetween(
 ): SolvedPose {
   const enterSmooth = Boolean(!betweenSigns && curve?.enterSmooth);
   const exitSmooth = Boolean(!betweenSigns && curve?.exitSmooth);
-  const t = easeCurve(frac, enterSmooth, exitSmooth);
+  const spatial = Math.max(
+    from.hand.position.distanceTo(to.hand.position),
+    from.other.position.distanceTo(to.other.position),
+  );
+  const t = easeCurve(frac, enterSmooth, exitSmooth, betweenSigns, spatial);
   const blended = blend(from, to, t);
   const lift = Math.sin(Math.PI * t);
   const highFocus = Math.max(from.focus.y, to.focus.y) > 0.19;
@@ -211,8 +233,26 @@ export function moveBetween(
     if (prevSide.joints !== nextSide.joints) {
       flexFingers(blended[side].joints, prevSide.joints, nextSide.joints, frac);
     }
-    if (!highFocus) continue;
     const travel = prevSide.position.distanceTo(nextSide.position);
+    // Human arms are hinged pendulums at the shoulder, not linear CNC rails: blend a gentle spherical shoulder arc.
+    if (betweenSigns && travel > 0.05) {
+      _fromSh.subVectors(prevSide.position, SHOULDER);
+      _toSh.subVectors(nextSide.position, SHOULDER);
+      const r0 = _fromSh.length();
+      const r1 = _toSh.length();
+      _arcPos.subVectors(blended[side].position, SHOULDER);
+      const rMid = _arcPos.length();
+      const rTarget = r0 + (r1 - r0) * t;
+      if (rMid > 0.05 && rTarget > rMid) {
+        const pull = Math.min(0.032, (rTarget - rMid) * 0.42) * lift;
+        blended[side].position.addScaledVector(_arcPos, pull / rMid);
+      }
+      const dip = Math.min(0.018, travel * 0.075);
+      const swingOut = Math.min(0.014, travel * 0.05);
+      blended[side].position.y -= dip * lift;
+      blended[side].position.x -= swingOut * lift;
+    }
+    if (!highFocus) continue;
     const arc = betweenSigns && side === "hand" ? 0.062 : Math.min(0.02, travel * 0.13);
     const curl =
       prevSide.joints === nextSide.joints
@@ -235,14 +275,21 @@ export function moveBetween(
       blended[side].position.equals(a.position)
     )
       return a;
-    const guide = _guide.lerpVectors(a.elbow, b.elbow, t);
+    const travelDist = a.position.distanceTo(b.position);
+    // Proximal-to-distal overlapping action: elbow initiates slightly ahead of wrist transport, wrist rotation follows smoothly.
+    const elbowLead = betweenSigns ? 1.12 : !enterSmooth && !exitSmooth && travelDist > 0.08 ? 1.05 : 1;
+    const elbowT =
+      elbowLead > 1 ? easeCurve(Math.min(1, frac * elbowLead), enterSmooth, exitSmooth, betweenSigns, spatial) : t;
+    const rotT =
+      betweenSigns && travelDist > 0.06 ? MathUtils.lerp(t, Math.pow(t, 1.14), Math.min(1, travelDist / 0.28)) : t;
+    const guide = _guide.lerpVectors(a.elbow, b.elbow, elbowT);
     // Keep large changes of signing height from pulling the elbow through the ribs.
     if (betweenSigns) {
       const swing = a.elbow.distanceToSquared(b.elbow);
       const reach = a.position.distanceToSquared(b.position);
-      guide.x -= (t * (1 - t) * Math.max(swing, reach * 0.5)) / UPPER_ARM;
+      guide.x -= (elbowT * (1 - elbowT) * Math.max(swing, reach * 0.5)) / UPPER_ARM;
     }
-    return solveArm(blended[side], blended[side === "hand" ? "other" : "hand"], { from: a, to: b, t, guide });
+    return solveArm(blended[side], blended[side === "hand" ? "other" : "hand"], { from: a, to: b, t: rotT, guide });
   }
   return { ...blended, hand: solve("hand"), other: solve("other") };
 }

@@ -1,9 +1,12 @@
 import { BufferAttribute, BufferGeometry, Mesh, Quaternion, Vector3, type Material } from "three";
 import { FOREARM_LENGTH, SHOULDER } from "../core/body";
 
-// Let soft tissue compress through part of the bend instead of displacing the whole arm.
-const COMPRESSION = 0.28;
-const WRIST_RINGS = 12;
+// Compress inner-crease soft tissue while keeping the forearm, upper arm, and outer bony olecranon crisp.
+const COMPRESSION = 0.6;
+const ELBOW_HALF = 0.018;
+const ELBOW_RADIUS = 0.0315;
+const SHAFT_BLEND_RINGS = 4;
+const WRIST_RINGS = 8;
 const FOREARM_RINGS = 30;
 const BEND_SEGMENTS = 10;
 const RINGS = FOREARM_RINGS + BEND_SEGMENTS + 8;
@@ -35,29 +38,34 @@ const SHAFT_BLEND = new Float32Array(FOREARM_RINGS);
 const RIM_WEIGHT = new Float32Array(5);
 for (let r = 0; r < FOREARM_RINGS; r++) {
   const t = r / FOREARM_RINGS;
-  const dt = (t - 0.75) / 0.245;
-  const bulge = Math.exp(-(dt * dt));
+  // Proximal-third brachioradialis/flexor belly peaking cleanly below the elbow, zero at r=0 for exact wrist weld.
+  const dt = (t - 0.72) / 0.23;
+  const bulge = r === 0 ? 0 : Math.min(1, r / 3) * Math.exp(-(dt * dt));
   const u = r < WRIST_RINGS ? r / WRIST_RINGS : 1;
   SHAFT_T[r] = t;
   const taper = Math.sin(Math.PI * t);
-  const tendons = Math.sin(Math.PI * Math.min(1, t / 0.5)) ** 2;
-  const wrist = Math.sin(Math.PI * Math.min(1, r / 8)) ** 2;
-  const elbowBlend = Math.max(0, 4 * t - 3) ** 2;
-  const a = 0.028 + 0.005 * t + 0.008 * bulge - 0.002 * taper;
-  const b = 0.0197 + 0.013 * t + 0.007 * bulge;
+  const tendons = Math.sin(Math.PI * Math.min(1, t / 0.42)) ** 2;
+  const wrist = Math.sin(Math.PI * Math.min(1, r / 7)) ** 2;
+  const elbowBlend = Math.max(0, 5 * t - 4) ** 2;
+  // Slender bony wrist tapering cleanly up to muscular proximal forearm belly, then crisp elbow condyles.
+  const a = 0.028 + 0.004 * t + 0.0078 * bulge - 0.0018 * taper;
+  const b = 0.0197 + 0.0108 * t + 0.0072 * bulge;
   for (let s = 0; s < SIDES; s++) {
     const c = COS_PHI[s]!;
     const sn = SIN_PHI[s]!;
-    const ridge = Math.exp(-(((c - 0.2 + 0.28 * t) / 0.21) ** 2));
-    const styloid = c > 0 ? 0.0016 * (1 - r / 8) : 0.0018 * (1 - sn);
+    // Radial brachioradialis ridge & ulnar shaft definition so the forearm reads as muscle+bone, not a smooth tube.
+    const ridge = Math.exp(-(((c - 0.22 + 0.26 * t) / 0.2) ** 2));
+    const styloid = c > 0 ? 0.0018 * (1 - r / 7) : 0.0019 * (1 - sn);
     const relief =
-      wrist * (styloid * c ** 6 - 0.0008 * sn ** 2 + 0.0007 * ridge) +
-      taper * (0.0014 * c - 0.002 * sn * c + 0.002 * (4 * c ** 3 - 3 * c)) +
-      tendons * (0.0013 * ridge - 0.0006 * sn ** 2);
-    SECTION_X[r * SIDES + s] = c * ((a + relief) * (1 - elbowBlend) + 0.036 * elbowBlend);
-    SECTION_Z[r * SIDES + s] = sn * ((b + relief) * (1 - elbowBlend) + 0.036 * elbowBlend);
+      wrist * (styloid * c ** 6 - 0.0009 * sn ** 2 + 0.0008 * ridge) +
+      taper * (0.0013 * c - 0.0018 * sn * c + 0.0015 * (4 * c ** 3 - 3 * c)) +
+      tendons * (0.0012 * ridge - 0.0007 * sn ** 2);
+    SECTION_X[r * SIDES + s] = c * ((a + relief) * (1 - elbowBlend) + ELBOW_RADIUS * elbowBlend);
+    SECTION_Z[r * SIDES + s] = sn * ((b + relief) * (1 - elbowBlend) + ELBOW_RADIUS * elbowBlend);
   }
-  SHAFT_FLEX[r] = t * (1 - u) * (1 - u) * 0.78;
+  // Keep wrist flexion strictly localized to the carpal joint so the forearm bones stay straight.
+  const wu = Math.min(1, r / 5);
+  SHAFT_FLEX[r] = t * (1 - wu) * (1 - wu) * 0.22;
   SHAFT_BLEND[r] = u * (2 - u);
   if (r < 5) RIM_WEIGHT[r] = (1 - r / 5) * (1 - r / 5);
 }
@@ -76,7 +84,7 @@ function armProfile(scale: number) {
   for (let r = 0; r < FOREARM_RINGS; r++) {
     const lo = Math.max(0, r - 1);
     const hi = Math.min(FOREARM_RINGS - 1, r + 1);
-    const length = ((hi - lo) * (FOREARM_LENGTH - 0.04)) / FOREARM_RINGS;
+    const length = ((hi - lo) * (FOREARM_LENGTH - ELBOW_HALF)) / FOREARM_RINGS;
     for (let s = 0; s < SIDES; s++) {
       const i = r * SIDES + s;
       const before = r * SIDES + ((s + SIDES - 1) % SIDES);
@@ -105,22 +113,31 @@ const CAP_RAD = new Float32Array(RINGS - FOREARM_RINGS);
 for (let s = 0; s < CAP_SIN.length; s++) {
   const angle = (s / (CAP_SIN.length - 1)) * (Math.PI * 0.5);
   CAP_SIN[s] = Math.sin(angle);
-  CAP_RAD[s] = 0.036 * Math.cos(angle);
+  CAP_RAD[s] = ELBOW_RADIUS * Math.cos(angle);
 }
 
-const skinTones = new Uint8Array(RINGS * SIDES * 3);
+const baseSkinTones = new Uint8Array(RINGS * SIDES * 3);
+const armUVs = new Float32Array(RINGS * SIDES * 2);
 for (let r = 0; r < RINGS; r++) {
   const sleeve = Math.max(0, (r - RINGS + 6) / 5);
-  const elbow = Math.exp(-(((r - FOREARM_RINGS - BEND_SEGMENTS / 2) / 4) ** 2));
-  const wrist = Math.sin(Math.min(1, r / WRIST_RINGS) * Math.PI);
+  const elbow = Math.exp(-(((r - FOREARM_RINGS - BEND_SEGMENTS / 2) / 3.4) ** 2));
+  const wristBlend = Math.min(1, r / 6);
+  const forearmMid = Math.sin(Math.min(1, r / FOREARM_RINGS) * Math.PI);
   for (let s = 0; s < SIDES; s++) {
+    const uvIdx = (r * SIDES + s) * 2;
+    armUVs[uvIdx] = (s / SIDES) * 2.5;
+    armUVs[uvIdx + 1] = (r / RINGS) * 4.5;
     const i = (r * SIDES + s) * 3;
-    const grain = Math.sin(i * i) * Math.cos(17 * i);
-    const shade =
-      1 - 0.28 * sleeve ** 2 - 0.08 * wrist * COS_PHI[s]! ** 2 - Math.min(1, r / 6) * (0.045 + 0.045 * grain);
-    skinTones[i] = 255 * shade;
-    skinTones[i + 1] = 255 * shade * (1 - 0.16 * elbow);
-    skinTones[i + 2] = 255 * shade * (1 - 0.08 * elbow);
+    const c = COS_PHI[s]!;
+    const sn = SIN_PHI[s]!;
+    // Dorsal/ventral anatomical skin tone variation: slightly warmer/deeper outer arm, lighter inner forearm, deep sleeve AO.
+    const dorsalTone = 0.04 * forearmMid * wristBlend * (0.5 - 0.5 * sn);
+    const groove = 0.025 * forearmMid * wristBlend * Math.exp(-(((c - 0.35) / 0.25) ** 2));
+    const shade = 1 - 0.36 * sleeve ** 2 - 0.03 * wristBlend * (0.3 + 0.7 * c * c) - dorsalTone - groove;
+    const warmth = 1 - 0.07 * elbow;
+    baseSkinTones[i] = Math.round(255 * Math.max(0, Math.min(1, shade)));
+    baseSkinTones[i + 1] = Math.round(255 * Math.max(0, Math.min(1, shade * warmth)));
+    baseSkinTones[i + 2] = Math.round(255 * Math.max(0, Math.min(1, shade * (1 - 0.04 * elbow))));
   }
 }
 
@@ -132,11 +149,14 @@ export function createForearm(material: Material) {
   const geometry = new BufferGeometry();
   const posArr = new Float32Array(RINGS * SIDES * 3);
   const normArr = new Float32Array(RINGS * SIDES * 3);
+  const colArr = baseSkinTones.slice();
   const positions = new BufferAttribute(posArr, 3);
   const normals = new BufferAttribute(normArr, 3);
+  const colors = new BufferAttribute(colArr, 3, true);
   geometry.setAttribute("position", positions);
   geometry.setAttribute("normal", normals);
-  geometry.setAttribute("color", new BufferAttribute(skinTones, 3, true));
+  geometry.setAttribute("uv", new BufferAttribute(armUVs, 2));
+  geometry.setAttribute("color", colors);
   const index = new Uint16Array((RINGS - 1) * SIDES * 6);
   let ptr = 0;
   for (let r = 0; r < RINGS - 1; r++) {
@@ -183,6 +203,7 @@ export function createForearm(material: Material) {
   const rimRotZ = new Float32Array(SIDES);
   const invOrient = new Quaternion();
   const outSeam = new Quaternion();
+  const outDir = new Vector3();
   let cachedValid = false;
   let lastWx = 0,
     lastWy = 0,
@@ -197,6 +218,9 @@ export function createForearm(material: Material) {
     lastQy = 0,
     lastQz = 0,
     lastQw = 0;
+  let lastSx = SHOULDER.x,
+    lastSy = SHOULDER.y,
+    lastSz = SHOULDER.z;
   let lastUpper = false;
   let lastProfile = MALE_ARM;
 
@@ -210,6 +234,7 @@ export function createForearm(material: Material) {
       orientation: Quaternion,
       showUpperArm: boolean,
       female = false,
+      shoulder = SHOULDER,
     ) {
       const profile = female ? FEMALE_ARM : MALE_ARM;
       if (
@@ -227,6 +252,9 @@ export function createForearm(material: Material) {
         orientation.y === lastQy &&
         orientation.z === lastQz &&
         orientation.w === lastQw &&
+        shoulder.x === lastSx &&
+        shoulder.y === lastSy &&
+        shoulder.z === lastSz &&
         profile === lastProfile &&
         showUpperArm === lastUpper
       ) {
@@ -246,6 +274,9 @@ export function createForearm(material: Material) {
       lastQy = orientation.y;
       lastQz = orientation.z;
       lastQw = orientation.w;
+      lastSx = shoulder.x;
+      lastSy = shoulder.y;
+      lastSz = shoulder.z;
       lastUpper = showUpperArm;
       lastProfile = profile;
 
@@ -256,17 +287,17 @@ export function createForearm(material: Material) {
       seam.multiplyQuaternions(tilt, orientation);
       axisAtWrist.copy(along).applyQuaternion(tilt);
       flex.subVectors(axisAtWrist, shaft);
-      upper.subVectors(SHOULDER, elbow).normalize();
-      v0.copy(elbow).addScaledVector(shaft, -0.04);
-      v2.copy(elbow).addScaledVector(upper, 0.04);
+      upper.subVectors(shoulder, elbow).normalize();
+      v0.copy(elbow).addScaledVector(shaft, -ELBOW_HALF);
+      v2.copy(elbow).addScaledVector(upper, ELBOW_HALF);
       const alignment = Math.max(-1, Math.min(1, shaft.dot(upper)));
       const contraction = (1 - alignment) * 0.5;
       inward
         .copy(upper)
         .multiplyScalar(alignment)
         .sub(shaft)
-        .multiplyScalar(0.006 * contraction);
-      // Keep the bend radius larger than the skin radius so the inner crease never turns inside out.
+        .multiplyScalar(0.0045 * contraction);
+      // Keep the bend radius strictly larger than the compressed inner-crease radius so the crease folds crisply without inverting.
       const curved = showUpperArm && contraction > 1e-8;
       let bendRadius = 0;
       let spread = 0;
@@ -274,14 +305,14 @@ export function createForearm(material: Material) {
         bendAxis.crossVectors(shaft, upper).normalize();
         if (!bendAxis.lengthSq()) bendAxis.copy(NEG_Z).applyQuaternion(seam).cross(shaft).normalize();
         bendStep.setFromAxisAngle(bendAxis, Math.acos(alignment) / BEND_SEGMENTS);
-        const natural = 0.04 * Math.sqrt((1 - contraction) / contraction);
-        spread = Math.max(0, 0.038 * scale - natural);
+        const natural = ELBOW_HALF * Math.sqrt((1 - contraction) / contraction);
+        spread = Math.max(0, (ELBOW_RADIUS + 0.0025) * scale - natural);
         bendRadius = natural + (1 - COMPRESSION) * spread;
         lowerOffset.crossVectors(shaft, bendAxis);
         upperOffset.crossVectors(upper, bendAxis);
         pivot.copy(v0).addScaledVector(lowerOffset, -natural);
       }
-      const growth = (0.009 + contraction * 0.004) * scale;
+      const growth = (0.0098 + contraction * 0.0032) * scale;
       const wristToV0 = wrist.distanceTo(v0);
 
       // Rotate the 32 wrist-rim normals once per frame instead of once per ring.
@@ -302,10 +333,11 @@ export function createForearm(material: Material) {
         let compression = 0;
         let slope = 0;
         let radial = 1;
+        let upperT = 0;
         if (section < 0) {
           centre.lerpVectors(wrist, v0, SHAFT_T[r]!);
-          if (spread && section > -12) {
-            const t = 1 + section / 12;
+          if (spread && section > -SHAFT_BLEND_RINGS) {
+            const t = 1 + section / SHAFT_BLEND_RINGS;
             compression = spread * t * t * (3 - 2 * t);
             centre.addScaledVector(lowerOffset, (1 - COMPRESSION) * compression);
           }
@@ -318,7 +350,7 @@ export function createForearm(material: Material) {
           centre.lerpVectors(v0, elbow, CAP_SIN[section]!);
           radius = CAP_RAD[section]! * scale;
           slope = CAP_SIN[section]!;
-          radial = CAP_RAD[section]! / 0.036;
+          radial = CAP_RAD[section]! / ELBOW_RADIUS;
         } else if (section <= BEND_SEGMENTS) {
           if (curved) {
             if (section === 0) next.copy(shaft);
@@ -329,25 +361,25 @@ export function createForearm(material: Material) {
             centre.lerpVectors(v0, v2, section / BEND_SEGMENTS);
             next.lerpVectors(shaft, upper, section / BEND_SEGMENTS).normalize();
           }
-          radius = 0.036 * scale;
+          radius = ELBOW_RADIUS * scale;
           compression = spread;
         } else {
-          const t = (section - BEND_SEGMENTS) / 7;
-          centre.copy(v2).addScaledVector(upper, t * 0.09);
+          upperT = (section - BEND_SEGMENTS) / 7;
+          centre.copy(v2).addScaledVector(upper, upperT * 0.125);
           if (spread && section < BEND_SEGMENTS + 4) {
             const fade = 1 - (section - BEND_SEGMENTS) / 4;
             compression = spread * fade * fade * (3 - 2 * fade);
             centre.addScaledVector(upperOffset, (1 - COMPRESSION) * compression);
           }
           // Follow the plane of elbow flexion, independent of forearm roll.
-          const arch = 4 * t * (1 - t);
+          const arch = 4 * upperT * (1 - upperT);
           centre.addScaledVector(inward, arch * arch);
           next
             .copy(upper)
-            .addScaledVector(inward, (8 * arch * (1 - 2 * t)) / 0.09)
+            .addScaledVector(inward, (8 * arch * (1 - 2 * upperT)) / 0.125)
             .normalize();
-          radius = 0.036 * scale + growth * t * t * (3 - 2 * t);
-          const derivative = (6 * growth * t * (1 - t)) / 0.09;
+          radius = ELBOW_RADIUS * scale + growth * upperT * upperT * (3 - 2 * upperT);
+          const derivative = (6 * growth * upperT * (1 - upperT)) / 0.125;
           radial = 1 / Math.sqrt(1 + derivative * derivative);
           slope = -derivative * radial;
         }
@@ -370,16 +402,98 @@ export function createForearm(material: Material) {
         const dx = deep.x,
           dy = deep.y,
           dz = deep.z;
+        // Focused apex Gaussian right at the elbow hinge so the outer silhouette forms a crisp bony corner, not a bloated tube.
+        const bendU = section / BEND_SEGMENTS;
+        const apex =
+          curved && section >= 0 && section <= BEND_SEGMENTS
+            ? Math.exp(-(((bendU - 0.5) / 0.25) ** 2)) * Math.sin(bendU * Math.PI)
+            : 0;
+        const bendPeak = apex * Math.min(1, contraction * 1.65);
+        const creaseZone =
+          curved && section >= -2 && section <= BEND_SEGMENTS + 2
+            ? Math.sin(((section + 2) / (BEND_SEGMENTS + 4)) * Math.PI) ** 2 * Math.min(1, contraction * 1.45)
+            : 0;
+        const bicepsPeak =
+          curved && section > BEND_SEGMENTS ? Math.sin(upperT * Math.PI) * (0.45 + 0.55 * contraction) : 0;
+        const directional = curved && (compression > 0 || bendPeak > 0 || creaseZone > 0 || bicepsPeak > 0);
+        // next × bendAxis points strictly OUTWARD toward the bony olecranon (same side as lowerOffset = shaft × bendAxis).
+        if (directional) outDir.crossVectors(next, bendAxis).normalize();
+        const oX = outDir.x,
+          oY = outDir.y,
+          oZ = outDir.z;
         for (let s = 0; s < SIDES; s++) {
           const c = COS_PHI[s]!;
           const sn = SIN_PHI[s]!;
           const i = r * SIDES + s;
-          const x = (section < 0 ? sectionX[i]! : radius * c) - shrink * c;
-          const z = (section < 0 ? sectionZ[i]! : radius * sn) - shrink * sn;
+          let x = section < 0 ? sectionX[i]! : radius * c;
+          let z = section < 0 ? sectionZ[i]! : radius * sn;
           const idx = base + s * 3;
+          let creaseDark = 0;
+          if (directional) {
+            const rx = wx * c + dx * sn;
+            const ry = wy * c + dy * sn;
+            const rz = wz * c + dz * sn;
+            const alignOut = rx * oX + ry * oY + rz * oZ;
+            // Compress ONLY the inner elbow crease (alignOut < 0) linearly so 159° flexion never self-intersects,
+            // while preserving full epicondyle width and never flattening the outer bony olecranon (alignOut > 0).
+            const innerFactor = alignOut < 0 ? -alignOut : 0;
+            const planeCompress = compression > 0 ? shrink * (0.08 + 0.92 * innerFactor) : 0;
+            // Real anatomical elbow corner: focused bony olecranon tip in back, slight lateral taper, crisp tucked V-fold in front.
+            let sculpt = 0;
+            if (bendPeak > 0) {
+              const sideTaper = 1 - alignOut * alignOut;
+              sculpt -= 0.0018 * scale * bendPeak * sideTaper;
+              if (alignOut > 0.25) {
+                const ole = (alignOut - 0.25) / 0.75;
+                // Focused posterior bony olecranon corner where ulna and triceps meet (never a wide pillow).
+                const corner = ole * ole * (0.25 + 0.75 * ole * ole);
+                sculpt += 0.0085 * scale * bendPeak * corner;
+              } else if (alignOut < -0.1) {
+                const inn = (-alignOut - 0.1) / 0.9;
+                sculpt -= 0.0036 * scale * bendPeak * inn * inn;
+              }
+            }
+            // Subtle anatomical oval on the upper arm: anterior biceps contour (-alignOut) & slight side taper.
+            if (bicepsPeak > 0) {
+              const sideSquish = 1 - alignOut * alignOut;
+              sculpt += (alignOut < 0 ? 0.0034 * -alignOut : 0.0012 * alignOut) * scale * bicepsPeak;
+              sculpt -= 0.0022 * scale * bicepsPeak * sideSquish;
+            }
+            const delta = sculpt - planeCompress;
+            x += delta * c;
+            z += delta * sn;
+
+            // Real-time warm fold shadow strictly inside the inner elbow crook (alignOut < 0), subtle highlight on bone.
+            if (creaseZone > 0 && alignOut < -0.15) {
+              const inn = (-alignOut - 0.15) / 0.85;
+              creaseDark = creaseZone * inn * inn * 0.34;
+            } else if (bendPeak > 0 && alignOut > 0.65) {
+              const bone = (alignOut - 0.65) / 0.35;
+              creaseDark = -bendPeak * bone * bone * 0.04;
+            }
+          } else if (shrink) {
+            x -= shrink * c;
+            z -= shrink * sn;
+          }
+
           posArr[idx] = cx + wx * x + dx * z;
           posArr[idx + 1] = cy + wy * x + dy * z;
           posArr[idx + 2] = cz + wz * x + dz * z;
+
+          if (creaseDark > 0) {
+            colArr[idx] = Math.round(baseSkinTones[idx]! * (1 - creaseDark * 0.76));
+            colArr[idx + 1] = Math.round(baseSkinTones[idx + 1]! * (1 - creaseDark * 1.05));
+            colArr[idx + 2] = Math.round(baseSkinTones[idx + 2]! * (1 - creaseDark * 1.15));
+          } else if (creaseDark < 0) {
+            const lift = 1 - creaseDark;
+            colArr[idx] = Math.min(255, Math.round(baseSkinTones[idx]! * lift));
+            colArr[idx + 1] = Math.min(255, Math.round(baseSkinTones[idx + 1]! * lift));
+            colArr[idx + 2] = Math.min(255, Math.round(baseSkinTones[idx + 2]! * lift));
+          } else {
+            colArr[idx] = baseSkinTones[idx]!;
+            colArr[idx + 1] = baseSkinTones[idx + 1]!;
+            colArr[idx + 2] = baseSkinTones[idx + 2]!;
+          }
 
           const u = section < 0 ? normalX[i]! : c;
           const v = section < 0 ? normalZ[i]! : sn;
@@ -401,10 +515,11 @@ export function createForearm(material: Material) {
           normArr[idx + 2] = nz;
         }
       }
-      // The precomputed shaft normals assume a straight axis. Refit only the displaced rings.
-      if (spread) {
-        for (let section = -12; section <= BEND_SEGMENTS + 4; section++) {
-          if (section > 0 && section < BEND_SEGMENTS) continue;
+      // Refit normals across the elbow bend and sculpted upper arm so bony/muscle contours shade crisply.
+      if (spread || curved) {
+        const startSection = spread ? -SHAFT_BLEND_RINGS : -1;
+        const endSection = BEND_SEGMENTS + 6;
+        for (let section = startSection; section <= endSection; section++) {
           const base = (FOREARM_RINGS + section) * SIDES;
           for (let s = 0; s < SIDES; s++) {
             const i = base + s;
@@ -421,6 +536,7 @@ export function createForearm(material: Material) {
       }
       positions.needsUpdate = true;
       normals.needsUpdate = true;
+      colors.needsUpdate = true;
       return outSeam.multiplyQuaternions(invOrient.copy(orientation).invert(), seam).clone();
     },
   };
