@@ -69,12 +69,13 @@ function hash2(x: number, y: number, period: number) {
 }
 
 function createSkinTextures() {
-  const size = 128;
+  const size = 256;
   const albedo = new Uint8Array(size * size * 4);
   const bump = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Multi-octave tileable micro-grain (subtle dermal pores + fine tonal mottle).
+      // Multi-octave tileable photographic skin micro-grain: pores, micro-lines, and subtle dermal mottling.
       const fine = hash2(x, y, size);
       const med =
         (hash2(x >> 1, y >> 1, size >> 1) +
@@ -82,25 +83,36 @@ function createSkinTextures() {
           hash2(x >> 1, (y + 1) >> 1, size >> 1) +
           hash2((x + 1) >> 1, (y + 1) >> 1, size >> 1)) *
         0.25;
-      const coarse =
-        (hash2(x >> 3, y >> 3, size >> 3) +
-          hash2((x + 4) >> 3, y >> 3, size >> 3) +
-          hash2(x >> 3, (y + 4) >> 3, size >> 3) +
-          hash2((x + 4) >> 3, (y + 4) >> 3, size >> 3)) *
+      const mid =
+        (hash2(x >> 2, y >> 2, size >> 2) +
+          hash2((x + 2) >> 2, y >> 2, size >> 2) +
+          hash2(x >> 2, (y + 2) >> 2, size >> 2) +
+          hash2((x + 2) >> 2, (y + 2) >> 2, size >> 2)) *
         0.25;
-      const pore = fine < 0.14 ? -0.14 : (fine - 0.5) * 0.12;
-      const mottle = (coarse - 0.5) * 0.055 + (med - 0.5) * 0.035;
+      const coarse =
+        (hash2(x >> 4, y >> 4, size >> 4) +
+          hash2((x + 8) >> 4, y >> 4, size >> 4) +
+          hash2(x >> 4, (y + 8) >> 4, size >> 4) +
+          hash2((x + 8) >> 4, (y + 8) >> 4, size >> 4)) *
+        0.25;
+      const pore = fine < 0.12 ? -0.22 : (fine - 0.5) * 0.16;
+      const mottle = (coarse - 0.5) * 0.085 + (mid - 0.5) * 0.055 + (med - 0.5) * 0.035;
       const idx = (y * size + x) * 4;
-      // Subtle warm/cool dermal micro-variation centered near 252 so vertex & base skin colors match the hand seamlessly.
+      // Centered near 252 so overall wrist skin tone stays calibrated while breaking up smooth clay look.
       const base = 252;
-      albedo[idx] = MathUtils.clamp(Math.round(base * (1 + mottle + pore * 0.06)), 232, 255);
-      albedo[idx + 1] = MathUtils.clamp(Math.round(base * (1 + mottle * 0.85 + pore * 0.09)), 228, 255);
-      albedo[idx + 2] = MathUtils.clamp(Math.round(base * (1 + mottle * 0.7 + pore * 0.08)), 225, 255);
+      albedo[idx] = MathUtils.clamp(Math.round(base * (1 + mottle + pore * 0.09)), 222, 255);
+      albedo[idx + 1] = MathUtils.clamp(Math.round(base * (1 + mottle * 0.8 + pore * 0.14)), 214, 255);
+      albedo[idx + 2] = MathUtils.clamp(Math.round(base * (1 + mottle * 0.65 + pore * 0.12)), 210, 255);
       albedo[idx + 3] = 255;
 
-      const h = MathUtils.clamp(Math.round(128 + pore * 120 + (med - 0.5) * 32), 0, 255);
+      const h = MathUtils.clamp(Math.round(128 + pore * 145 + (med - 0.5) * 42 + (mid - 0.5) * 28), 0, 255);
       bump[idx] = bump[idx + 1] = bump[idx + 2] = h;
       bump[idx + 3] = 255;
+
+      // Subtle pore/sheen roughness micro-variation (~0.56..0.72 when multiplied by roughness 0.66).
+      const rg = MathUtils.clamp(Math.round(234 + (mid - 0.5) * 34 - pore * 24), 196, 255);
+      rough[idx] = rough[idx + 1] = rough[idx + 2] = rg;
+      rough[idx + 3] = 255;
     }
   }
   const map = new DataTexture(albedo, size, size, RGBAFormat);
@@ -114,7 +126,12 @@ function createSkinTextures() {
   bumpMap.minFilter = bumpMap.magFilter = LinearFilter;
   bumpMap.needsUpdate = true;
 
-  return { map, bumpMap };
+  const roughnessMap = new DataTexture(rough, size, size, RGBAFormat);
+  roughnessMap.wrapS = roughnessMap.wrapT = RepeatWrapping;
+  roughnessMap.minFilter = roughnessMap.magFilter = LinearFilter;
+  roughnessMap.needsUpdate = true;
+
+  return { map, bumpMap, roughnessMap };
 }
 
 /** Grounded radial contact shadow for full-body standing mode. */
@@ -257,11 +274,12 @@ export async function createSignerScene(
   const skin = new MeshStandardMaterial({
     color: skinBase.clone(),
     emissive: 0x25120d,
-    roughness: 0.64,
-    envMapIntensity: 0.52,
+    roughness: 0.66,
+    roughnessMap: skinTex.roughnessMap,
+    envMapIntensity: 0.5,
     map: skinTex.map,
     bumpMap: skinTex.bumpMap,
-    bumpScale: 0.00045,
+    bumpScale: 0.0014,
     vertexColors: true,
   });
 
