@@ -17,7 +17,7 @@ const f = shape(
   { index: bend(45, 75, 30) },
   straight(),
 );
-const h = shape(thumb.beside, { index: straight(), middle: straight(1) });
+const h = shape(thumb.out, { index: straight(), middle: straight(1) });
 const over = bend(25, 12, 5);
 const m = shape(
   { at: "pinky-finger-phalanx-proximal", offset: [0.5, -0.5, 1] },
@@ -28,7 +28,7 @@ const s = shape(thumb.overFist);
 const t = shape(thumb.between, { index: bend(70, 95, 55, 5) });
 const nine = shape(thumb.across, {}, bend(80, 45, 30));
 
-const gShape = shape(thumb.beside, { index: straight() });
+const gShape = shape(thumb.out, { index: straight() });
 const i = still("I", shapes.i, "in");
 const k = still("K", shapes.k, ["in", "front"]);
 const enie = still("Ñ", n, "self", "down");
@@ -65,7 +65,14 @@ export const lsm: SignLanguage = {
     ),
     o: still("O", shapes.o, ["in", "front"]),
     p: still("P", shapes.k, ["in", "front"]),
-    q: drawn(moving(q, { offset: [5, 0, 0] }, { offset: [-5, 0, 0], ms: 400 }, { offset: [0, 0, 0] })),
+    q: drawn(
+      moving(
+        q,
+        { fingers: ["front", "down", "in"], ms: 200 },
+        { fingers: ["front", "down", "out"], ms: 280 },
+        { fingers: ["front", "down"], ms: 200 },
+      ),
+    ),
     r: still("R", shapes.r),
     s: still("S", s),
     t: still("T", t),
@@ -85,9 +92,9 @@ export const lsm: SignLanguage = {
       shape(thumb.across, { index: straight(10), middle: straight(1), ring: straight(-8), pinky: straight(-17) }, fist),
     ),
     "5": five,
-    "6": still("6", shape(thumb.beside, {}, nails), ["front", "in"], ["out", "front"]),
-    "7": still("7", gShape, "self", ["in", "up"]),
-    "8": still("8", shape(thumb.out, { index: straight(8), middle: straight(-8) }), "self"),
+    "6": still("6", a, "self", "in"),
+    "7": still("7", gShape, "self", ["in", "in", "up"]),
+    "8": still("8", shape(thumb.out, { index: straight(8), middle: straight(-8) }), "self", "in"),
     "9": moving(still("9", shapes.flat, "self"), { shape: nine, ms: 450 }),
     "10": moving(still("10", shapes.spread, ["up", "front"], ["front", "down"]), {
       palm: ["down", "front"],

@@ -10,7 +10,7 @@ export const claw = bend(10, 70, 55);
 /** The curve of a C. */
 export const curved = bend(30, 40, 30);
 /** Nails showing, fingertips on the upper palm. */
-export const nails = bend(45, 105, 70);
+export const nails = bend(70, 105, 70);
 
 /** Shape from a base finger pose plus the fingers that differ. */
 export const shape = (thumb: ThumbTarget, fingers: Partial<Omit<HandShape, "thumb">> = {}, rest = fist): HandShape => ({

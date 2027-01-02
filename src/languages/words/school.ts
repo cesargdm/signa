@@ -19,7 +19,7 @@ const m = shape(
 );
 const n = shape({ at: "ring-finger-phalanx-proximal", offset: [0, -0.5, 1] }, { index: over, middle: over });
 const s = shape(thumb.overFist);
-const g = shape(thumb.beside, { index: straight() });
+const g = shape(thumb.out, { index: straight() });
 const lMiddle = shape(thumb.out, { index: straight(), middle: straight() });
 const lAll = shape(thumb.out, {}, straight());
 const ily = shape(thumb.out, { index: straight(5), pinky: straight(-15) });
@@ -41,8 +41,8 @@ const day = (gloss: string, handShape: HandShape, palm: Aim = "front") =>
 // Months: the letter turning at the wrist from side to side (pp. 90-91).
 const month = (gloss: string, handShape: HandShape, palm: Aim = "front", fingers: Aim = "up") => {
   const sign = still(gloss, handShape, palm, fingers);
-  const left = { palm: [palm, "in" as const].flat(), ms: 200 };
-  const right = { palm: [palm, "out" as const].flat(), ms: 200 };
+  const left = { palm: (palm === "in" ? ["in", "front"] : [palm, "in"].flat()) as Aim, ms: 200 };
+  const right = { palm: (palm === "in" ? ["in", "self"] : [palm, "out"].flat()) as Aim, ms: 200 };
   return moving(sign, left, right, left, right);
 };
 

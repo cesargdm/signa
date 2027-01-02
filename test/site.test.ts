@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
 import { canUpgrade } from "../src/render/models";
+import {
+  clearLocalReports,
+  flushPendingReports,
+  isInternallyFlagged,
+  listInternalFlags,
+  submitInaccuracyReport,
+} from "../src/reports";
 import worker from "../worker";
 
 const html = await Bun.file("public/index.html").text();
@@ -126,4 +133,94 @@ test("optimized 3D models stay within size budgets, require no WebAssembly decod
   expect(meshNamesByPath["src/render/legs.glb"]).toEqual(["FemaleLegs", "MaleLegs"]);
   expect(meshNamesByPath["src/render/signer-lite.glb"]).toEqual(meshNamesByPath["src/render/signer.glb"]);
   expect(meshNamesByPath["src/render/right-lite.glb"]).toEqual(meshNamesByPath["src/render/right.glb"]);
+});
+
+test("inaccuracy reports validate input, flag signs internally in worker KV, and gate internal listing behind token", async () => {
+  const store = new Map<string, string>();
+  const env = {
+    ASSETS: { fetch: async () => new Response("", { status: 404 }) },
+    REPORTS: {
+      get: async (k: string) => store.get(k) ?? null,
+      put: async (k: string, v: string) => void store.set(k, v),
+      list: async (opts?: { prefix?: string }) => ({
+        keys: [...store.keys()].filter((k) => !opts?.prefix || k.startsWith(opts.prefix)).map((name) => ({ name })),
+      }),
+    },
+    REPORT_TOKEN: "secret-internal-token",
+  };
+
+  // Rejects invalid language or missing sign identifier
+  const bad = await worker.fetch(
+    new Request("https://signa.cesargdm.com/api/report", {
+      method: "POST",
+      body: JSON.stringify({ lang: "fr", gloss: "BONJOUR", reason: "wrong-sign" }),
+    }),
+    env,
+  );
+  expect(bad.status).toBe(400);
+
+  // Accepts concurrent valid reports without lost updates and derives per-sign flag summary on read
+  const post = (note: string) =>
+    worker.fetch(
+      new Request("https://signa.cesargdm.com/api/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lang: "lsm", gloss: "MÉXICO", word: "méxico", reason: "movement", note }),
+      }),
+      env,
+    );
+  const [r1, r2] = await Promise.all([post("Arc should go lower"), post("Hand starts too high")]);
+  expect(r1.status).toBe(202);
+  expect(await r1.json()).toMatchObject({ ok: true, flagged: true });
+  expect(r2.status).toBe(202);
+
+  // Unauthorized listing is rejected; token-authenticated listing returns aggregated internal flags
+  const unauth = await worker.fetch(new Request("https://signa.cesargdm.com/api/reports"), env);
+  expect(unauth.status).toBe(401);
+  const noToken = await worker.fetch(new Request("https://signa.cesargdm.com/api/reports"), {
+    ASSETS: env.ASSETS,
+  });
+  expect(noToken.status).toBe(404);
+
+  const listed = await worker.fetch(
+    new Request("https://signa.cesargdm.com/api/reports", {
+      headers: { Authorization: "Bearer secret-internal-token" },
+    }),
+    env,
+  );
+  expect(listed.status).toBe(200);
+  const { flags } = (await listed.json()) as {
+    flags: { lang: string; key: string; count: number; reasons: Record<string, number> }[];
+  };
+  expect(flags).toHaveLength(1);
+  expect(flags[0]).toMatchObject({ lang: "lsm", key: "mexico", count: 2, reasons: { movement: 2 } });
+});
+
+test("client report helper flags signs locally even offline and retries pending reports when back online", async () => {
+  clearLocalReports();
+  const offline = await submitInaccuracyReport(
+    { lang: "asl", gloss: "WATER", word: "water", reason: "location", note: "Taps chin sideways" },
+    "/api/report",
+    (async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch,
+  );
+  expect(offline.synced).toBe(false);
+  expect(isInternallyFlagged("asl", "WATER")).toMatchObject({ key: "water", count: 1, source: "reported" });
+
+  const flushed = await flushPendingReports(
+    "/api/report",
+    (async () => new Response(JSON.stringify({ ok: true }), { status: 202 })) as unknown as typeof fetch,
+  );
+  expect(flushed).toBe(1);
+
+  const synced = await submitInaccuracyReport(
+    { lang: "asl", gloss: "WATER", word: "water", reason: "handshape" },
+    "/api/report",
+    (async () => new Response(JSON.stringify({ ok: true }), { status: 202 })) as unknown as typeof fetch,
+  );
+  expect(synced.synced).toBe(true);
+  expect(isInternallyFlagged("asl", "water")?.count).toBe(2);
+  expect(listInternalFlags("lsm").some((f) => f.key === "abrazar" && f.source === "static")).toBe(true);
+  clearLocalReports();
 });

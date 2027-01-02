@@ -50,6 +50,8 @@ export type Keyframe = HandPose & {
   other?: HandPose;
   /** ms spent travelling into this frame */
   ms?: number;
+  /** Optional explicit ms to hold at this frame (overrides default interior hold of 0). */
+  hold?: number;
 };
 
 /** A static sign is one frame; movement is more frames. */

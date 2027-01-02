@@ -2,7 +2,7 @@
 // and word signs from ASL-LEX 2.0 (Sehyr, Caselli, Cohen-Goldberg & Emmorey, 2021, CC BY 4.0). Not yet reviewed by Deaf signers.
 import type { Sign, SignLanguage } from "../core/types";
 import { aslLexAliasTable, aslLexTable } from "./asl-words";
-import { drawn, moving, still, trace } from "./build";
+import { drawn, moving, on, still, trace, word } from "./build";
 import { handshapes } from "./handshapes";
 import { aslWords } from "./words/asl";
 import { lsm } from "./lsm";
@@ -81,7 +81,7 @@ export const asl: SignLanguage = {
     "8": still("8", handshapes["8"]),
     "9": still("9", handshapes.f),
     "10": moving(
-      still("10", handshapes.a, "in"),
+      still("10", handshapes.fist_thumb, "in"),
       { palm: ["in", "front"], ms: 160 },
       { palm: ["in", "self"], ms: 160 },
       { palm: "in", ms: 160 },
@@ -100,9 +100,9 @@ export const asl: SignLanguage = {
     ),
     "13": moving(
       still("13", handshapes["3"], "self"),
-      { shape: handshapes.bent_v, ms: 160 },
+      { shape: handshapes.bent_3, ms: 160 },
       { shape: handshapes["3"], ms: 160 },
-      { shape: handshapes.bent_v, ms: 160 },
+      { shape: handshapes.bent_3, ms: 160 },
     ),
     "14": moving(
       still("14", handshapes["4"], "self"),
@@ -154,7 +154,13 @@ export const asl: SignLanguage = {
     "80": moving(still("80", handshapes["8"], "front"), { shape: shapes.o, ms: 240 }),
     "90": moving(still("90", handshapes.f, "front"), { shape: shapes.o, ms: 240 }),
     "100": moving(still("100", shapes.one, "self"), { shape: shapes.c, palm: "in", ms: 260 }),
-    "1000": moving(still("1000", handshapes.flat_b, "down", "front"), { offset: [0, -3, 4], ms: 240 }),
+    "1000": moving(
+      word("1000", {
+        ...on("chest", "middle-finger-tip", handshapes.flat_b, "down", "in", [0, 3, 15]),
+        other: on("chest", "middle-finger-phalanx-proximal", shapes.flat, "up", ["in", "front"], [0, -5, 15]),
+      }),
+      { offset: [0, -3, 15], ms: 240 },
+    ),
   },
 };
 

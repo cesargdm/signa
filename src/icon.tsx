@@ -14,6 +14,7 @@ const PATHS = {
   list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
   back: "M15 18l-6-6 6-6",
   chevron: "M9 18l6-6-6-6",
+  flag: "M5 21V4h11l-2 4.5L16 13H5",
 };
 
 export type IconName = keyof typeof PATHS;
