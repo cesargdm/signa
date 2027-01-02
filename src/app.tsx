@@ -31,6 +31,7 @@ import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import {
+  flushPendingReports,
   INACCURACY_REASONS,
   isInternallyFlagged,
   listInternalFlags,
@@ -166,7 +167,13 @@ export function App() {
   const [heights, setHeights] = useState({ stage: 0, top: 0, bottom: 0 });
   const [scene, setScene] = useState<Scene>();
   const [failed, setFailed] = useState("");
-  const [reportOpen, setReportOpen] = useState(false);
+  const [reportSnapshot, setReportSnapshot] = useState<{
+    lang: LanguageId;
+    gloss: string;
+    word: string;
+    text: string;
+    angle: Angle;
+  }>();
   const [reportReason, setReportReason] = useState<InaccuracyReason>("wrong-sign");
   const [reportNote, setReportNote] = useState("");
   const [reporting, setReporting] = useState(false);
@@ -232,27 +239,41 @@ export function App() {
   // The word being signed, or the last one signed.
   const sharing = words.slice(Math.max(0, word), wordEnd + 1).join(" ") || text;
   const reportTarget = now || sharing.trim();
+  const reportEndpoint = web ? "/api/report" : `${SITE}/api/report`;
+
+  const openReport = () => {
+    if (!reportTarget) return;
+    setReportSnapshot({
+      lang,
+      gloss: now || reportTarget,
+      word: sharing.trim() || reportTarget,
+      text: text.trim() || reportTarget,
+      angle,
+    });
+    setReportReason("wrong-sign");
+    setReportNote("");
+  };
+
+  useEffect(() => {
+    void flushPendingReports(reportEndpoint);
+  }, [reportEndpoint]);
 
   const sendReport = async () => {
-    if (!reportTarget || reporting) return;
+    if (!reportSnapshot || reporting) return;
     setReporting(true);
     try {
-      await submitInaccuracyReport(
+      const saved = await submitInaccuracyReport(
         {
-          lang,
-          gloss: now || reportTarget,
-          word: sharing.trim() || reportTarget,
-          text: text.trim() || reportTarget,
+          ...reportSnapshot,
           reason: reportReason,
           note: reportNote,
-          angle,
           platform: Platform.OS,
         },
-        web ? "/api/report" : `${SITE}/api/report`,
+        reportEndpoint,
       );
-      setReportOpen(false);
+      setReportSnapshot(undefined);
       setReportNote("");
-      setCaption(t("Reporte enviado"));
+      setCaption(t(saved.synced ? "Reporte enviado" : "Guardado localmente"));
     } finally {
       setReporting(false);
     }
@@ -697,19 +718,7 @@ export function App() {
           {!status && sharing.trim()
             ? chip(t("Pronunciar"), false, () => speak(sharing, true), "speaker", "speaker")
             : null}
-          {!status && reportTarget
-            ? chip(
-                t("Reportar"),
-                false,
-                () => {
-                  setReportReason("wrong-sign");
-                  setReportNote("");
-                  setReportOpen(true);
-                },
-                "report",
-                "flag",
-              )
-            : null}
+          {!status && reportTarget ? chip(t("Reportar"), false, openReport, "report", "flag") : null}
         </View>
         {status && (
           <Text
@@ -953,9 +962,7 @@ export function App() {
                       false,
                       () => {
                         setSettings(false);
-                        setReportReason("wrong-sign");
-                        setReportNote("");
-                        setReportOpen(true);
+                        openReport();
                       },
                       "settings-report",
                       "flag",
@@ -965,11 +972,16 @@ export function App() {
             </View>
           </View>
         </Modal>
-        <Modal visible={reportOpen} transparent animationType="fade" onRequestClose={() => setReportOpen(false)}>
+        <Modal
+          visible={!!reportSnapshot}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setReportSnapshot(undefined)}
+        >
           <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
             <Pressable
               accessibilityLabel={t("Cerrar")}
-              onPress={() => setReportOpen(false)}
+              onPress={() => setReportSnapshot(undefined)}
               style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)" }}
             />
             <View
@@ -987,10 +999,10 @@ export function App() {
                 <Text accessibilityRole="header" style={[label, { fontSize: 16 }]}>
                   {t("Reportar error")}
                 </Text>
-                {chip(t("Cerrar"), false, () => setReportOpen(false), "close-report", "close")}
+                {chip(t("Cerrar"), false, () => setReportSnapshot(undefined), "close-report", "close")}
               </View>
               <Text style={[label, { fontSize: 15 }]}>
-                «{reportTarget}» · {lang.toUpperCase()}
+                «{reportSnapshot?.gloss ?? ""}» · {(reportSnapshot?.lang ?? lang).toUpperCase()}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                 {INACCURACY_REASONS.map((item) =>

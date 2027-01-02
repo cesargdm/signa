@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { canUpgrade } from "../src/render/models";
-import { clearLocalReports, isInternallyFlagged, listInternalFlags, submitInaccuracyReport } from "../src/reports";
+import {
+  clearLocalReports,
+  flushPendingReports,
+  isInternallyFlagged,
+  listInternalFlags,
+  submitInaccuracyReport,
+} from "../src/reports";
 import worker from "../worker";
 
 const html = await Bun.file("public/index.html").text();
@@ -153,7 +159,7 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
   );
   expect(bad.status).toBe(400);
 
-  // Accepts valid report and upserts internal per-sign flag summary
+  // Accepts concurrent valid reports without lost updates and derives per-sign flag summary on read
   const post = (note: string) =>
     worker.fetch(
       new Request("https://signa.cesargdm.com/api/report", {
@@ -163,10 +169,9 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
       }),
       env,
     );
-  const r1 = await post("Arc should go lower");
+  const [r1, r2] = await Promise.all([post("Arc should go lower"), post("Hand starts too high")]);
   expect(r1.status).toBe(202);
   expect(await r1.json()).toMatchObject({ ok: true, flagged: true });
-  const r2 = await post("Hand starts too high");
   expect(r2.status).toBe(202);
 
   // Unauthorized listing is rejected; token-authenticated listing returns aggregated internal flags
@@ -185,13 +190,13 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
   );
   expect(listed.status).toBe(200);
   const { flags } = (await listed.json()) as {
-    flags: { lang: string; key: string; count: number; lastNote: string }[];
+    flags: { lang: string; key: string; count: number; reasons: Record<string, number> }[];
   };
   expect(flags).toHaveLength(1);
-  expect(flags[0]).toMatchObject({ lang: "lsm", key: "mexico", count: 2, lastNote: "Hand starts too high" });
+  expect(flags[0]).toMatchObject({ lang: "lsm", key: "mexico", count: 2, reasons: { movement: 2 } });
 });
 
-test("client report helper flags signs locally even offline and syncs when endpoint succeeds", async () => {
+test("client report helper flags signs locally even offline and retries pending reports when back online", async () => {
   clearLocalReports();
   const offline = await submitInaccuracyReport(
     { lang: "asl", gloss: "WATER", word: "water", reason: "location", note: "Taps chin sideways" },
@@ -202,6 +207,12 @@ test("client report helper flags signs locally even offline and syncs when endpo
   );
   expect(offline.synced).toBe(false);
   expect(isInternallyFlagged("asl", "WATER")).toMatchObject({ key: "water", count: 1, source: "reported" });
+
+  const flushed = await flushPendingReports(
+    "/api/report",
+    (async () => new Response(JSON.stringify({ ok: true }), { status: 202 })) as unknown as typeof fetch,
+  );
+  expect(flushed).toBe(1);
 
   const synced = await submitInaccuracyReport(
     { lang: "asl", gloss: "WATER", word: "water", reason: "handshape" },

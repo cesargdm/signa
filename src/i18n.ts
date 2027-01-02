@@ -58,6 +58,7 @@ export const ENGLISH: Record<string, string> = {
   "Nota (opcional)": "Note (optional)",
   Enviar: "Send",
   "Reporte enviado": "Report sent",
+  "Guardado localmente": "Saved locally",
   "Señas a texto y voz · Beta": "Signs to text and speech · Beta",
   "Señas disponibles": "Available signs",
   Buscar: "Search",

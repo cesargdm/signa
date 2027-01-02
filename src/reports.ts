@@ -163,6 +163,15 @@ export async function submitInaccuracyReport(
   fetcher: typeof fetch = fetch,
 ): Promise<InaccuracyReport> {
   const report = recordLocalReport(input);
+  const ok = await postReport(report, endpoint, fetcher);
+  if (ok) {
+    report.synced = true;
+    writeStorage(readStorage().map((item) => (item.id === report.id ? { ...item, synced: true } : item)));
+  }
+  return report;
+}
+
+async function postReport(report: InaccuracyReport, endpoint: string, fetcher: typeof fetch): Promise<boolean> {
   try {
     const res = await fetcher(endpoint, {
       method: "POST",
@@ -178,14 +187,23 @@ export async function submitInaccuracyReport(
         platform: report.platform,
       }),
     });
-    if (res.ok) {
-      report.synced = true;
-      writeStorage(readStorage().map((item) => (item.id === report.id ? { ...item, synced: true } : item)));
-    }
+    return res.ok;
   } catch {
-    // Offline or network failure: the sign remains flagged locally.
+    return false;
   }
-  return report;
+}
+
+export async function flushPendingReports(endpoint = "/api/report", fetcher: typeof fetch = fetch): Promise<number> {
+  const pending = readStorage().filter((r) => !r.synced);
+  if (!pending.length) return 0;
+  const syncedIds = new Set<string>();
+  for (const report of pending) {
+    if (await postReport(report, endpoint, fetcher)) syncedIds.add(report.id);
+  }
+  if (syncedIds.size) {
+    writeStorage(readStorage().map((item) => (syncedIds.has(item.id) ? { ...item, synced: true } : item)));
+  }
+  return syncedIds.size;
 }
 
 export function listInternalFlags(lang?: LanguageId): InternalFlag[] {

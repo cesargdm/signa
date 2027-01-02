@@ -11,7 +11,11 @@ import { sitemap } from "./sitemap";
 type KVStore = {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
-  list(options?: { prefix?: string }): Promise<{ keys: { name: string }[] }>;
+  list(options?: { prefix?: string; cursor?: string }): Promise<{
+    keys: { name: string }[];
+    list_complete?: boolean;
+    cursor?: string;
+  }>;
 };
 
 type Env = {
@@ -63,29 +67,20 @@ async function handleReport(request: Request, env: Env): Promise<Response> {
   console.warn(JSON.stringify({ event: "sign_inaccuracy_report", ...record }));
 
   if (env.REPORTS) {
-    const flagKey = `flag:${record.lang}:${record.key}`;
-    const existingRaw = await env.REPORTS.get(flagKey);
-    const existing = existingRaw
-      ? (JSON.parse(existingRaw) as { count?: number; reasons?: Record<string, number> })
-      : {};
-    const reasons = { ...(existing.reasons ?? {}), [record.reason]: (existing.reasons?.[record.reason] ?? 0) + 1 };
-    const summary = {
-      lang: record.lang,
-      key: record.key,
-      gloss: record.gloss,
-      count: (existing.count ?? 0) + 1,
-      reasons,
-      lastReason: record.reason,
-      lastNote: record.note || undefined,
-      lastReportedAt: createdAt,
-    };
-    await Promise.all([
-      env.REPORTS.put(`report:${createdAt}:${id}`, JSON.stringify(record)),
-      env.REPORTS.put(flagKey, JSON.stringify(summary)),
-    ]);
+    // Write immutable per-report keys only; summaries are aggregated on read to avoid concurrent lost updates.
+    await env.REPORTS.put(`report:${record.lang}:${record.key}:${createdAt}:${id}`, JSON.stringify(record));
   }
   return new Response(JSON.stringify({ ok: true, id, flagged: true }), { status: 202, headers: jsonHeaders });
 }
+
+type StoredReport = {
+  lang: string;
+  key: string;
+  gloss: string;
+  reason: string;
+  note?: string;
+  createdAt: string;
+};
 
 async function handleListReports(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
@@ -94,10 +89,55 @@ async function handleListReports(request: Request, env: Env): Promise<Response> 
     return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
   }
   if (!env.REPORTS) return new Response(JSON.stringify({ flags: [] }), { status: 200, headers: jsonHeaders });
-  const listed = await env.REPORTS.list({ prefix: "flag:" });
-  const values = await Promise.all(listed.keys.map((k) => env.REPORTS!.get(k.name)));
-  const flags = values.filter((v): v is string => Boolean(v)).map((v) => JSON.parse(v));
-  return new Response(JSON.stringify({ flags }), { status: 200, headers: jsonHeaders });
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.REPORTS.list({ prefix: "report:", cursor });
+    for (const k of page.keys) keys.push(k.name);
+    cursor = page.list_complete === false ? page.cursor : undefined;
+  } while (cursor);
+  const values = await Promise.all(keys.map((k) => env.REPORTS!.get(k)));
+  const summaries = new Map<
+    string,
+    {
+      lang: string;
+      key: string;
+      gloss: string;
+      count: number;
+      reasons: Record<string, number>;
+      lastReason: string;
+      lastNote?: string;
+      lastReportedAt: string;
+    }
+  >();
+  for (const raw of values) {
+    if (!raw) continue;
+    const r = JSON.parse(raw) as StoredReport;
+    const id = `${r.lang}:${r.key}`;
+    const prev = summaries.get(id);
+    if (!prev) {
+      summaries.set(id, {
+        lang: r.lang,
+        key: r.key,
+        gloss: r.gloss,
+        count: 1,
+        reasons: { [r.reason]: 1 },
+        lastReason: r.reason,
+        lastNote: r.note || undefined,
+        lastReportedAt: r.createdAt,
+      });
+    } else {
+      prev.count += 1;
+      prev.reasons[r.reason] = (prev.reasons[r.reason] ?? 0) + 1;
+      if (r.createdAt >= prev.lastReportedAt) {
+        prev.gloss = r.gloss;
+        prev.lastReason = r.reason;
+        prev.lastNote = r.note || prev.lastNote;
+        prev.lastReportedAt = r.createdAt;
+      }
+    }
+  }
+  return new Response(JSON.stringify({ flags: [...summaries.values()] }), { status: 200, headers: jsonHeaders });
 }
 
 async function card(text: string, lang: string) {
