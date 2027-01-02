@@ -169,12 +169,30 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
       }),
       env,
     );
-  const [r1, r2] = await Promise.all([post("Arc should go lower"), post("Hand starts too high")]);
+  const [r1, r2, r3] = await Promise.all([
+    post("Arc should go lower"),
+    post("Hand starts too high"),
+    worker.fetch(
+      new Request("https://signa.cesargdm.com/api/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lang: "lsm",
+          gloss: "ABRAZAR",
+          word: "abrazar",
+          reason: "handshape",
+          note: "Needs hug",
+        }),
+      }),
+      env,
+    ),
+  ]);
   expect(r1.status).toBe(202);
   expect(await r1.json()).toMatchObject({ ok: true, flagged: true });
   expect(r2.status).toBe(202);
+  expect(r3.status).toBe(202);
 
-  // Unauthorized listing is rejected; token-authenticated listing returns aggregated internal flags
+  // Unauthorized listing is rejected; token-authenticated listing returns static + reported internal flags
   const unauth = await worker.fetch(new Request("https://signa.cesargdm.com/api/reports"), env);
   expect(unauth.status).toBe(401);
   const noToken = await worker.fetch(new Request("https://signa.cesargdm.com/api/reports"), {
@@ -190,10 +208,38 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
   );
   expect(listed.status).toBe(200);
   const { flags } = (await listed.json()) as {
-    flags: { lang: string; key: string; count: number; reasons: Record<string, number> }[];
+    flags: { lang: string; key: string; count: number; source: string; reasons: Record<string, number> }[];
   };
-  expect(flags).toHaveLength(1);
-  expect(flags[0]).toMatchObject({ lang: "lsm", key: "mexico", count: 2, reasons: { movement: 2 } });
+  expect(flags.find((f) => f.key === "mexico")).toMatchObject({
+    lang: "lsm",
+    key: "mexico",
+    count: 2,
+    source: "reported",
+    reasons: { movement: 2 },
+  });
+  expect(flags.find((f) => f.key === "abrazar")).toMatchObject({
+    lang: "lsm",
+    key: "abrazar",
+    count: 2,
+    source: "both",
+    reasons: { movement: 1, handshape: 1 },
+  });
+  expect(flags.find((f) => f.key === "saludar")).toMatchObject({
+    lang: "lsm",
+    key: "saludar",
+    count: 1,
+    source: "static",
+  });
+
+  // Language filter scopes both static and KV flags
+  const aslOnly = await worker.fetch(
+    new Request("https://signa.cesargdm.com/api/reports?lang=asl", {
+      headers: { Authorization: "Bearer secret-internal-token" },
+    }),
+    env,
+  );
+  expect(aslOnly.status).toBe(200);
+  expect(await aslOnly.json()).toEqual({ flags: [] });
 });
 
 test("client report helper flags signs locally even offline and retries pending reports when back online", async () => {

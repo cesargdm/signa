@@ -51,6 +51,27 @@ export type InternalFlag = {
   source: "static" | "reported" | "both";
 };
 
+export type StoredReportRecord = {
+  lang: LanguageId;
+  key: string;
+  gloss: string;
+  reason: InaccuracyReason;
+  note?: string;
+  createdAt: string;
+};
+
+export type ReportSummary = {
+  lang: LanguageId;
+  key: string;
+  gloss: string;
+  count: number;
+  reasons: Partial<Record<InaccuracyReason, number>>;
+  lastReason: InaccuracyReason;
+  lastNote?: string;
+  lastReportedAt?: string;
+  source: "static" | "reported" | "both";
+};
+
 const STORAGE_KEY = "ensenas-reports";
 const MAX_LOCAL_REPORTS = 200;
 
@@ -206,54 +227,71 @@ export async function flushPendingReports(endpoint = "/api/report", fetcher: typ
   return syncedIds.size;
 }
 
-export function listInternalFlags(lang?: LanguageId): InternalFlag[] {
-  const map = new Map<string, InternalFlag>();
+export function aggregateReportSummaries(reports: readonly StoredReportRecord[], lang?: LanguageId): ReportSummary[] {
+  const summaries = new Map<string, ReportSummary>();
   const langs: LanguageId[] = lang ? [lang] : ["lsm", "asl"];
 
   for (const l of langs) {
     for (const [key, entry] of Object.entries(FLAGGED_SIGNS[l])) {
       const k = normalize(key);
-      map.set(`${l}:${k}`, {
+      summaries.set(`${l}:${k}`, {
         lang: l,
         key: k,
         gloss: k.toUpperCase(),
-        reason: entry.reason,
-        note: entry.note,
         count: 1,
+        reasons: { [entry.reason]: 1 },
+        lastReason: entry.reason,
+        lastNote: entry.note || undefined,
         source: "static",
       });
     }
   }
 
-  for (const r of readStorage()) {
+  for (const r of reports) {
     if (lang && r.lang !== lang) continue;
-    const id = `${r.lang}:${r.key}`;
-    const existing = map.get(id);
-    if (existing) {
-      map.set(id, {
-        ...existing,
-        gloss: r.gloss || existing.gloss,
-        reason: r.reason,
-        note: r.note || existing.note,
-        count: existing.count + 1,
-        lastReportedAt: r.createdAt,
-        source: existing.source === "static" ? "both" : existing.source,
-      });
-    } else {
-      map.set(id, {
+    const k = normalize(r.key);
+    if (!k) continue;
+    const id = `${r.lang}:${k}`;
+    const prev = summaries.get(id);
+    if (!prev) {
+      summaries.set(id, {
         lang: r.lang,
-        key: r.key,
-        gloss: r.gloss,
-        reason: r.reason,
-        note: r.note,
+        key: k,
+        gloss: r.gloss || k.toUpperCase(),
         count: 1,
+        reasons: { [r.reason]: 1 },
+        lastReason: r.reason,
+        lastNote: r.note || undefined,
         lastReportedAt: r.createdAt,
         source: "reported",
       });
+    } else {
+      prev.count += 1;
+      prev.reasons[r.reason] = (prev.reasons[r.reason] ?? 0) + 1;
+      if (prev.source === "static") prev.source = "both";
+      if (!prev.lastReportedAt || r.createdAt >= prev.lastReportedAt) {
+        prev.gloss = r.gloss || prev.gloss;
+        prev.lastReason = r.reason;
+        prev.lastNote = r.note || prev.lastNote;
+        prev.lastReportedAt = r.createdAt;
+      }
     }
   }
 
-  return [...map.values()];
+  return [...summaries.values()];
+}
+
+export function listInternalFlags(lang?: LanguageId): InternalFlag[] {
+  return aggregateReportSummaries(readStorage(), lang).map((s) => ({
+    lang: s.lang,
+    key: s.key,
+    gloss: s.gloss,
+    reason: s.lastReason,
+    note: s.lastNote ?? "",
+    count: s.count,
+    ...(s.lastReportedAt ? { lastReportedAt: s.lastReportedAt } : {}),
+    source: s.source,
+  }));
 }
 
 export function isInternallyFlagged(lang: LanguageId, keyOrGloss: string): InternalFlag | undefined {
