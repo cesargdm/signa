@@ -11,7 +11,7 @@ import { sitemap } from "./sitemap";
 type KVStore = {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string }): Promise<{
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
     keys: { name: string }[];
     list_complete?: boolean;
     cursor?: string;
@@ -24,8 +24,22 @@ type Env = {
   REPORT_TOKEN?: string;
 };
 
+type TimingSafeSubtle = SubtleCrypto & {
+  timingSafeEqual?(a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean;
+};
+
+type RateLimitEntry = { count: number; resetAt: number };
+
 let ready: Promise<void> | undefined;
 let signs: Signs | undefined;
+
+const MAX_REPORT_BYTES = 4096;
+const DEFAULT_REPORTS_LIMIT = 25;
+const MAX_REPORTS_LIMIT = 50;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 20;
+const MAX_RATE_LIMIT_ENTRIES = 1024;
+const rateLimits = new Map<string, RateLimitEntry>();
 
 const entryBundle = /\/_expo\/static\/js\/web\/index-[a-f0-9]{32}\.js/;
 const html = { "Content-Type": "text/html; charset=utf-8" };
@@ -35,16 +49,138 @@ const jsonHeaders = {
   "X-Content-Type-Options": "nosniff",
 };
 
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [digestA, digestB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  const subtle = crypto.subtle as TimingSafeSubtle;
+  if (typeof subtle.timingSafeEqual === "function") {
+    return subtle.timingSafeEqual(digestA, digestB);
+  }
+  const viewA = new Uint8Array(digestA);
+  const viewB = new Uint8Array(digestB);
+  let diff = 0;
+  for (let i = 0; i < viewA.length; i++) {
+    diff |= viewA[i]! ^ viewB[i]!;
+  }
+  return diff === 0;
+}
+
+function getEdgeCache(): Cache | undefined {
+  const scope = globalThis as { caches?: { default?: Cache } };
+  return scope.caches?.default;
+}
+
+async function checkReportRateLimit(
+  request: Request,
+  now = Date.now(),
+): Promise<{ allowed: boolean; retryAfter: number }> {
+  const ip = request.headers.get("CF-Connecting-IP")?.trim() || "unknown";
+  const bucket = Math.floor(now / RATE_LIMIT_WINDOW_MS);
+  const resetAt = (bucket + 1) * RATE_LIMIT_WINDOW_MS;
+  const retryAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
+  const key = `${ip}:${bucket}`;
+
+  const existingBefore = rateLimits.get(key);
+  if (existingBefore && existingBefore.resetAt > now && existingBefore.count >= RATE_LIMIT_MAX) {
+    return { allowed: false, retryAfter };
+  }
+
+  const cache = getEdgeCache();
+  const cacheKey = cache
+    ? new Request(`https://rate-limit.signa.internal/report/${bucket}/${encodeURIComponent(ip)}`)
+    : undefined;
+  let cachedCount = 0;
+  if (cache && cacheKey) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const parsed = Number(await cached.text());
+        if (Number.isFinite(parsed) && parsed > 0) cachedCount = parsed;
+      }
+    } catch {
+      // Fall back to in-isolate counters when Cache API is unavailable.
+    }
+  }
+
+  const existing = rateLimits.get(key);
+  const memCount = existing && existing.resetAt > now ? existing.count : 0;
+  const nextCount = Math.max(memCount, cachedCount) + 1;
+
+  if (rateLimits.size >= MAX_RATE_LIMIT_ENTRIES && !rateLimits.has(key)) {
+    for (const [entryKey, entry] of rateLimits) {
+      if (entry.resetAt <= now) rateLimits.delete(entryKey);
+    }
+    if (rateLimits.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldest = rateLimits.keys().next().value;
+      if (oldest !== undefined) rateLimits.delete(oldest);
+    }
+  }
+  rateLimits.set(key, { count: nextCount, resetAt });
+
+  if (cache && cacheKey && nextCount <= RATE_LIMIT_MAX + 1) {
+    try {
+      await cache.put(
+        cacheKey,
+        new Response(String(nextCount), {
+          headers: { "Cache-Control": `public, max-age=${retryAfter}` },
+        }),
+      );
+    } catch {
+      // Ignore cache write errors so rate-limit state never breaks reporting.
+    }
+  }
+
+  return { allowed: nextCount <= RATE_LIMIT_MAX, retryAfter };
+}
+
+async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) return null;
+  }
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 async function handleReport(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-  if (Number(request.headers.get("content-length") ?? 0) > 4096) {
-    return new Response(JSON.stringify({ ok: false, error: "Payload too large" }), {
-      status: 413,
-      headers: jsonHeaders,
+  const rateLimit = await checkReportRateLimit(request);
+  if (!rateLimit.allowed) {
+    return new Response(JSON.stringify({ ok: false, error: "Too many requests" }), {
+      status: 429,
+      headers: { ...jsonHeaders, "Retry-After": String(rateLimit.retryAfter) },
     });
   }
-  const rawText = await request.text();
-  if (rawText.length > 4096) {
+  const rawText = await readBoundedText(request, MAX_REPORT_BYTES);
+  if (rawText === null) {
     return new Response(JSON.stringify({ ok: false, error: "Payload too large" }), {
       status: 413,
       headers: jsonHeaders,
@@ -76,26 +212,50 @@ async function handleReport(request: Request, env: Env): Promise<Response> {
 async function handleListReports(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
   if (!env.REPORT_TOKEN) return new Response(null, { status: 404 });
-  if (request.headers.get("Authorization") !== `Bearer ${env.REPORT_TOKEN}`) {
+  const authorized = await constantTimeEqual(request.headers.get("Authorization") ?? "", `Bearer ${env.REPORT_TOKEN}`);
+  if (!authorized) {
     return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), { status: 401, headers: jsonHeaders });
   }
-  const langParam = new URL(request.url).searchParams.get("lang");
+  const { searchParams } = new URL(request.url);
+  const langParam = searchParams.get("lang");
   if (langParam !== null && langParam !== "lsm" && langParam !== "asl") {
     return new Response(JSON.stringify({ ok: false, error: "Invalid language" }), {
       status: 400,
       headers: jsonHeaders,
     });
   }
+  const limitParam = searchParams.get("limit");
+  let limit = DEFAULT_REPORTS_LIMIT;
+  if (limitParam !== null) {
+    if (!/^\d+$/.test(limitParam)) {
+      return new Response(JSON.stringify({ ok: false, error: "Invalid limit" }), {
+        status: 400,
+        headers: jsonHeaders,
+      });
+    }
+    const parsedLimit = Number(limitParam);
+    if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1) {
+      return new Response(JSON.stringify({ ok: false, error: "Invalid limit" }), {
+        status: 400,
+        headers: jsonHeaders,
+      });
+    }
+    limit = Math.min(parsedLimit, MAX_REPORTS_LIMIT);
+  }
+  const cursorParam = searchParams.get("cursor") || undefined;
   const lang = langParam ?? undefined;
   const records: StoredReportRecord[] = [];
+  let listComplete = true;
+  let nextCursor: string | null = null;
   if (env.REPORTS) {
-    const keys: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await env.REPORTS.list({ prefix: lang ? `report:${lang}:` : "report:", cursor });
-      for (const k of page.keys) keys.push(k.name);
-      cursor = page.list_complete === false ? page.cursor : undefined;
-    } while (cursor);
+    const page = await env.REPORTS.list({
+      prefix: lang ? `report:${lang}:` : "report:",
+      limit,
+      ...(cursorParam ? { cursor: cursorParam } : {}),
+    });
+    listComplete = page.list_complete !== false;
+    nextCursor = listComplete ? null : (page.cursor ?? null);
+    const keys = page.keys.slice(0, limit).map((k) => k.name);
     const values = await Promise.all(keys.map((k) => env.REPORTS!.get(k)));
     for (const raw of values) {
       if (!raw) continue;
@@ -116,10 +276,17 @@ async function handleListReports(request: Request, env: Env): Promise<Response> 
       }
     }
   }
-  return new Response(JSON.stringify({ flags: aggregateReportSummaries(records, lang) }), {
-    status: 200,
-    headers: jsonHeaders,
-  });
+  return new Response(
+    JSON.stringify({
+      flags: aggregateReportSummaries(records, lang),
+      cursor: nextCursor,
+      listComplete,
+    }),
+    {
+      status: 200,
+      headers: jsonHeaders,
+    },
+  );
 }
 
 async function card(text: string, lang: string) {

@@ -74,6 +74,8 @@ export type ReportSummary = {
 
 const STORAGE_KEY = "ensenas-reports";
 const MAX_LOCAL_REPORTS = 200;
+const REPORT_TIMEOUT_MS = 10_000;
+const MAX_REPORTS_PER_FLUSH = 10;
 
 let memoryReports: InaccuracyReport[] | undefined;
 
@@ -182,9 +184,10 @@ export async function submitInaccuracyReport(
   input: ReportInput,
   endpoint = "/api/report",
   fetcher: typeof fetch = fetch,
+  timeoutMs = REPORT_TIMEOUT_MS,
 ): Promise<InaccuracyReport> {
   const report = recordLocalReport(input);
-  const ok = await postReport(report, endpoint, fetcher);
+  const ok = await postReport(report, endpoint, fetcher, timeoutMs);
   if (ok) {
     report.synced = true;
     writeStorage(readStorage().map((item) => (item.id === report.id ? { ...item, synced: true } : item)));
@@ -192,7 +195,14 @@ export async function submitInaccuracyReport(
   return report;
 }
 
-async function postReport(report: InaccuracyReport, endpoint: string, fetcher: typeof fetch): Promise<boolean> {
+async function postReport(
+  report: InaccuracyReport,
+  endpoint: string,
+  fetcher: typeof fetch,
+  timeoutMs = REPORT_TIMEOUT_MS,
+): Promise<boolean> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
   try {
     const res = await fetcher(endpoint, {
       method: "POST",
@@ -207,19 +217,28 @@ async function postReport(report: InaccuracyReport, endpoint: string, fetcher: t
         angle: report.angle,
         platform: report.platform,
       }),
+      ...(controller ? { signal: controller.signal } : {}),
     });
     return res.ok;
   } catch {
     return false;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-export async function flushPendingReports(endpoint = "/api/report", fetcher: typeof fetch = fetch): Promise<number> {
-  const pending = readStorage().filter((r) => !r.synced);
+export async function flushPendingReports(
+  endpoint = "/api/report",
+  fetcher: typeof fetch = fetch,
+  timeoutMs = REPORT_TIMEOUT_MS,
+): Promise<number> {
+  const pending = readStorage()
+    .filter((r) => !r.synced)
+    .slice(0, MAX_REPORTS_PER_FLUSH);
   if (!pending.length) return 0;
   const syncedIds = new Set<string>();
   for (const report of pending) {
-    if (await postReport(report, endpoint, fetcher)) syncedIds.add(report.id);
+    if (await postReport(report, endpoint, fetcher, timeoutMs)) syncedIds.add(report.id);
   }
   if (syncedIds.size) {
     writeStorage(readStorage().map((item) => (syncedIds.has(item.id) ? { ...item, synced: true } : item)));
