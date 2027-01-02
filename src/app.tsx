@@ -746,34 +746,36 @@ export function App() {
           </Text>
         )}
       </View>
-      <ScrollView
-        ref={strip}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0, minHeight: 28 }}
-        contentContainerStyle={{ gap: 6 }}
-      >
-        {words.map((w, i) => {
-          const on = i >= word && i <= wordEnd;
-          return (
-            <Text
-              key={`${i} ${w}`}
-              onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 6,
-                overflow: "hidden",
-                fontWeight: "600",
-                backgroundColor: on ? c.accent : c.bg,
-                color: on ? c.onAccent : c.muted,
-              }}
-            >
-              {w}
-            </Text>
-          );
-        })}
-      </ScrollView>
+      {words.length > 1 ? (
+        <ScrollView
+          ref={strip}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, minHeight: 28 }}
+          contentContainerStyle={{ gap: 6 }}
+        >
+          {words.map((w, i) => {
+            const on = i >= word && i <= wordEnd;
+            return (
+              <Text
+                key={`${i} ${w}`}
+                onLayout={(e) => (offsets.current[i] = e.nativeEvent.layout.x)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  overflow: "hidden",
+                  fontWeight: "600",
+                  backgroundColor: on ? c.accent : c.bg,
+                  color: on ? c.onAccent : c.muted,
+                }}
+              >
+                {w}
+              </Text>
+            );
+          })}
+        </ScrollView>
+      ) : null}
       {caption ? (
         <Text accessibilityLiveRegion="polite" style={[backdrop, { color: c.ink, fontSize: 17 }]}>
           {caption}

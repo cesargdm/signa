@@ -121,7 +121,7 @@ function eyelids(mesh: Mesh) {
   };
 }
 
-export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?: Texture, cottonRoughness?: Texture) {
+export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoughness?: Texture) {
   const male = scene.getObjectByName("Face")!;
   const female = scene.getObjectByName("FemaleFace")!;
   const maleNeck = scene.getObjectByName("Neck0");
@@ -142,12 +142,12 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?:
       if (!(eye instanceof Mesh)) continue;
       const mat = eye.material;
       if (mat instanceof MeshStandardMaterial) {
-        mat.roughness = 0.06;
-        mat.envMapIntensity = 1.5;
+        mat.roughness = 0.08;
+        mat.envMapIntensity = 1.15;
       }
       if (mat instanceof MeshPhysicalMaterial) {
         mat.clearcoat = 1.0;
-        mat.clearcoatRoughness = 0.04;
+        mat.clearcoatRoughness = 0.05;
       }
     }
     for (const hair of [shortHair, longHair]) {
@@ -167,14 +167,11 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, skinBump?:
       if (!(skinMesh instanceof Mesh)) continue;
       const mat = skinMesh.material;
       if (mat instanceof MeshStandardMaterial) {
-        mat.roughness = 0.64;
-        mat.envMapIntensity = 0.52;
-        mat.emissive.setHex(0x160906);
-        mat.emissiveIntensity = 0.55;
-        if (skinBump && (skinMesh === male || skinMesh === female)) {
-          mat.bumpMap = skinBump;
-          mat.bumpScale = 0.0003;
-        }
+        // Preserve photographic skin textures without noisy synthetic bump or artificial dark emissive shifts.
+        mat.roughness = 0.67;
+        mat.envMapIntensity = 0.28;
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
       }
     }
     if (shirt instanceof Mesh) {

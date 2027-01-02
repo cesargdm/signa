@@ -1,5 +1,4 @@
 import {
-  ACESFilmicToneMapping,
   BackSide,
   BoxGeometry,
   Color,
@@ -12,6 +11,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NeutralToneMapping,
   Object3D,
   PCFShadowMap,
   PerspectiveCamera,
@@ -69,50 +69,35 @@ function hash2(x: number, y: number, period: number) {
 }
 
 function createSkinTextures() {
-  const size = 256;
+  const size = 128;
   const albedo = new Uint8Array(size * size * 4);
   const bump = new Uint8Array(size * size * 4);
-  const rough = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Multi-octave tileable photographic skin micro-grain: pores, micro-lines, and subtle dermal mottling.
-      const fine = hash2(x, y, size);
+      // Silky, ultra-subtle organic skin grain matching hand_skin.webp (never noisy sandpaper).
       const med =
         (hash2(x >> 1, y >> 1, size >> 1) +
           hash2((x + 1) >> 1, y >> 1, size >> 1) +
           hash2(x >> 1, (y + 1) >> 1, size >> 1) +
           hash2((x + 1) >> 1, (y + 1) >> 1, size >> 1)) *
         0.25;
-      const mid =
-        (hash2(x >> 2, y >> 2, size >> 2) +
-          hash2((x + 2) >> 2, y >> 2, size >> 2) +
-          hash2(x >> 2, (y + 2) >> 2, size >> 2) +
-          hash2((x + 2) >> 2, (y + 2) >> 2, size >> 2)) *
-        0.25;
       const coarse =
-        (hash2(x >> 4, y >> 4, size >> 4) +
-          hash2((x + 8) >> 4, y >> 4, size >> 4) +
-          hash2(x >> 4, (y + 8) >> 4, size >> 4) +
-          hash2((x + 8) >> 4, (y + 8) >> 4, size >> 4)) *
+        (hash2(x >> 3, y >> 3, size >> 3) +
+          hash2((x + 4) >> 3, y >> 3, size >> 3) +
+          hash2(x >> 3, (y + 4) >> 3, size >> 3) +
+          hash2((x + 4) >> 3, (y + 4) >> 3, size >> 3)) *
         0.25;
-      const pore = fine < 0.12 ? -0.22 : (fine - 0.5) * 0.16;
-      const mottle = (coarse - 0.5) * 0.085 + (mid - 0.5) * 0.055 + (med - 0.5) * 0.035;
+      const soft = (coarse - 0.5) * 0.022 + (med - 0.5) * 0.014;
       const idx = (y * size + x) * 4;
-      // Centered near 252 so overall wrist skin tone stays calibrated while breaking up smooth clay look.
-      const base = 252;
-      albedo[idx] = MathUtils.clamp(Math.round(base * (1 + mottle + pore * 0.09)), 222, 255);
-      albedo[idx + 1] = MathUtils.clamp(Math.round(base * (1 + mottle * 0.8 + pore * 0.14)), 214, 255);
-      albedo[idx + 2] = MathUtils.clamp(Math.round(base * (1 + mottle * 0.65 + pore * 0.12)), 210, 255);
+      const base = 254;
+      albedo[idx] = MathUtils.clamp(Math.round(base * (1 + soft)), 244, 255);
+      albedo[idx + 1] = MathUtils.clamp(Math.round(base * (1 + soft * 0.9)), 243, 255);
+      albedo[idx + 2] = MathUtils.clamp(Math.round(base * (1 + soft * 0.85)), 242, 255);
       albedo[idx + 3] = 255;
 
-      const h = MathUtils.clamp(Math.round(128 + pore * 145 + (med - 0.5) * 42 + (mid - 0.5) * 28), 0, 255);
+      const h = MathUtils.clamp(Math.round(128 + (med - 0.5) * 26 + (coarse - 0.5) * 18), 0, 255);
       bump[idx] = bump[idx + 1] = bump[idx + 2] = h;
       bump[idx + 3] = 255;
-
-      // Subtle pore/sheen roughness micro-variation (~0.56..0.72 when multiplied by roughness 0.66).
-      const rg = MathUtils.clamp(Math.round(234 + (mid - 0.5) * 34 - pore * 24), 196, 255);
-      rough[idx] = rough[idx + 1] = rough[idx + 2] = rg;
-      rough[idx + 3] = 255;
     }
   }
   const map = new DataTexture(albedo, size, size, RGBAFormat);
@@ -126,12 +111,7 @@ function createSkinTextures() {
   bumpMap.minFilter = bumpMap.magFilter = LinearFilter;
   bumpMap.needsUpdate = true;
 
-  const roughnessMap = new DataTexture(rough, size, size, RGBAFormat);
-  roughnessMap.wrapS = roughnessMap.wrapT = RepeatWrapping;
-  roughnessMap.minFilter = roughnessMap.magFilter = LinearFilter;
-  roughnessMap.needsUpdate = true;
-
-  return { map, bumpMap, roughnessMap };
+  return { map, bumpMap };
 }
 
 /** Grounded radial contact shadow for full-body standing mode. */
@@ -163,10 +143,10 @@ function createContactShadow() {
   return mesh;
 }
 
-/** Procedural photography studio lightbox for realistic eye catchlights, hair sheen, and soft skin wrap. */
+/** Procedural warm-neutral studio cyclorama for natural skin wrap, eye catchlights, and soft hair sheen. */
 function createStudioEnvironment(renderer: WebGPURenderer) {
   const envScene = new Scene();
-  const room = new Mesh(new BoxGeometry(10, 8, 10), new MeshBasicMaterial({ color: 0x1e2430, side: BackSide }));
+  const room = new Mesh(new BoxGeometry(10, 8, 10), new MeshBasicMaterial({ color: 0x7a7f8a, side: BackSide }));
   envScene.add(room);
 
   const panel = (w: number, h: number, color: number, intensity: number, pos: [number, number, number]) => {
@@ -176,16 +156,16 @@ function createStudioEnvironment(renderer: WebGPURenderer) {
     mesh.lookAt(0, 0, 0);
     envScene.add(mesh);
   };
-  // Soft warm key softbox (upper-front-left -> natural eye catchlight & cheekbone roll-off)
-  panel(3.2, 2.4, 0xfff4ea, 3.0, [-3.4, 2.2, 3.8]);
-  // Broad cool-neutral fill card on the right
-  panel(4.0, 3.0, 0xdde7f7, 1.35, [4.2, 0.8, 2.6]);
-  // Overhead hair soft strip
-  panel(3.6, 1.4, 0xf3f6ff, 1.5, [0, 3.8, 0.4]);
-  // Crisp rear-right rim strip to separate dark hair and jersey from dark UI backgrounds
-  panel(2.2, 3.8, 0xc7dcff, 2.6, [3.0, 1.8, -4.0]);
-  // Soft warm floor bounce
-  panel(4.0, 3.0, 0xffe4d4, 0.65, [0, -3.4, 1.6]);
+  // Soft warm key softbox (upper-front-left -> natural corneal catchlight)
+  panel(3.2, 2.4, 0xfff7f0, 2.4, [-3.4, 2.2, 3.8]);
+  // Broad warm-neutral fill card on the right
+  panel(4.2, 3.2, 0xf2f0ee, 1.35, [4.2, 0.8, 2.6]);
+  // Soft overhead daylight strip
+  panel(3.8, 1.6, 0xf7f9ff, 1.35, [0, 3.8, 0.4]);
+  // Subtle rear-right hair/shoulder rim strip
+  panel(2.2, 3.8, 0xdce7ff, 1.85, [3.0, 1.8, -4.0]);
+  // Warm skin bounce floor
+  panel(4.5, 3.5, 0xffeae0, 0.95, [0, -3.4, 1.6]);
 
   const pmrem = new PMREMGenerator(renderer);
   const target = pmrem.fromScene(envScene, 0.04);
@@ -213,8 +193,8 @@ export async function createSignerScene(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMapping = NeutralToneMapping;
+  renderer.toneMappingExposure = 0.96;
   renderer.setPixelRatio(Math.min(pixelRatio, profile.maxPixelRatio));
   // The app draws the background, so it follows light and dark mode.
   renderer.setClearColor(0, 0);
@@ -231,23 +211,23 @@ export async function createSignerScene(
   const centre = BODY.clone();
   camera.lookAt(centre);
 
-  scene.add(new HemisphereLight(0xf2f6ff, 0xffe9de, 0.86));
-  const sun = new DirectionalLight(0xfff5ec, 2.08);
-  sun.position.set(-0.82, 0.62, 1.15);
+  scene.add(new HemisphereLight(0xf5f8ff, 0xfff0e8, 1.35));
+  const sun = new DirectionalLight(0xfff9f4, 2.18);
+  sun.position.set(-0.84, 0.52, 1.05);
   sun.castShadow = true;
   sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
   Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.5, far: 2.8 });
-  sun.shadow.normalBias = 0.0016;
-  sun.shadow.intensity = 0.5;
-  sun.shadow.radius = 4.5;
+  sun.shadow.normalBias = 0.0017;
+  sun.shadow.intensity = 0.48;
+  sun.shadow.radius = 4.2;
   scene.add(sun);
 
-  const rim = new DirectionalLight(0xcde0ff, 0.88);
-  rim.position.set(0.95, 0.72, -1.05);
+  const rim = new DirectionalLight(0xe4eeff, 0.52);
+  rim.position.set(0.95, 0.65, -1.0);
   scene.add(rim);
 
-  const bounce = new DirectionalLight(0xffe1d2, 0.3);
-  bounce.position.set(0.45, -0.55, 0.75);
+  const bounce = new DirectionalLight(0xffebe0, 0.26);
+  bounce.position.set(0.5, -0.4, 0.8);
   scene.add(bounce);
 
   const loader = new GLTFLoader();
@@ -268,18 +248,17 @@ export async function createSignerScene(
   const skinTex = createSkinTextures();
   const cottonRoughness = createCottonRoughnessTexture();
   const denimBump = createDenimBumpTexture();
-  const figure = createFigure(body.scene, profile.lite ? 1 : 2, skinTex.bumpMap, cottonRoughness);
+  const figure = createFigure(body.scene, profile.lite ? 1 : 2, cottonRoughness);
   const skinBase = new Color(0xb98166);
   const handBase = new Color(0.84, 0.91, 1.0);
   const skin = new MeshStandardMaterial({
     color: skinBase.clone(),
     emissive: 0x25120d,
-    roughness: 0.66,
-    roughnessMap: skinTex.roughnessMap,
-    envMapIntensity: 0.5,
+    roughness: 0.65,
+    envMapIntensity: 0.28,
     map: skinTex.map,
     bumpMap: skinTex.bumpMap,
-    bumpScale: 0.0014,
+    bumpScale: 0.00018,
     vertexColors: true,
   });
 
@@ -308,8 +287,8 @@ export async function createSignerScene(
   function tuneHandMaterials(root: Object3D) {
     root.traverse((node) => {
       if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) {
-        node.material.roughness = 0.64;
-        node.material.envMapIntensity = 0.52;
+        node.material.roughness = 0.65;
+        node.material.envMapIntensity = 0.28;
         handMaterials.add(node.material);
       }
     });
@@ -336,28 +315,51 @@ export async function createSignerScene(
     const sleeveDir = new Vector3();
     const liveShoulder = new Vector3();
 
+    let smoothRaise = 0;
+    let smoothProtract = 0;
+    const armPos = new Vector3();
+    const armElbow = new Vector3();
+
     return {
       hand,
-      update(state: MotionStep["state"]["hand"], breathLift: number, counterDrop = 0) {
+      update(state: MotionStep["state"]["hand"], breathLift: number, counterDrop = 0, dt = 0, breathFloat = 0) {
         for (let i = 0; i < bones.length; i++) {
           const [name, bone] = bones[i]!;
           const j = state.joints[name];
           bone.position.copy(j.position);
           bone.quaternion.copy(j.quaternion);
         }
+        // Subtle organic breath float on both resting and mid-space arms so holds never freeze like plastic.
+        const isRest = state.position.y < -0.3;
+        armPos.copy(state.position);
+        armElbow.copy(state.elbow);
+        if (breathFloat) {
+          if (isRest) {
+            armPos.y += breathFloat * 0.003;
+            armPos.z += breathFloat * 0.002;
+            armElbow.y += breathFloat * 0.0025;
+          } else if (state.position.y < 0.16) {
+            armPos.y += breathFloat * 0.0011;
+            armElbow.y += breathFloat * 0.0018;
+          }
+        }
         // Rotate about the wrist.
         hand.quaternion.copy(state.rotation);
         wristOffset.copy(bind.wrist.position).applyQuaternion(state.rotation);
-        hand.position.subVectors(state.position, wristOffset);
+        hand.position.subVectors(armPos, wristOffset);
         along.copy(FOREARM).applyQuaternion(state.rotation);
-        const { elbow } = state;
 
-        // Clavicle elevation & protraction follow arm height and forward reach naturally.
-        const raise =
-          MathUtils.smoothstep(elbow.y, SHOULDER.y - 0.16, SHOULDER.y + 0.04) * 0.65 +
-          MathUtils.smoothstep(state.position.y, SHOULDER.y + 0.06, SHOULDER.y + 0.28) * 0.35;
-        const protract =
-          MathUtils.smoothstep(elbow.z, 0.02, 0.18) * 0.6 + MathUtils.smoothstep(state.position.x, -0.08, 0.08) * 0.4;
+        // Clavicle elevation & protraction follow arm height and forward reach with soft natural inertia.
+        const targetRaise =
+          MathUtils.smoothstep(armElbow.y, SHOULDER.y - 0.16, SHOULDER.y + 0.04) * 0.65 +
+          MathUtils.smoothstep(armPos.y, SHOULDER.y + 0.06, SHOULDER.y + 0.28) * 0.35;
+        const targetProtract =
+          MathUtils.smoothstep(armElbow.z, 0.02, 0.18) * 0.6 + MathUtils.smoothstep(armPos.x, -0.08, 0.08) * 0.4;
+        const alpha = dt > 0 ? 1 - Math.exp(-14 * Math.min(dt, 0.05)) : 1;
+        smoothRaise += (targetRaise - smoothRaise) * alpha;
+        smoothProtract += (targetProtract - smoothProtract) * alpha;
+        const raise = smoothRaise;
+        const protract = smoothProtract;
         const liftY = raise * 0.014 + breathLift - counterDrop * (1 - raise);
         const shrugX = raise * 0.004;
         const pushZ = protract * 0.011;
@@ -365,18 +367,10 @@ export async function createSignerScene(
         liveShoulder.set(SHOULDER.x + shrugX, SHOULDER.y + liftY, SHOULDER.z + pushZ);
         sleeve.position.set(sleeveBind.x + (mirrored ? -shrugX : shrugX), sleeveBind.y + liftY, sleeveBind.z + pushZ);
 
-        const tilt = forearm.update(
-          state.position,
-          along,
-          elbow,
-          state.rotation,
-          body.scene.visible,
-          female,
-          liveShoulder,
-        );
+        const tilt = forearm.update(armPos, along, armElbow, state.rotation, body.scene.visible, female, liveShoulder);
         wrist.quaternion.premultiply(tilt);
         // Keep the cuff aligned with the upper arm while dampening extreme upward tilt so the shoulder cap stays smooth.
-        sleeveDir.subVectors(elbow, liveShoulder).normalize();
+        sleeveDir.subVectors(armElbow, liveShoulder).normalize();
         if (sleeveDir.x > -0.22) {
           sleeveDir.x = -0.22 + (sleeveDir.x + 0.22) * 0.5;
           sleeveDir.normalize();
@@ -428,6 +422,12 @@ export async function createSignerScene(
   }
 
   let lastLiveSeconds = 0;
+  let smoothTorsoTurn = 0;
+  let smoothTorsoPitch = 0;
+  let smoothTorsoRoll = 0;
+  let smoothHeadTurn = 0;
+  let smoothHeadPitch = 0;
+  let smoothHeadRoll = 0;
 
   return {
     bind,
@@ -477,8 +477,8 @@ export async function createSignerScene(
           materials.add(node.material);
           node.material = replacement.material;
           if (a.scene.getObjectByName(node.name) && node.material instanceof MeshStandardMaterial) {
-            node.material.roughness = 0.64;
-            node.material.envMapIntensity = 0.52;
+            node.material.roughness = 0.65;
+            node.material.envMapIntensity = 0.28;
             handMaterials.add(node.material);
           }
         }
@@ -564,41 +564,55 @@ export async function createSignerScene(
         spine.scale.set(1 + breath * 0.005, 1 + breath * 0.003, 1 + breath * 0.011);
       }
 
+      const dt = liveSeconds > 0 && lastLiveSeconds > 0 ? Math.max(0, liveSeconds - lastLiveSeconds) : 0;
+      lastLiveSeconds = liveSeconds;
+
+      // Smooth live upper-body & head inertia so posture shifts glide organically instead of snapping rigidly.
+      const bodyAlpha = closeUp || dt <= 0 || dt > 0.25 ? 1 : 1 - Math.exp(-15 * Math.min(dt, 0.05));
+      const targetTorsoPitch = torsoPitch + (alive ? (breath - 0.5) * 0.35 : 0);
+      const targetTorsoRoll = torsoRoll + swayRoll;
+      const targetHeadTurn = headTurn - swayYaw * 0.5;
+      const targetHeadPitch = headPitch + (alive ? (breath - 0.5) * 0.5 : 0);
+      const targetHeadRoll = headRoll - swayRoll * 0.4;
+      smoothTorsoTurn += (totalTorsoTurn - smoothTorsoTurn) * bodyAlpha;
+      smoothTorsoPitch += (targetTorsoPitch - smoothTorsoPitch) * bodyAlpha;
+      smoothTorsoRoll += (targetTorsoRoll - smoothTorsoRoll) * bodyAlpha;
+      smoothHeadTurn += (targetHeadTurn - smoothHeadTurn) * bodyAlpha;
+      smoothHeadPitch += (targetHeadPitch - smoothHeadPitch) * bodyAlpha;
+      smoothHeadRoll += (targetHeadRoll - smoothHeadRoll) * bodyAlpha;
+
       figure.animateFace(
         totalBlink,
-        totalTorsoTurn,
-        headTurn - swayYaw * 0.5,
-        headPitch + (alive ? (breath - 0.5) * 0.5 : 0),
-        headRoll - swayRoll * 0.4,
+        smoothTorsoTurn,
+        smoothHeadTurn,
+        smoothHeadPitch,
+        smoothHeadRoll,
         browLift,
         gazeX + microGazeX,
         gazeY + microGazeY,
       );
-      const dt = liveSeconds > 0 && lastLiveSeconds > 0 ? Math.max(0, liveSeconds - lastLiveSeconds) : 0;
-      lastLiveSeconds = liveSeconds;
 
       const breathLift = breath * 0.0028;
-      const dom = dominant.update(state.hand, breathLift, 0);
-      const oth = other.update(state.other, breathLift, dom.raise * 0.004);
-      const effTorsoPitch = torsoPitch + (alive ? (breath - 0.5) * 0.35 : 0);
-      const effTorsoRoll = torsoRoll + swayRoll;
+      const breathFloat = alive ? breath - 0.5 : 0;
+      const dom = dominant.update(state.hand, breathLift, 0, dt, breathFloat);
+      const oth = other.update(state.other, breathLift, dom.raise * 0.004, dt, breathFloat);
       figure.updateCloth({
         raiseR: dom.raise,
         raiseL: oth.raise,
         protractR: dom.protract,
         protractL: oth.protract,
-        torsoTurn: totalTorsoTurn,
-        torsoPitch: effTorsoPitch,
-        torsoRoll: effTorsoRoll,
+        torsoTurn: smoothTorsoTurn,
+        torsoPitch: smoothTorsoPitch,
+        torsoRoll: smoothTorsoRoll,
         breath,
         dt,
       });
 
       signer.rotation.y = state.view * MathUtils.DEG2RAD;
       upperPivot.rotation.set(
-        effTorsoPitch * MathUtils.DEG2RAD,
-        totalTorsoTurn * MathUtils.DEG2RAD,
-        effTorsoRoll * MathUtils.DEG2RAD,
+        smoothTorsoPitch * MathUtils.DEG2RAD,
+        smoothTorsoTurn * MathUtils.DEG2RAD,
+        smoothTorsoRoll * MathUtils.DEG2RAD,
         "YXZ",
       );
 
