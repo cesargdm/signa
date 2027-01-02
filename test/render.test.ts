@@ -588,3 +588,38 @@ test("shirt cloth solver lifts hem on arm raise, welds seam normals, and keeps u
     expect(len).toBeCloseTo(1, 3);
   }
 });
+
+test("hair enhancement builds unit flow tangents, two-pass sorting, and portrait uniform switching without leaks", async () => {
+  const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+  const fig = createFigure(scene);
+  for (const name of ["Hair", "LongHair"]) {
+    const mesh = scene.getObjectByName(name) as Mesh;
+    const tan = mesh.geometry.getAttribute("hairTangent");
+    expect(tan).toBeDefined();
+    expect(tan.count).toBe(mesh.geometry.getAttribute("position").count);
+    for (let i = 0; i < tan.count; i += 23) {
+      expect(Math.hypot(tan.getX(i), tan.getY(i), tan.getZ(i))).toBeCloseTo(1, 4);
+    }
+    expect(mesh.castShadow).toBe(true);
+    const coreMat = mesh.material as { transparent: boolean; alphaTest: number; userData: Record<string, unknown> };
+    expect(coreMat.userData.hairNodeMat).toBe(true);
+    expect(coreMat.transparent).toBe(false);
+    expect(coreMat.alphaTest).toBeGreaterThan(0.5);
+    const fringe = mesh.children.find((c): c is Mesh => c instanceof Mesh && c.userData.hairRole === "capFringe");
+    expect(fringe).toBeDefined();
+    expect(fringe!.castShadow).toBe(false);
+    expect((fringe!.material as { transparent: boolean }).transparent).toBe(true);
+  }
+  const hair = scene.getObjectByName("LongHair") as Mesh;
+  const matBefore = hair.material;
+  if (Array.isArray(matBefore)) throw new Error("unexpected material array");
+  const lsmHex = (
+    matBefore.userData.hairUniforms as { baseColor: { value: { getHex(): number } } }
+  ).baseColor.value.getHex();
+  fig.setFace("female", "asl");
+  expect(hair.material).toBe(matBefore);
+  const aslHex = (
+    matBefore.userData.hairUniforms as { baseColor: { value: { getHex(): number } } }
+  ).baseColor.value.getHex();
+  expect(aslHex).not.toBe(lsmHex);
+});

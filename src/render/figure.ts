@@ -151,8 +151,8 @@ export function createFigure(scene: Object3D, portraitAnisotropy = 1, cottonRoug
         mat.clearcoatRoughness = 0.05;
       }
     }
-    if (shortHair instanceof Mesh) enhanceHairMesh(shortHair, false, asl);
-    if (longHair instanceof Mesh) enhanceHairMesh(longHair, true, asl);
+    if (shortHair instanceof Mesh) enhanceHairMesh(shortHair, male instanceof Mesh ? male : undefined, false, asl);
+    if (longHair instanceof Mesh) enhanceHairMesh(longHair, female instanceof Mesh ? female : undefined, true, asl);
     for (const skinMesh of [male, female, maleNeck, femaleNeck]) {
       if (!(skinMesh instanceof Mesh)) continue;
       const mat = skinMesh.material;
