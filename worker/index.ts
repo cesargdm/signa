@@ -278,7 +278,8 @@ async function handleListReports(request: Request, env: Env): Promise<Response> 
   }
   return new Response(
     JSON.stringify({
-      flags: aggregateReportSummaries(records, lang),
+      flags: aggregateReportSummaries(records, lang, !cursorParam),
+      reports: records,
       cursor: nextCursor,
       listComplete,
     }),

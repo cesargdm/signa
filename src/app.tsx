@@ -33,10 +33,10 @@ import { groups } from "./languages/words";
 import { loadModels } from "./models";
 import { figureTimeline, sampleFigure, type MotionStep } from "./core/motion";
 import {
-  flushPendingReports,
   INACCURACY_REASONS,
   isInternallyFlagged,
   listInternalFlags,
+  schedulePendingReportFlush,
   submitInaccuracyReport,
   type InaccuracyReason,
 } from "./reports";
@@ -263,9 +263,7 @@ export function App() {
     setReportNote("");
   };
 
-  useEffect(() => {
-    void flushPendingReports(reportEndpoint);
-  }, [reportEndpoint]);
+  useEffect(() => schedulePendingReportFlush(reportEndpoint), [reportEndpoint]);
 
   const sendReport = async () => {
     if (!reportSnapshot || reporting) return;

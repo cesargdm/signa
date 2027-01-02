@@ -1,11 +1,16 @@
 import { expect, test } from "bun:test";
 import { canUpgrade } from "../src/render/models";
 import {
+  aggregateReportSummaries,
   clearLocalReports,
   flushPendingReports,
+  getLocalReports,
   isInternallyFlagged,
   listInternalFlags,
+  recordLocalReport,
+  schedulePendingReportFlush,
   submitInaccuracyReport,
+  type StoredReportRecord,
 } from "../src/reports";
 import worker from "../worker";
 
@@ -239,7 +244,7 @@ test("inaccuracy reports validate input, flag signs internally in worker KV, and
     env,
   );
   expect(aslOnly.status).toBe(200);
-  expect(await aslOnly.json()).toEqual({ flags: [], cursor: null, listComplete: true });
+  expect(await aslOnly.json()).toEqual({ flags: [], reports: [], cursor: null, listComplete: true });
 });
 
 test("worker hardens report listing pagination, constant-time auth, payload byte caps, and per-IP rate limiting", async () => {
@@ -324,7 +329,7 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
   expect(clamped.status).toBe(200);
   expect(listCalls.at(-1)?.limit).toBe(50);
 
-  // Paginates KV keys with limit & cursor and returns pagination metadata
+  // Paginates KV keys with limit & cursor, exposes raw reports for cross-page aggregation, and omits static flags after page 1
   const page1Res = await worker.fetch(
     new Request("https://signa.cesargdm.com/api/reports?lang=asl&limit=2", {
       headers: { Authorization: "Bearer secret-internal-token" },
@@ -332,8 +337,14 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
     env,
   );
   expect(page1Res.status).toBe(200);
-  const page1 = (await page1Res.json()) as { flags: { key: string }[]; cursor: string | null; listComplete: boolean };
+  const page1 = (await page1Res.json()) as {
+    flags: { key: string }[];
+    reports: StoredReportRecord[];
+    cursor: string | null;
+    listComplete: boolean;
+  };
   expect(page1.flags.map((f) => f.key)).toEqual(["sign1", "sign2"]);
+  expect(page1.reports.map((r) => r.key)).toEqual(["sign1", "sign2"]);
   expect(page1.listComplete).toBe(false);
   expect(page1.cursor).toBe("2");
 
@@ -344,10 +355,67 @@ test("worker hardens report listing pagination, constant-time auth, payload byte
     env,
   );
   expect(page2Res.status).toBe(200);
-  const page2 = (await page2Res.json()) as { flags: { key: string }[]; cursor: string | null; listComplete: boolean };
+  const page2 = (await page2Res.json()) as {
+    flags: { key: string }[];
+    reports: StoredReportRecord[];
+    cursor: string | null;
+    listComplete: boolean;
+  };
   expect(page2.flags.map((f) => f.key)).toEqual(["sign3"]);
+  expect(page2.reports.map((r) => r.key)).toEqual(["sign3"]);
   expect(page2.listComplete).toBe(true);
   expect(page2.cursor).toBeNull();
+
+  // Subsequent LSM pages do not re-include static FLAGGED_SIGNS, and raw reports aggregate cleanly across pages
+  store.set(
+    "report:lsm:mexico:2027-01-01T00:00:00.000Z:id1",
+    JSON.stringify({
+      lang: "lsm",
+      key: "mexico",
+      gloss: "MEXICO",
+      reason: "movement",
+      createdAt: "2027-01-01T00:00:00.000Z",
+    }),
+  );
+  store.set(
+    "report:lsm:mexico:2027-01-02T00:00:00.000Z:id2",
+    JSON.stringify({
+      lang: "lsm",
+      key: "mexico",
+      gloss: "MEXICO",
+      reason: "handshape",
+      createdAt: "2027-01-02T00:00:00.000Z",
+    }),
+  );
+  const lsmPage1Res = await worker.fetch(
+    new Request("https://signa.cesargdm.com/api/reports?lang=lsm&limit=1", {
+      headers: { Authorization: "Bearer secret-internal-token" },
+    }),
+    env,
+  );
+  const lsmPage1 = (await lsmPage1Res.json()) as {
+    flags: { key: string; source: string }[];
+    reports: StoredReportRecord[];
+    cursor: string | null;
+    listComplete: boolean;
+  };
+  expect(lsmPage1.flags.some((f) => f.source === "static")).toBe(true);
+  expect(lsmPage1.cursor).not.toBeNull();
+  const lsmPage2Res = await worker.fetch(
+    new Request(`https://signa.cesargdm.com/api/reports?lang=lsm&limit=1&cursor=${lsmPage1.cursor}`, {
+      headers: { Authorization: "Bearer secret-internal-token" },
+    }),
+    env,
+  );
+  const lsmPage2 = (await lsmPage2Res.json()) as {
+    flags: { key: string; source: string }[];
+    reports: StoredReportRecord[];
+    cursor: string | null;
+    listComplete: boolean;
+  };
+  expect(lsmPage2.flags.some((f) => f.source === "static")).toBe(false);
+  const combined = aggregateReportSummaries([...lsmPage1.reports, ...lsmPage2.reports], "lsm");
+  expect(combined.find((f) => f.key === "mexico")?.count).toBe(2);
 
   // Rejects oversized streaming payload without Content-Length and multi-byte UTF-8 payloads > 4096 bytes
   const beforeSize = store.size;
@@ -468,5 +536,30 @@ test("client report helper aborts timed-out posts and caps flushPendingReports t
   expect(calls).toBe(10);
   expect(await flushPendingReports("/api/report", okFetch)).toBe(3);
   expect(calls).toBe(13);
+
+  // schedulePendingReportFlush drains >10 queued reports across batches and backs off on 429
+  clearLocalReports();
+  for (let i = 0; i < 13; i++) {
+    recordLocalReport({ lang: "asl", gloss: `BATCH${i}`, word: `batch${i}`, reason: "movement" });
+  }
+  let scheduledCalls = 0;
+  let rateLimitedOnce = false;
+  const scheduledFetch = (async () => {
+    scheduledCalls++;
+    if (scheduledCalls === 11 && !rateLimitedOnce) {
+      rateLimitedOnce = true;
+      return new Response(JSON.stringify({ ok: false }), { status: 429, headers: { "Retry-After": "0.01" } });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 202 });
+  }) as unknown as typeof fetch;
+
+  const cancel = schedulePendingReportFlush("/api/report", {
+    fetcher: scheduledFetch,
+    batchDelayMs: 10,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  cancel();
+  expect(getLocalReports().every((r) => r.synced)).toBe(true);
+  expect(scheduledCalls).toBe(14);
   clearLocalReports();
 });
