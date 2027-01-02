@@ -594,7 +594,14 @@ export async function createSignerScene(
       const standing = mode === "standing";
       _offset.subVectors(camera.position, centre).normalize();
       const target = closeUp
-        ? _target.copy(state.focus).applyQuaternion(upperPivot.quaternion).applyQuaternion(signer.quaternion)
+        ? (() => {
+            // Rotate the focus around the waist pivot so close-up framing tracks upperBody's exact world transform.
+            _target.copy(state.focus);
+            _target.y -= WAIST_Y;
+            _target.applyQuaternion(upperPivot.quaternion);
+            _target.y += WAIST_Y;
+            return _target.applyQuaternion(signer.quaternion);
+          })()
         : standing
           ? STANDING
           : _target.copy(BODY);
