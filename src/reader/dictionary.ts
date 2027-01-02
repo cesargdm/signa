@@ -124,6 +124,12 @@ function dictionary(bind: Skeleton, language: LanguageId) {
       for (let time = steps[0]!.travel; time < start + span + interval * 3; time += interval)
         samples.push(playback(time));
       models.push(describe(samples, sign.gloss));
+      // A stroke this brief fills only a few camera frames, bracketed by still ones.
+      if (span < 200) {
+        const brief = [];
+        for (let time = start - 40; time < start + span + 80; time += 80) brief.push(playback(time));
+        models.push(describe(brief, sign.gloss));
+      }
     }
     return models;
   }));

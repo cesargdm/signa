@@ -372,6 +372,16 @@ export function createWordReader(bind: Skeleton, language: LanguageId) {
   for (const { label, packed } of variants[language]) models.get(label)!.push(decode(packed));
   const bodyProfiles = buildRecordingBodyProfiles(bind, language);
 
+  // Signs that open a longer compound wait for the pause, so the rest of the compound is not cut off.
+  const openers = new Set(
+    motionSigns(language, true)
+      .filter((sign) =>
+        wordSigns(language).some(
+          (other) => other.frames.length > sign.frames.length && sign.frames.every((f, i) => other.frames[i] === f),
+        ),
+      )
+      .map((sign) => sign.gloss),
+  );
   let pendingMotion = "";
   function recognize(segment: Observation[]): WordMatch {
     if (segment.at(-1)!.time - segment[0]!.time < 220) return { word: "", source: "" };
@@ -526,7 +536,7 @@ export function createWordReader(bind: Skeleton, language: LanguageId) {
 
     frames.push({ time, hands, body });
     // A short one-hand motion can also be the prefix of a longer sign.
-    if (pendingMotion && body && frames.length >= 5) {
+    if (pendingMotion && body && frames.length >= 5 && !openers.has(pendingMotion)) {
       const matches = dictionaryMatches(bind, language, [frames], true);
       if (matches.length === 1 && matches[0] === pendingMotion) {
         written = true;

@@ -22,10 +22,11 @@ import { shapes } from "../src/languages/shapes";
 import { fitPose, flexFingers } from "../src/core/contacts";
 import { clearBody, moveBetween } from "../src/core/biomechanics";
 import { figureTimeline, sampleFigure } from "../src/core/motion";
+import { clearance } from "../src/core/surface";
 import { createShirtCloth } from "../src/render/cloth";
 import { phraseAspect } from "../src/render/framing";
 import { createFigure } from "../src/render/figure";
-import { createForearm } from "../src/render/forearm";
+import { createForearm, easeWristWeights } from "../src/render/forearm";
 import { canUpgrade, renderProfile } from "../src/render/models";
 import { createTrail } from "../src/render/trail";
 
@@ -173,7 +174,7 @@ describe("figure selection and motion", () => {
     const penetrating = signStates(bind, insideHead)[0]!;
     const cleared = clearBody(penetrating);
     expect(cleared.hand.position.z).toBeGreaterThan(penetrating.hand.position.z + 0.03);
-    // Applying clearBody a second time is idempotent (already outside the ellipsoid).
+    // Applying clearBody a second time is idempotent (already outside the body).
     expect(clearBody(cleared).hand.position.z).toBeCloseTo(cleared.hand.position.z, 5);
   });
 
@@ -368,7 +369,27 @@ describe("render/forearm: createForearm mesh generation", () => {
         }
         expect(longest).toBeLessThan(0.022);
         const middle = point(44 * 32).lerp(point(44 * 32 + 16), 0.5);
-        if (degrees) expect(middle.z).toBeGreaterThan(elbow.z);
+        // The biceps swells toward the crook until the forearm presses it flat.
+        if (degrees && degrees <= 120) expect(middle.z).toBeGreaterThan(elbow.z);
+        if (degrees > 120) {
+          // Past that, the skin of each side stays on its own side of the fold.
+          const towardForearm = new Vector3(0, -1, 0).sub(along).normalize();
+          const inner = point(46 * 32).z > point(46 * 32 + 16).z ? 0 : 16;
+          for (let r = 26; r < 35; r++) {
+            expect(
+              point(r * 32 + inner)
+                .sub(elbow)
+                .dot(towardForearm),
+            ).toBeGreaterThan(-1e-4);
+          }
+          for (let r = 36; r < 45; r++) {
+            expect(
+              point(r * 32 + inner)
+                .sub(elbow)
+                .dot(towardForearm),
+            ).toBeLessThan(1e-4);
+          }
+        }
         expect(middle.x).toBeCloseTo(elbow.x, 5);
         const cuff = point(47 * 32).lerp(point(47 * 32 + 16), 0.5);
         expect(cuff.z).toBeCloseTo(elbow.z, 5);
@@ -475,8 +496,9 @@ describe("render/models: adaptive upgrade policy", () => {
   });
 });
 
-test("a narrow profile view leaves room for the extended hand throughout DISTRAÍDO", () => {
-  const steps = figureTimeline(bind, translate("distraído", languages.lsm));
+test("a narrow profile view leaves room for a fully extended hand", () => {
+  const sign = word("REACH", { shape: shapes.flat, palm: "down", fingers: "front", offset: [0, 0, 40] });
+  const steps = figureTimeline(bind, [{ kind: "sign", sign, text: "reach" }]);
   const camera = new PerspectiveCamera(26, 375 / 932);
   const target = new Vector3(0, 0.08, 0.165);
   camera.position.set(-1, 0.05, 0).setLength(1.75).add(target);
@@ -622,4 +644,77 @@ test("hair enhancement builds unit flow tangents, two-pass sorting, and portrait
     matBefore.userData.hairUniforms as { baseColor: { value: { getHex(): number } } }
   ).baseColor.value.getHex();
   expect(aslHex).not.toBe(lsmHex);
+});
+
+describe("core/biomechanics: natural arm posture", () => {
+  const play = (text: string, language = languages.lsm) => figureTimeline(bind, translate(text, language));
+
+  test("raised hands keep the elbow close to the body", () => {
+    for (const [step] of [play("hola"), play("agua"), play("hello", languages.asl)]) {
+      expect(step!.state.hand.elbow.x).toBeGreaterThan(SHOULDER.x - 0.15);
+    }
+  });
+
+  test("turning the wrist in place leaves the elbow steady", () => {
+    const sign = word("TURN", { shape: shapes.flat, palm: "front", fingers: "up" });
+    sign.frames.push({ shape: shapes.flat, palm: "in", fingers: "up" });
+    const [a, b] = figureTimeline(bind, [{ kind: "sign", sign, text: "turn" }]);
+    expect(a!.state.hand.elbow.distanceTo(b!.state.hand.elbow)).toBeLessThan(0.005);
+  });
+
+  test("the collision surface follows the figure and keeps neck signs near the neck", async () => {
+    const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/signer.glb").arrayBuffer(), "");
+    scene.updateMatrixWorld(true);
+    const parts = ["Face", "Neck0", "Jersey"].map((name) => scene.getObjectByName(name)!);
+    const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
+    for (const [x, y] of [
+      [0, 0.28],
+      [-0.04, 0.3],
+      [0, 0],
+      [-0.1, -0.1],
+      [-0.06, -0.24],
+    ] as const) {
+      ray.ray.origin.set(x, y, 0.5);
+      const hit = ray.intersectObjects(parts, false)[0]!;
+      expect(Math.abs(clearance(x, y, 0, 0) - hit.point.z)).toBeLessThan(0.015);
+    }
+    expect(play("distraído")[0]!.state.hand.position.z).toBeLessThan(0.2);
+  });
+
+  test("longer reaches between signs take longer, and the trunk settles after the hand", () => {
+    const near = play("a b");
+    const far = play("hola casa");
+    const travel = (steps: typeof near) => steps.find((s, i) => i > 0 && s.startsSign)!.travel;
+    expect(travel(far)).toBeGreaterThan(travel(near));
+
+    const steps = play("casa yo");
+    const index = steps.findIndex((s, i) => i > 0 && s.startsSign);
+    const step = steps[index]!;
+    const arrival = duration(steps.slice(0, index)) + step.travel;
+    expect(sampleFigure(steps, arrival)!.state).toBe(step.state);
+    expect(sampleFigure(steps, arrival)!.torsoTurn).toBeLessThan(step.torsoTurn);
+    expect(sampleFigure(steps, arrival + step.hold)!.torsoTurn).toBe(step.torsoTurn);
+  });
+
+  test("the wrist bends smoothly past the seam", async () => {
+    const { scene } = await new GLTFLoader().parseAsync(await Bun.file("src/render/right.glb").arrayBuffer(), "");
+    const hand = scene.getObjectByProperty("isSkinnedMesh", true) as SkinnedMesh;
+    easeWristWeights(hand);
+    const bone = hand.skeleton.bones.findIndex((b) => b.name === "wrist");
+    const position = hand.geometry.getAttribute("position");
+    const joints = hand.geometry.getAttribute("skinIndex");
+    const weights = hand.geometry.getAttribute("skinWeight");
+    for (let i = 0; i < position.count; i++) {
+      const depth = bind.wrist.position.y - position.getY(i);
+      if (depth > 0.04) continue;
+      let total = 0;
+      let pull = 0;
+      for (let k = 0; k < 4; k++) {
+        total += weights.getComponent(i, k);
+        if (joints.getComponent(i, k) === bone) pull += weights.getComponent(i, k);
+      }
+      expect(Math.abs(total - 1)).toBeLessThan(0.02);
+      if (depth < 0.01) expect(pull).toBeGreaterThan(0.8);
+    }
+  });
 });
